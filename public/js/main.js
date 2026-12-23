@@ -14,7 +14,6 @@ import { createInput } from './input.js';
 import { createNet, cleanName, inviteLink, joinCodeFromHash, onJoinHash } from './net.js';
 
 // Inside claude.ai the page runs in a frame and cannot see its own public address, so invites use this one.
-const WEBSITE = '';      // the game's own site, once it exists: co-op there needs no account
 const HOSTED_URL = 'https://claude.ai/artifact/ETgq2fdyzpGBpq5pkT9uDi';
 const CARD_S = 3.4, BIOME_S = 2.6, COUNT_S = 2.4, OVER_S = 2.2, RESULT_S = 2.8;
 

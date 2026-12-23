@@ -278,7 +278,7 @@ export function createNet({ onStatus, drop = 0, peerOptions } = {}) {
         else setStatus(null, 'This browser cannot connect to other players.');
       });
     }
-    const off = 'On this page, co-op only opens for Claude accounts invited to it by name. A public link is not enough.';
+    const off = 'Co-op is played on the game\'s own site, with no account needed: https://aislopu.gravetread.workers.dev';
     const settled = Promise.resolve(window.claude.use('room')).catch(() => null).then(async ns => {
       if (!ns || typeof ns.join !== 'function') return setStatus(null, off);
       let dead = false;

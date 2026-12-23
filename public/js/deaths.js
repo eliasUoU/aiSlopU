@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { FOES, LIVERY, BIOMES, GRID_W, GRID_H } from './const.js';
 import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, hash, mixHex, C, box, prism, ball, dome, sweep, cyl, lathe, Kit, ironMaterial } from './kit.js';
 import { makeWreck } from './models.js';
+import { rotAt } from './props.js';
 
 const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 export const STYLES = ['toss', 'hatch', 'burn', 'split', 'through'];
@@ -35,6 +36,21 @@ function crewParts(coat, key) {
 let lidGeo = null;
 const lid = () => { if (!lidGeo) { const k = new Kit(0); k.add(cyl(.1, .092, .024, 9), C.iron, { ao: false }); k.add(box(.05, .03, .06, { c: .008 }), C.ironDark, { p: [-.1, 0, 0], ao: false }); k.add(box(.08, .012, .02, { c: .004 }), C.ironPale, { p: [.01, .024, 0], ao: false }); lidGeo = k.build(); } return lidGeo; };
 
+/* ---------- burning down: no paint survives a hit. The skin is swapped at once for the rust of the dead machines in props.js, hidden at first under fresh soot,
+   which burns off within a few seconds; what is left is dull, dark and of one colour with the ground, never to be taken for a living hull. ---------- */
+const burnt = new WeakMap(), ASH = new THREE.Color(0x3a322b), DULL = new THREE.Color(0xffffff), spent = [];
+function burnSkin(geo, key) {
+  let g = burnt.get(geo); if (g) return g; g = new THREE.BufferGeometry(); for (const n in geo.attributes) g.setAttribute(n, geo.attributes[n]); g.setIndex(geo.index); g.boundingSphere = geo.boundingSphere; g.boundingBox = geo.boundingBox;
+  const P = geo.attributes.position, N = geo.attributes.normal, c0 = geo.attributes.color, n = P.count, c = new Float32Array(n * 3), q = new THREE.Color();
+  for (let i = 0; i < n; i++) { if (i % 3) { c.copyWithin(i * 3, i * 3 - 3, i * 3); continue; } const l = c0.getX(i) * .3 + c0.getY(i) * .5 + c0.getZ(i) * .2; rotAt(key, P.getX(i) * 1.4, P.getY(i) * 1.4, P.getZ(i) * 1.4, N.getY(i), 0, q, 0).multiplyScalar(.6 + .4 * min(1, l * 4)); c[i * 3] = q.r; c[i * 3 + 1] = q.g; c[i * 3 + 2] = q.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n), 1)); burnt.set(geo, g); return g;
+}
+/* rust(root, faction) dresses a makeWreck() model; cool(t) takes it from soot to rust, done() hands the material back */
+export function rust(root, key) {
+  const m = spent.pop() || ironMaterial({ roughness: 1, metalness: 0 }); m.userData.uGlow.value = 0; m.userData.uRim.value = .06; root.traverse(o => { if (o.isMesh) { o.geometry = burnSkin(o.geometry, key); o.material = m; } });
+  const cool = t => m.color.copy(ASH).lerp(DULL, ss(1.2, 6, t)); cool(0); return { m, cool, done() { if (!spent.includes(m)) spent.push(m); } };
+}
+
 /* ---------- tearing a hull across the middle: real cut, ragged lip, dark insides ---------- */
 const torn = new WeakMap();
 function tear(geo) {
@@ -58,7 +74,7 @@ function tear(geo) {
    o.open(x, y) says whether a spot of floor is free, so nothing comes to rest inside a wall. */
 export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta = 0, fx = null, open = null, low = false, style = null } = {}) {
   if (k === 'j' || FOES[k]?.small) return null;
-  const boss = !!FOES[k]?.boss, root = makeWreck(k, { cls, faction, whole: boss }), u = root.userData, blood = gore, rn = n => hash(seed * 13.7 + n * 3.1);
+  const boss = !!FOES[k]?.boss, root = makeWreck(k, { cls, faction, whole: boss }), skin = rust(root, faction), u = root.userData, blood = gore, rn = n => hash(seed * 13.7 + n * 3.1);
   const kind = boss ? 'boss' : STYLES.includes(style) ? style : u.turret ? STYLES[Math.floor(rn(0) * 5) % 5] : ['burn', 'split', 'through'][Math.floor(rn(0) * 3) % 3];
   const slot = typeof livery === 'number' ? livery : max(0, LIVERY.indexOf(livery)), coat = k === 'p' ? mixHex(LIVERY[slot & 3].main, 0x7a7266, .5) : COATS[faction] || COATS.trench;
   crewMat ||= ironMaterial({ roughness: .95, metalness: 0 }); crewMat.userData.uRim.value = .25;
@@ -148,7 +164,7 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
   const END = boss ? 4 : 2.35, OUT = boss ? 15 : 10;
   return { root, kind, motion: boss ? 3.5 : 1.6,
     update(dt) {
-      if (!started) begin(); prev = t; prevDt = dt; t += dt; flick -= dt; ooze -= dt; puff -= dt;
+      if (!started) begin(); prev = t; prevDt = dt; t += dt; if (t < 7) skin.cool(t); flick -= dt; ooze -= dt; puff -= dt;
       if (prev <= END) { step(fly, dt); step(hf, dt); play[kind](); }
       if (fx) { // a fire in the belly that burns down, and a column that thins
         const f = 1 - t / OUT, hx = kind === 'split' ? .02 : 0, x = px(hx, 0), y = py(hx, 0), h = max(.12, topY * .8) * scale;
@@ -156,16 +172,16 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
         if (puff <= 0) { fx.fume(x, h, y, max(0, f) * R, f); puff = lerp(.42, .11, max(0, f)) * (low ? 1.7 : 1); }
       }
       if (ooze <= 0) ooze = .09; return t < OUT; },
-    dispose() { root.removeFromParent(); } };
+    dispose() { root.removeFromParent(); skin.done(); } };
 }
 const _v = new THREE.Vector3();
 
 /* ---------- what stays on the floor: at most `cap` hulks; the oldest sinks away ---------- */
 export function createRemains(scene, cap = 10) {
   const list = [];
-  const bury = i => { const e = list[i]; e.d ? e.d.dispose() : e.root.removeFromParent(); list.splice(i, 1); };
+  const bury = i => { const e = list[i]; e.d ? e.d.dispose() : (e.root.removeFromParent(), e.skin.done()); list.splice(i, 1); };
   return { list,
-    add(root, d) { scene.add(root); list.push({ root, d, live: !!d, sink: 0 }); let n = 0; for (const e of list) if (!e.sink) n++; for (let i = 0; n > cap && i < list.length; i++) if (!list[i].sink) { list[i].sink = 1e-4; n--; } },
-    update(dt) { for (let i = list.length; i--;) { const e = list[i]; if (e.live) e.live = e.d.update(dt); if (e.sink) { e.sink += dt / 1.4; if (e.sink >= 1) bury(i); else e.root.position.y = -.45 * e.sink * e.sink; } } },
+    add(root, d, key) { scene.add(root); list.push({ root, d, skin: d ? null : rust(root, key), age: 0, live: !!d, sink: 0 }); let n = 0; for (const e of list) if (!e.sink) n++; for (let i = 0; n > cap && i < list.length; i++) if (!list[i].sink) { list[i].sink = 1e-4; n--; } },
+    update(dt) { for (let i = list.length; i--;) { const e = list[i]; if (e.live) e.live = e.d.update(dt); if (e.skin && e.age < 7) e.skin.cool(e.age += dt); if (e.sink) { e.sink += dt / 1.4; if (e.sink >= 1) bury(i); else e.root.position.y = -.45 * e.sink * e.sink; } } },
     clear() { while (list.length) bury(list.length - 1); } };
 }

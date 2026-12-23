@@ -93,12 +93,21 @@ export function* bakeBanners(key) { // kept for the whole session: five small sh
 }
 export const flagPicture = (key, hang, w, h) => { const it = cloth(key, w, h, hang ? 0 : 1, 41 + key.charCodeAt(0)); let s; while (!(s = it.next()).done); return s.value; }; // for the sheet in dev/flags.html
 
+const FADE = { trench: [.36, .33, .27], rime: [.30, .50, .52], tide: [.42, .34, .28], dune: [.52, .42, .32], pyre: [.24, .40, .50] };
 /* Cloth mesh: every banner of an arena in one buffer. f(u, v) -> [x, y, z]; loose(u, v) = how far the wind moves it. */
 export class Cloth {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.s = []; this.i = []; }
   add(part, f, { nx = 6, ny = 8, loose = () => 0, tone = 1, v0 = 0, v1 = 1, flip = false } = {}) {
     const [X, Y, w, h] = SHEET[part], b = this.p.length / 3, e = .01, ph = b * .37 % 6.28; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const u = i / nx, v = j / ny, p = f(u, v), a = f(u + e, v), q = f(u, v + e), A = [a[0] - p[0], a[1] - p[1], a[2] - p[2]], B = [q[0] - p[0], q[1] - p[1], q[2] - p[2]]; let n = [B[1] * A[2] - B[2] * A[1], B[2] * A[0] - B[0] * A[2], B[0] * A[1] - B[1] * A[0]]; const l = hypot(...n) || 1, s = n[1] + n[2] * .6 < 0 ? -1 : 1; this.p.push(...p); this.n.push(...n.map(x => x * s / l)); const k = tone; this.c.push(k, k, k); this.u.push((X + (flip ? 1 - u : u) * w) / SHEET.w, 1 - (Y + (v0 + (v1 - v0) * v) * h) / SHEET.h); this.s.push(loose(u, v), ph + u * 2.2 + v * 3.6); }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const q = b + j * (nx + 1) + i; this.i.push(q, q + nx + 1, q + 1, q + 1, q + nx + 1, q + nx + 2); }
+  }
+  /* What is left of a flag on a wreck: a rag cut out of one side of the cloth, so that no whole emblem shows, eaten away from its edges, bleached and sooty.
+     f as in add(), but u, v run over the rag; the tint takes the army's colour back towards the rust below. */
+  rag(key, f, seed) {
+    const r = rng(seed), nx = 11, ny = 8, u0 = r() < .5 ? .02 : .5, v0 = r() * .3, b = this.p.length / 3, k = this.i.length, t = FADE[key], e = []; for (let i = 0; i < 24; i++) e.push(r()); const frame = SHEET.C; SHEET.C = [frame[0] + frame[2] * u0, frame[1] + frame[3] * v0, frame[2] * .48, frame[3] * .68];
+    this.add('C', f, { nx, ny, loose: (u, v) => .12 * abs(v - .5) }); SHEET.C = frame; const idx = this.i.splice(k), eat = (a, q) => { const x = a % (nx + 1), y = floor(a / (nx + 1)), m = min(x / nx, 1 - x / nx, y / ny, 1 - y / ny); return m < .16 + (q - .5) * .1 && e[(x * 5 + y * 7) % 24] < .55; };
+    for (let i = 0; i < idx.length; i += 3) { const [A, B, C] = [idx[i], idx[i + 1], idx[i + 2]]; if ((eat(A - b, .5) + eat(B - b, .5) + eat(C - b, .5)) < 2 && r() > .05) this.i.push(A, B, C); }
+    for (let i = b; i < this.p.length / 3; i++) { const q = .75 + .5 * e[i * 7 % 24]; for (let j = 0; j < 3; j++) this.c[i * 3 + j] = t[j] * q; }
   }
   build() { const g = new THREE.BufferGeometry(), F = (a, k) => new THREE.Float32BufferAttribute(a, k); g.setAttribute('position', F(this.p, 3)); g.setAttribute('normal', F(this.n, 3)); g.setAttribute('uv', F(this.u, 2)); g.setAttribute('color', F(this.c, 3)); g.setAttribute('sway', F(this.s, 2)); g.setIndex(this.i); return g; }
 }

@@ -241,7 +241,7 @@ export function createUI(root, handlers = {}) {
       const flag = (key, label, hint) => toggle(label, hint, () => settings[key], v => { settings[key] = v; changed(); });
       let canFull = false; try { canFull = !!document.fullscreenEnabled; } catch { /* frame says no */ }
       return { el: plate('settings', 'Settings', closeSub, h('div', { class: 'scroll cols' },
-        h('div', {}, slider('master', 'Volume'), slider('music', 'Music'), slider('sfx', 'Effects')),
+        h('div', {}, slider('master', 'Volume'), slider('music', 'Music'), slider('sfx', 'Effects'), h('p', { class: 'dim' }, 'The crews\' voices are computer-made.')),
         h('div', {},
           toggle('Rich lighting', 'Turn off if the game stutters.', () => settings.quality === 'high', v => { settings.quality = v ? 'high' : 'low'; changed(); }),
           flag('shake', 'Screen shake', 'Blasts jolt the view.'),
@@ -313,7 +313,9 @@ export function createUI(root, handlers = {}) {
       const update = () => {
         const d = data.title || {}, ok = !!d.coopAvailable;
         hostB.disabled = joinB.disabled = code.disabled = !ok;
-        note.textContent = ok ? '' : d.coopNote || (d.coopAvailable === undefined ? 'Looking for a line to the surface…' : 'Co-op cannot connect from this page. Solo play still works.');
+        const why = ok ? '' : d.coopNote || (d.coopAvailable === undefined ? 'Looking for a line to the surface…' : 'Co-op cannot connect from this page. Solo play still works.');
+        const [text, site] = why.split(/(?=https:)/);
+        note.replaceChildren(text, site ? h('a', { href: site, target: '_blank', rel: 'noopener' }, site.slice(8)) : '');
       };
       update();
       return { el: plate('coop', 'Co-op', closeSub, h('div', { class: 'scroll' },

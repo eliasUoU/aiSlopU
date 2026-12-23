@@ -38,9 +38,38 @@ export const fall = (a, tau, att = 0.002) => t => a * Math.min(1, t / att) * Mat
 export const swell = (a, top, end) => t => (t < top ? a * (t / top) ** 1.5 : a * Math.max(0, 1 - (t - top) / (end - top)) ** 1.5);
 /** Dull stone: two short noise knocks and a low body. */
 export function stone(d, at, r, f, a) { hiss(d, at, 0.16, r, { f, q: 3, a: fall(a * 1.6, 0.022) }); ring(d, at, f * 0.45, a * 0.6, 0.03, 0.7); }
-/** Struck sheet: inharmonic partials with a hard edge. */
-const SHEET = [1, 1.47, 2.09, 2.56, 3.39, 4.18];
-export function sheet(d, at, r, f, a, tau) { SHEET.forEach((m, i) => ring(d, at, f * m * (0.98 + r() * 0.04), a / (1 + i * 0.6), tau / (1 + i * 0.45), 0.985)); hiss(d, at, 0.04, r, { f: Math.min(3200, f * 4), q: 1, a: fall(a, 0.006, 0.0005) }); }
+/** Modes of a held plate (ratios to the lowest), denser and denser upwards; curve = how much the shell's bend lifts the lowest ones. */
+const plates = new Map();
+function modesOf(aspect, curve) {
+  const key = aspect.toFixed(2) + '/' + curve; let L = plates.get(key); if (L) return L; L = [];
+  for (let m = 1; m < 34; m++) for (let n = 1; n < 26; n++) { const q = m * m + (aspect * n) ** 2; L.push([Math.hypot(q, curve * 4 * m * m / q), m, n]); }
+  L.sort((x, y) => x[0] - y[0]); const f0 = L[0][0]; for (const x of L) x[0] /= f0;
+  plates.set(key, L); return L;
+}
+/** A struck steel plate. f = lowest mode Hz, n = how many modes, a = level, tau = decay of the lowest, top = Hz above which the contact is too soft to reach, x/y = where it is struck.
+ *  Each mode is a resonator driven by the same few milliseconds of rough contact, so no two takes ring alike and there is no clean onset. */
+export function steel(d, at, r, { f, n = 40, a = 1, tau = 0.2, top = 2500, aspect = 1.41, curve = 0.5, x = 0.23 + r() * 0.2, y = 0.2 + r() * 0.23 }) {
+  const all = modesOf(aspect, curve), pick = [], lim = SR * 0.44; let sum = 0;
+  for (let i = 0, step = 1; pick.length < n && i < all.length; i += step) {               // every low mode, then a thinning choice of the crowd above
+    const [k, mm, nn] = all[i], hz = f * k * (0.985 + r() * 0.03); if (hz > lim) break; if (pick.length > n * 0.55) step = 1 + Math.floor(r() * 4);
+    const w = (0.25 + Math.abs(Math.sin(Math.PI * mm * x) * Math.sin(Math.PI * nn * y))) * (0.7 + r() * 0.6) / (1 + (hz / top) ** 2) * Math.min(1, 0.3 + i * 0.1); sum += w * w;
+    pick.push([hz, w * (r() < 0.5 ? -1 : 1), tau * (hz / f) ** -0.5 * (0.75 + r() * 0.5) * (i < 3 ? 0.55 + i * 0.12 : 1)]);
+  }
+  const g0 = a * 1.5 / Math.sqrt(sum), X = Float64Array.from({ length: 34 }, (_, i) => (i ? 0 : 1) + (r() * 2 - 1) * 0.55 * Math.exp(-i / 11)), i0 = Math.floor(at * SR);
+  for (let p = 0; p < pick.length; p += 12) op(() => { for (const [hz, w, t] of pick.slice(p, p + 12)) {
+    const W = TAU * hz / SR, k = Math.exp(-1 / (t * SR)), c1 = 2 * k * Math.cos(W), c2 = -k * k, g = g0 * w * Math.sin(W), end = Math.min(d.length, i0 + Math.floor(t * 6.5 * SR)); let y1 = 0, y2 = 0;
+    for (let i = i0, j = 0; i < end; i++, j++) { const v = c1 * y1 + c2 * y2 + (j < 34 ? g * X[j] : 0); y2 = y1; y1 = v; d[i] += v; }
+  } });
+}
+/** Struck sheet: a small plate with a hard edge. */
+export function sheet(d, at, r, f, a, tau) { steel(d, at, r, { f: f * 0.72, a: a * 1.15, n: 22, tau, top: 2000, aspect: 1.25 + r() * 0.5 }); hiss(d, at, 0.04, r, { f: Math.min(3200, f * 4), q: 1, a: fall(a, 0.006, 0.0005) }); }
+/** One loose fitting: a link, a bolt, a clip. */
+export function loose(d, at, r, f, a, tau = 0.018) { steel(d, at, r, { f: f * 0.72, a: a * 0.85, n: 10, tau: tau * 1.3, top: 1900, aspect: 1.2 + r() * 0.9 }); hiss(d, at, 0.012, r, { f: Math.min(2200, f * 1.4), q: 1.2, a: fall(a * 0.6, 0.002, 0.0003) }); }
+/** Weight without a note: a blow of low noise sinking a little, and a handful of quick, dead modes of the thing it lands on. */
+export function noiseBody(d, at, r, { f = 100, a = 1, tau = 0.05 }) {
+  hiss(d, at, tau * 7, r, { type: 'lp', f: t => f * (1.15 + 1.9 * Math.exp(-t / (tau * 0.6))), q: 0.62, a: fall(a * 2, tau * 0.9, 0.0012) });
+  for (const m of [0.72, 0.98, 1.27, 1.62, 2.08]) ring(d, at, f * m * (0.94 + r() * 0.12), a * 0.42 * (0.75 + r() * 0.5), tau * 0.72 / m ** 0.6, 0.86);
+}
 /** Underwater or thick bubble: a sine that rises as it dies. */
 export const bubble = (d, at, f, a, tau) => ring(d, at, f, a, tau, 1.9);
 /** Stick and slip: uneven impulses into a set of resonances; the sound of iron being torn or a track dragged. */
@@ -134,18 +163,18 @@ function overlap(d, x) { const n = d.length, m = Math.floor(x * SR), keep = n - 
 const CRIES = [[150, 262, 176, 0.46, 'a', 'o', 0.34, 0.5, 0], [176, 318, 240, 0.30, 'a', 'u', 0.46, 0.6, 1], [118, 188, 121, 0.52, 'o', 'w', 0.3, 0.75, 0], [196, 296, 205, 0.40, 'e', 'a', 0.38, 0.5, 0],
   [132, 214, 168, 0.26, 'u', 'u', 0.5, 0.8, 1], [165, 246, 150, 0.58, 'a', 'w', 0.42, 0.7, 0], [214, 352, 282, 0.34, 'a', 'a', 0.44, 0.55, 1], [104, 158, 98, 0.44, 'u', 'o', 0.4, 1, 0], [184, 268, 214, 0.36, 'o', 'a', 0.36, 0.6, 1]];
 const SHELF = {
-  pierce: [4, 0.6, 0.9, (d, r, i) => { hiss(d, 0, 0.05, r, { type: 'hp', f: 500, q: 0.7, a: fall(1.5, 0.006, 0.0002) }); sheet(d, 0.002, r, [212, 178, 246, 196][i], 0.55, 0.13); ring(d, 0, 150, 1.1, 0.04, 0.5); hiss(d, 0.004, 0.12, r, { f: 1500, q: 1.2, a: fall(0.6, 0.02) }); }],
-  cook: [4, 2, 0.95, (d, r, i) => {
+  cook: [4, 2, { lu: 0.168 }, (d, r, i) => {        // petrol: the hull bursts (a front too steep to have a pitch), the vapour catches with a soft roar behind it, and the box itself is left ringing
     const at = [[0], [0, 0.17], [0, 0.11, 0.29, 0.38], [0, 0.31]][i], g = [[1], [0.7, 1], [0.7, 0.8, 0.9, 0.5], [1, 0.6]][i];
-    at.forEach((t, j) => blast(d, t, r, { a: g[j], f0: 98 - j * 7, f1: 25 + i, tau: 0.27 + g[j] * 0.09, top: 1300 + r() * 500 }));
-    hiss(d, 0.05, 1.8, r, { type: 'lp', f: t => 260 * Math.exp(-t) + 60, q: 0.7, a: fall(1.3, 0.42, 0.06) }); }],
+    at.forEach((t, j) => { blast(d, t, r, { a: g[j] * 1.15, f0: 98 - j * 7, f1: 25 + i, tau: 0.27 + g[j] * 0.09, top: 1700 + r() * 500 }); noiseBody(d, t, r, { f: 78 - j * 5, a: g[j] * 0.7, tau: 0.06 }); hiss(d, t, 0.05, r, { type: 'hp', f: 600, q: 0.7, a: fall(g[j] * 1.1, 0.006, 0.0001) }); steel(d, t + 0.004, r, { f: 63 + j * 9, a: g[j] * 0.4, n: 44, tau: 0.22, top: 900, curve: 2 }); });
+    const flick = 6 + r() * 3; hiss(d, 0.05, 1.8, r, { type: 'lp', f: t => 420 * Math.exp(-t * 1.6) + 70, q: 0.7, a: t => swell(1.5, 0.2, 1.7)(t) * Math.exp(-t * 1.3) * (0.8 + 0.2 * Math.sin(t * flick * 6 + 2 * Math.sin(t * 11))) }); }],
   tear: [4, 0.95, 0.75, (d, r, i) => {
     const m = [1, 0.8, 1.2, 0.68][i], dur = [0.7, 0.85, 0.5, 0.9][i];
     rip(d, 0, dur, r, { rate: t => 45 + (i & 1 ? 150 * (1 - t / dur) : 170 * t / dur), bands: [[340 * m, 9, 1.4], [560 * m, 13, 1.5], [905 * m, 16, 1.2], [1430 * m, 14, 0.7]], a: swell(1, dur * 0.25, dur) }); }],
   debris: [4, 1.5, 0.7, (d, r, i) => { const n = 17 + i * 3; for (let k = 0; k < n; k++) { const t = 1.25 * (k / n) ** 1.5 + r() * 0.05, a = (0.35 + r() * 0.65) * (1 - 0.6 * k / n);
     r() < 0.42 ? stone(d, t, r, 260 + r() * 500, a) : sheet(d, t, r, 330 + r() * 780, a * 0.4, 0.025 + r() * 0.05); } }],
-  clang: [3, 1, 0.8, (d, r, i) => { const f = [286, 236, 318][i]; rip(d, 0, 0.13, r, { rate: () => 90, bands: [[900, 12, 1], [1340, 14, 0.7]], a: swell(0.5, 0.08, 0.13) });
-    sheet(d, 0.13, r, f, 0.6, 0.16); ring(d, 0.13, 120, 0.9, 0.05, 0.6); sheet(d, 0.31 + i * 0.03, r, f * 1.04, 0.25, 0.09); sheet(d, 0.4 + i * 0.03, r, f * 1.05, 0.12, 0.06); }],
+  clang: [4, 1.5, { lu: 0.15 }, (d, r, i) => {      // tons of turret come down on their ring, rock twice, and settle
+    const f = [84, 72, 95, 78][i], late = [0.3, 0.36, 0.25, 0.33][i], tilt = 1.3 + r() * 0.5; rip(d, 0, 0.12, r, { rate: () => 90, bands: [[620, 6, 1], [1340, 7, 0.7]], a: swell(0.4, 0.08, 0.12) });
+    for (const [t, a] of [[0, 1], [late, 0.42], [late * 1.55, 0.24], [late * 1.85, 0.12]]) { noiseBody(d, 0.12 + t, r, { f: 82, a: a * 1.9, tau: 0.055 }); steel(d, 0.12 + t, r, { f, a: a * 1.1, n: 60, tau: 0.3 * (0.35 + 0.65 * a), top: 1500 + 500 * a, aspect: tilt, curve: 2 }); hiss(d, 0.12 + t, 0.05, r, { f: 1300, q: 0.8, a: fall(a * 0.8, 0.006, 0.0003) }); } }],
   cry: [CRIES.length, 0.68, 0.8, (d, r, i) => cry(d, r, CRIES[i])],
   ...Object.fromEntries(Object.keys(CRY).map(k => ['cry_' + k, [9, 1.35, 0.8, (d, r, i) => armyCry(d, r, i, k)]])),       // three takes for light hulls, three for middling, three for heavy
   // nobody human: a mite's jaws and wings, and whatever it is that sits in a Shade
@@ -169,7 +198,7 @@ const SHELF = {
   // how each army's guns speak: laid over the kind's own thump
   shot_trench: [2, 0.7, 0.9, (d, r, i) => { hiss(d, 0, 0.04, r, { f: 1900, q: 0.6, a: fall(1.7, 0.007, 0.0002) }); hiss(d, 0, 0.18, r, { f: 1050, q: 0.9, a: fall(1.2, 0.024) }); for (const t of [0.075, 0.13 + i * 0.02]) hiss(d, t, 0.2, r, { f: 900, q: 1, a: fall(0.36, 0.035, 0.004) }); }],
   shot_rime: [2, 0.9, 0.9, (d, r) => { blast(d, 0, r, { f0: 88, f1: 33, tau: 0.15, a: 1, top: 420 }); hiss(d, 0.02, 0.8, r, { type: 'lp', f: 210, q: 0.8, a: fall(0.9, 0.2, 0.03) }); }],
-  shot_tide: [2, 0.4, 0.9, (d, r, i) => { hiss(d, 0, 0.12, r, { f: 1900 - i * 200, q: 0.8, a: fall(1.4, 0.012, 0.0004) }); ring(d, 0, 330, 0.7, 0.028, 0.5); sheet(d, 0.055, r, 720 + i * 60, 0.13, 0.03); }],
+  shot_tide: [2, 0.4, 0.9, (d, r, i) => { hiss(d, 0, 0.12, r, { f: 1900 - i * 200, q: 0.8, a: fall(1.4, 0.012, 0.0004) }); noiseBody(d, 0, r, { f: 150, a: 0.8, tau: 0.03 }); sheet(d, 0.055, r, 720 + i * 60, 0.16, 0.03); }],
   shot_dune: [2, 1.6, 0.9, (d, r) => { blast(d, 0, r, { f0: 74, f1: 29, tau: 0.26, a: 1, top: 800 }); hiss(d, 0.12, 1.4, r, { type: 'lp', f: t => 420 * Math.exp(-t * 1.6) + 70, q: 0.7, a: fall(0.8, 0.36, 0.12) }); }],
   shot_pyre: [2, 0.9, 0.9, (d, r, i) => { blast(d, 0, r, { f0: 120, f1: 40, tau: 0.13, a: 0.9, top: 1500 }); sheet(d, 0.004, r, 196 + i * 21, 0.42, 0.11); hiss(d, 0.03, 0.6, r, { f: t => 700 * Math.exp(-t * 3) + 180, q: 0.8, a: fall(0.8, 0.12, 0.03) }); }],
   // three seconds of something huge giving way; the blasts themselves are added live
