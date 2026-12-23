@@ -1,7 +1,7 @@
 // All menus and the HUD, as DOM over the canvas. Knows nothing about the simulation.
 import { LIVERY, FOES, MAX_PLAYERS, CLASSES, BIOMES, MAX_COPIES } from './const.js';
-import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY, CREWS } from './items.js';
-import { statsFor, grade } from './rogue.js';
+import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY, CREWS, textFor, badFor } from './items.js';
+import { statsFor, grade, take } from './rogue.js';
 import { icon } from './icons.js';
 import { currentDevice, readPad, requestPause } from './input.js';
 import { belowParts } from './below.js';
@@ -144,31 +144,29 @@ export function createUI(root, handlers = {}) {
 
   // guns, passive arms and items: what is what
   const KINDS = {
-    gun: { kind: 'w', list: GUNS, one: 'Gun', title: 'Choose a gun', says: 'It replaces the one you carry.', late: () => 'If time runs out you keep your gun.' },
+    gun: { kind: 'w', list: GUNS, one: 'Gun', title: 'Choose a gun', says: 'It replaces the one you carry. Your own gun once more raises its grade.', late: () => 'If time runs out you keep your gun and raise its grade.' },
     arm: { kind: 'p', list: PASSIVES, one: 'Passive arm', title: 'Choose a passive arm', says: 'It works by itself, on top of your gun.', late: full => full ? 'If time runs out you keep what you have.' : 'If time runs out you get the first one.' },
     item: { kind: 'r', list: ITEMS, one: 'Item', title: 'Choose an item', says: 'You keep it until the run ends.', late: () => 'If time runs out you get the first one.' },
   };
-  const full = load => ({ cls: load.cls | 0, w: load.w | 0, p: [...(load.p || [])], pg: [...(load.pg || [])], r: ITEMS.map((_, i) => (load.r && load.r[i]) | 0) });
+  const full = load => ({ cls: load.cls | 0, w: load.w | 0, wg: load.wg || 1, p: [...(load.p || [])], pg: [...(load.pg || [])], r: ITEMS.map((_, i) => (load.r && load.r[i]) | 0) });
   function withOne(load, kind, id) {
     const l = full(load);
-    if (kind === 'w') l.w = id; else if (kind === 'r') l.r[id] = Math.min(ITEMS[id].max, l.r[id] + 1);
+    if (kind === 'w') take(l, 'w', id); else if (kind === 'r') l.r[id] = Math.min(ITEMS[id].max, l.r[id] + 1);
     else { const at = l.p.indexOf(id); if (at < 0) { l.p.push(id); l.pg.push(1); } else l.pg[at] = (l.pg[at] || 1) + 1; }
     return l;
   }
   const gradeNow = (kind, id, load) => grade(kind, id, full(load)), nextGrade = (kind, id, load) => grade(kind, id, withOne(load, kind, id));
-  const copiesOf = (kind, id, load) => kind === 'r' ? (load.r && load.r[id]) | 0 : kind === 'p' ? ((load.p || []).indexOf(id) < 0 ? 0 : load.pg[load.p.indexOf(id)] || 1) : 0;
+  const copiesOf = (kind, id, load) => kind === 'r' ? (load.r && load.r[id]) | 0 : kind === 'p' ? ((load.p || []).indexOf(id) < 0 ? 0 : load.pg[load.p.indexOf(id)] || 1) : (load.w | 0) === id ? load.wg || 1 : 0;
   /** A card: its frame, the word on it and its colour all tell the rarity. */
-  const frame = (g, on, key, kind, q, ...more) => h('button', { type: 'button', class: 'pcard g' + g, style: { '--rc': RARITY[g].css }, ...on },
-    h('span', { class: 'pkey', 'aria-hidden': 'true' }, key), h('span', { class: 'prank' }, h('b', {}, RARITY[g].name), ' ' + kind), h('span', { class: 'psign' }, icon(q.key)), h('strong', {}, q.name), h('span', { class: 'ptext' }, q.text), q.bad && h('span', { class: 'pbad' }, h('b', {}, 'Price: '), q.bad), ...more);
+  const frame = (g, on, key, kind, q, text, bad, ...more) => h('button', { type: 'button', class: 'pcard g' + g, style: { '--rc': RARITY[g].css }, ...on },
+    h('span', { class: 'pkey', 'aria-hidden': 'true' }, key), h('span', { class: 'prank' }, h('b', {}, RARITY[g].name), ' ' + kind), h('span', { class: 'psign' }, icon(q.key)), h('strong', {}, q.name), h('span', { class: 'ptext' }, text), bad && h('span', { class: 'pbad' }, h('b', {}, 'Price: '), bad), ...more);
   const DIFFS = [['speed', 'Speed', 2], ['shells', 'Shells', 0], ['mines', 'Mines', 0], ['cooldown', 'Reload', 2, ' s'], ['shellSpeed', 'Shell speed', 1], ['bounces', 'Bounces', 0], ['blastR', 'Blast', 2, ' cells']];
   function factsOf(kind, id, load, g) {
     const out = [], n = copiesOf(kind, id, load), a = statsFor(full(load)), b = statsFor(withOne(load, kind, id));
     if (kind === 'w') out.push(...gunFacts(b));
     else for (const [key, name, d, unit] of DIFFS) if (Number.isFinite(a[key]) && Number.isFinite(b[key]) && nn(a[key], d) !== nn(b[key], d)) out.push(`${name} ${nn(a[key], d)} to ${nn(b[key], d)}${unit || ''}`);
     if (kind !== 'w') {
-      const max = kind === 'r' ? ITEMS[id].max : MAX_COPIES;
-      if (n) out.push(`You carry ${n}. This makes it ${RARITY[g].name.toLowerCase()}.`);
-      else if (max > 1) out.push(kind === 'r' ? `Up to ${max}. The next copy adds as much again.` : 'A second copy raises it and shortens the wait.');
+      out.push(n ? `You carry ${n} of ${MAX_COPIES}. This makes it ${RARITY[g].name.toLowerCase()}.` : `Up to ${MAX_COPIES}, each better than the last.`);
     }
     return h('span', { class: 'pfacts' }, out.map(f => h('span', {}, f)));
   }
@@ -184,14 +182,14 @@ export function createUI(root, handlers = {}) {
     return [...l.p.map((id, at) => ['p', id, l.pg[at] || 1, grade('p', id, l)]), ...r.sort((a, b) => b[3] - a[3] || a[1] - b[1])];
   }
   const LISTS = { w: GUNS, p: PASSIVES, r: ITEMS };
-  const sign = ([kind, id, n, g], cls = '') => h('span', { tip: { name: LISTS[kind][id].name, grade: g, text: LISTS[kind][id].text, bad: LISTS[kind][id].bad },  class: `sign g${g} ${cls}`, style: { '--rc': RARITY[g].css } }, icon(LISTS[kind][id].key), n > 1 && h('b', {}, String(n)), h('span', { class: 'sr' }, LISTS[kind][id].name));
+  const sign = ([kind, id, n, g], cls = '') => h('span', { tip: { name: LISTS[kind][id].name, grade: g, text: textFor(kind, id, n), bad: kind === 'r' ? badFor(id, n) : '' },  class: `sign g${g} ${cls}`, style: { '--rc': RARITY[g].css } }, icon(LISTS[kind][id].key), n > 1 && h('b', {}, String(n)), h('span', { class: 'sr' }, LISTS[kind][id].name));
   const mateLine = p => h('li', {}, seal(p.slot), h('span', { class: 'nm' }, p.name || LIVERY[p.slot].name), h('span', { class: 'has' }, `${(CLASSES[p.load.cls] || CLASSES[0]).name}, ${(GUNS[p.load.w] || GUNS[0]).name}`), h('span', { class: 'signs' }, goods(p.load).map(g => sign(g))));
-  const entry = (kind, id, n, g) => { const q = LISTS[kind][id]; return h('li', { class: 'entry' }, sign([kind, id, 1, g]), h('span', {}, h('b', {}, q.name + (n > 1 ? ' ×' + n : '')), h('small', {}, ' ' + RARITY[g].name), h('span', { class: 'what' }, q.text, q.bad && h('em', {}, ' ' + q.bad)))); };
+  const entry = (kind, id, n, g) => { const q = LISTS[kind][id]; return h('li', { class: 'entry' }, sign([kind, id, n, g]), h('span', {}, h('b', {}, q.name), h('small', {}, ' ' + RARITY[g].name), h('span', { class: 'what' }, textFor(kind, id, n), kind === 'r' && badFor(id, n) && h('em', {}, ' ' + badFor(id, n))))); };
   function carried(load, crew) {
     if (!load || !CLASSES[load.cls]) return null;
     const own = goods(load);
     return h('div', { class: 'carried' }, h('p', {}, h('b', {}, CLASSES[load.cls].name), ' with the ', h('b', {}, GUNS[load.w | 0].name)),
-      own.length ? h('ul', {}, own.map(([k, id, n, g]) => entry(k, id, n, g))) : h('p', { class: 'dim' }, 'Nothing found yet.'),
+      own.length || load.wg > 1 ? h('ul', {}, load.wg > 1 && entry('w', load.w, load.wg, grade('w', load.w, full(load))), own.map(([k, id, n, g]) => entry(k, id, n, g))) : h('p', { class: 'dim' }, 'Nothing found yet.'),
       crew && crew.length > 0 && h('ul', { class: 'mates' }, crew.map(mateLine)));
   }
 
@@ -224,7 +222,7 @@ export function createUI(root, handlers = {}) {
           h('li', {}, h('strong', {}, 'You grow on the way down.'), ' Every second mission won gives you an item. Now and then you may change guns or bolt on a passive arm, which works by itself.'),
           h('li', {}, h('strong', {}, 'Some things belong together.'), ' Certain pairs wake a secret. Nobody will tell you which. Those you find are kept in the record.'),
           h('li', {}, h('strong', {}, 'Lanterns are lives.'), ' The whole crew shares them. A new one is lit every five missions.'),
-          h('li', {}, h('strong', {}, 'The Long Below is another way down.'), ' Drive into an open door to leave a room. Stand still on a thing to take it. Any blast opens a cracked wall.')))), focus: '.back' };
+          h('li', {}, h('strong', {}, 'The Long Below is another way down.'), ' Drive into an open door to leave a room. Stand still on a thing to take it. Any blast opens a cracked wall. Coffin lifts light up once their room is quiet: stand still on one to ride to another.')))), focus: '.back' };
     },
     settings() {
       const changed = () => { store.set('settings', settings); call('settings', { ...settings }); };
@@ -478,14 +476,14 @@ export function createUI(root, handlers = {}) {
       let cur = d, swapping = -1, matesKey = '';
       const cards = ids.map((id, n) => {
         const q = K.list[id], g = nextGrade(K.kind, id, load), have = K.kind === 'w' && load.w === id, swap = K.kind === 'p' && d.full && !load.p.includes(id);
-        return frame(g, { onclick: () => { if (!ready()) return; if (swap) { snd('move'); swapFor(n); } else { snd('ok'); call('pick', n); } } }, String(n + 1), K.one, q,
-          have && h('em', {}, 'In your hands now'), q.team && h('em', {}, 'For the whole crew'), factsOf(K.kind, id, load, g));
+        return frame(g, { onclick: () => { if (!ready()) return; if (swap) { snd('move'); swapFor(n); } else { snd('ok'); call('pick', n); } } }, String(n + 1), K.one, q, textFor(K.kind, id, copiesOf(K.kind, id, load), true), K.kind === 'r' && badFor(id, copiesOf('r', id, load) + 1),
+          have && h('em', {}, load.wg >= MAX_COPIES ? 'In your hands now, as good as it gets' : 'In your hands now. This raises its grade'), q.team && h('em', {}, 'For the whole crew'), factsOf(K.kind, id, load, g));
       });
       const back = h('button', { type: 'button', class: 'back', 'data-back': '', hidden: true, onclick: () => { snd('back'); swapFor(-1); } }, 'Back');
       let shown = cards;
       function swapFor(n) {
         swapping = n; back.hidden = n < 0; title.textContent = n < 0 ? K.title : 'Which one comes off?';
-        shown = n < 0 ? cards : load.p.map((id, at) => frame(gradeNow('p', id, load), { onclick: () => { if (!ready()) return; snd('ok'); swapFor(-1); call('pick', n, at); } }, String(at + 1), 'On your hull', PASSIVES[id], h('em', {}, `Goes, for ${PASSIVES[ids[n]].name}`)));
+        shown = n < 0 ? cards : load.p.map((id, at) => frame(gradeNow('p', id, load), { onclick: () => { if (!ready()) return; snd('ok'); swapFor(-1); call('pick', n, at); } }, String(at + 1), 'On your hull', PASSIVES[id], textFor('p', id, copiesOf('p', id, load)), '', h('em', {}, `Goes, for ${PASSIVES[ids[n]].name}`)));
         board.replaceChildren(...shown); board.dataset.n = shown.length; says2(); (shown[0] || back).focus({ preventScroll: true });
       }
       board.append(...cards); board.dataset.n = cards.length;
@@ -751,6 +749,10 @@ export function createUI(root, handlers = {}) {
   }
   function recordPair(i) { if (PAIRS[i] && !found.pairs.has(PAIRS[i].key)) { found.pairs.add(PAIRS[i].key); saveFound(); } }
 
-  return { show, hud, cursor, get mouse() { return mouse; }, record, recordPair, toast, countdown, banner, meet, hasMet: k => met.has(k),
+  const darkEl = h('div', { class: 'liftdark', 'aria-hidden': 'true' }); root.prepend(darkEl); let isDark = false;
+  /** Down the shaft of a lift: the arena goes black, and comes back. */
+  const dark = b => { b = !!b; if (b !== isDark) { isDark = b; darkEl.classList.toggle('on', b); } };
+
+  return { show, hud, cursor, dark, get mouse() { return mouse; }, record, recordPair, toast, countdown, banner, meet, hasMet: k => met.has(k),
     get settings() { return { ...settings }; }, get name() { return playerName; }, get screen() { return current && current.name; } };
 }

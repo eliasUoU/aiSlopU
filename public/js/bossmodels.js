@@ -2,7 +2,8 @@
 // Damage: named extras are shed as ctx.phase climbs (0..2) and show what burns underneath. ctx.st (tank.st) 2 or 3 = the special pose.
 // Budget per boss: hull + turret + links + at most 5 extras, under 12k triangles.
 import * as THREE from 'three';
-import { PI, TAU, sin, cos, abs, min, max, lerp, clamp, ease, hash, mixHex, C, prism, ngon, box, sweep, lathe, latheX, cyl, ball, dome, ring, Kit, trackFrame, wornIron, chain, patch } from './kit.js';
+import { PI, TAU, sin, cos, abs, min, max, lerp, clamp, ease, hash, mixHex, C, prism, ngon, box, sweep, lathe, latheX, cyl, ball, dome, ring, Kit, trackFrame, wornIron, chain, patch, sheet, rect } from './kit.js';
+import { SANDS, sabre, sabrePts, starPts } from './sands.js';
 
 // ---------------------------------------------------------------- helpers
 const WHITE = 0xffffff, BLACK = 0x000000;
@@ -14,7 +15,7 @@ const hoop = (r, t, seg = 18, m = 4) => new THREE.TorusGeometry(r, t, m, seg).ro
 const flame = (k, x, y, z, h, r, hot = 0xffd98a, tip = 0xff3a08) => k.add(lathe([[r * 0.5, 0], [r, h * 0.1], [r * 1.05, h * 0.26], [r * 0.7, h * 0.5], [r * 0.26, h * 0.76], [0, h]], 7), hot, { p: [x, y, z], g: 1.25, tip, r: [0, hash(x * 9 + z * 7) * 6, 0] });
 // Snow, salt and ice must not wear rust: pin whatever fn adds to one clean texel of the iron texture
 let spot = null;
-function clean(k, fn) {
+export function clean(k, fn) {
   if (!spot) { spot = [0.5, 0.5]; const cv = wornIron().image, d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let best = 1e9; for (let i = 0; i < d.length; i += 4) { const e = abs(d[i] - 226) + abs(d[i + 1] - 222) + abs(d[i + 2] - 214); if (e < best) { best = e; const n = i / 4; spot = [(n % cv.width + 0.5) / cv.width, 1 - (Math.floor(n / cv.width) + 0.5) / cv.height]; } } }
   const from = k.d.uv.length; fn(); for (let i = from; i < k.d.uv.length; i += 2) { k.d.uv[i] = spot[0]; k.d.uv[i + 1] = spot[1]; }
 }
@@ -216,37 +217,42 @@ function drownedBell(glow, biome) { // a diving-bell barge: the bell hangs torn 
 
 // ---------------------------------------------------------------- u
 const SHEAR = 0.38;
-function saltColossus(glow, biome) { // a burrower: belts right round a jointed grub of a hull, a toothed drum for a mouth, one lens
-  const P = mixHex(biome.paint, WHITE, 0.1), K = biome.trim, salt = 0xe4dccd, saltD = 0xc3b3a2, teal = biome.mark;
-  const h = new Kit(glow, [P, salt, saltD]), tr = { L: 1.52, H: 1.0, w: 0.25, z: 0.69 };
+/* ribbed dome: r at the foot, h high */
+const ribbed = (k, col, tip, p, r, h, ribs = 12) => { k.add(sheet(ribs * 2, 5, (u, v) => { const a = u * TAU, q = [[0.92, 0], [1, 0.22], [0.86, 0.52], [0.5, 0.78], [0.16, 0.95], [0, 1]][Math.round(v * 5)], R = r * q[0] * (1 + 0.05 * cos(a * ribs)); return [cos(a) * R, q[1] * h, sin(a) * R]; }, () => [0, h * 0.3, 0]), col, { p, tip, ao: false }); k.add(lathe([[r * 0.09, 0], [r * 0.13, 0.03], [r * 0.05, 0.06], [r * 0.09, 0.09], [0, 0.2]], 6), C.brass, { p: [p[0], p[1] + h - 0.02, p[2]], ao: false }); };
+const battle = (k, col, list, s = 1) => { for (const [x, y, z, a] of list) k.group([x, y, z], [0, a, 0], () => { k.add(box(0.13, 0.055, 0.07, { c: 0 }), col, { ao: false }); if (s === 1) k.add(box(0.065, 0.05, 0.07, { c: 0 }), col, { p: [0, 0.055, 0], ao: false }); }, s); };
+function buriedQasr(glow, biome) { // a fort that burrows: belts right round it, mud-brick keep and corner towers between them, a dome that opens on one great lens, a drum of sabres for a mouth
+  const P = mixHex(biome.paint, WHITE, 0.08), K = biome.trim, salt = 0xe4dccd, saltD = 0xc3b3a2, wall = 0xdcc79c, wallD = 0xb99a68, bone = SANDS.bone;
+  const h = new Kit(glow, [P, salt, saltD, wall, wallD, bone, C.brass]), tr = { L: 1.52, H: 1.0, w: 0.25, z: 0.69 };
   const loop = (g, n = 8) => { const R = tr.H / 2 - g, S = (tr.L - tr.H) / 2, pts = []; for (const e of [1, -1]) for (let i = 0; i <= n; i++) { const a = -PI / 2 + i / n * PI, x = e * (S + cos(a) * R), y = e * sin(a) * R; pts.push([x + SHEAR * y, y + tr.H / 2]); } return pts; };
   h.sides(s => {
     along(h, K, loop(0.05), 0.2, s * 0.69 - 0.1, {}); along(h, P, loop(0.17, 6), 0.03, s * 0.805 - 0.015); // frame and its bolted cheek
-    for (let i = 0; i < 4; i++) { const x = -0.45 + i * 0.3; h.light(box(0.16, 0.05, 0.012, { c: 0 }), { p: [x, 0.36 + (i % 2) * 0.24, s * 0.826], r: [0, 0, 0.5], c: 0xff8a3a, g: 1.1 }); h.add(cyl(0.05, 0.05, 0.02, 7), C.ironPale, { p: [x + 0.04, 0.62 - (i % 2) * 0.24, s * 0.815], r: [s * PI / 2, 0, 0], ao: false }); }
-    h.add(box(0.46, 0.16, 0.05, { c: 0.02 }), C.rust, { p: [-0.42, 0.1, s * 0.81], ao: false });
+    for (let i = 0; i < 4; i++) { const x = -0.51 + i * 0.34, y = 0.34 + x * SHEAR * 0.3; h.light(box(0.1, 0.17, 0.012, { c: 0 }), { p: [x, y, s * 0.826], c: 0xffa04a, g: 1.0 }); h.light(cyl(0.066, 0.066, 0.014, 9), { p: [x, y + 0.19, s * 0.822], r: [s * PI / 2, 0, 0], c: 0xffa04a, g: 1.0 }); h.add(new THREE.TorusGeometry(0.08, 0.016, 3, 7, PI * 1.3), bone, { p: [x, y + 0.19, s * 0.83], r: [0, 0, -PI * 0.15], ao: false }); } // an arcade, lit from within
+    for (let i = 0; i < 3; i++) h.add(prism(starPts(i === 1 ? 0.13 : 0.09, 8, 0.64), 0.02, { c: 0 }), C.brass, { p: [-0.32 + i * 0.4, 0.8 + (i - 1) * 0.02, s * 0.822], r: [s * PI / 2, 0, 0], s: [1, 1, s], ao: false });
   });
-  for (let i = 0; i < 4; i++) { const x = -0.78 + i * 0.35, r = [0.38, 0.47, 0.49, 0.44][i], y = [0.46, 0.55, 0.6, 0.62][i]; // overlapping barrel segments
-    h.add(latheX([[-0.02, r * 0.6], [0, r * 0.93], [0.05, r], [0.29, r * 0.96], [0.33, r * 0.8]], 14), i % 2 ? P : mixHex(P, BLACK, 0.18), { p: [x, y, 0] }); if (i) h.light(latheX([[0, r * 0.9], [0.03, r * 0.9]], 14), { p: [x - 0.035, y, 0], g: 0.9, c: i === 2 ? 0xff8a3a : glow });
-    for (let j = 0; j < 5; j++) { const a = -0.9 + j * 0.45; h.add(ball(0.02, 5, 3), C.ironPale, { p: [x + 0.06, y + cos(a) * r, sin(a) * r], ao: false }); } }
+  h.add(prism([[-0.84, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.84, 0.5]], 0.84, { c: 0.02, tx: 0.94, tz: 0.9 }), wall, { p: [0, 0.18, 0] }); for (const [y, c] of [[0.42, wallD], [0.7, P], [0.95, bone]]) h.add(prism([[-0.835, -0.495], [0.495, -0.495], [0.495, 0.495], [-0.835, 0.495]], 0.045, { c: 0.01, tx: 0.99, tz: 0.99 }), c, { p: [0, y, 0], s: [1 - (y - 0.18) * 0.06, 1, 1 - (y - 0.18) * 0.1], ao: false }); // the keep
+  battle(h, bone, [...[-0.3, 0, 0.3].map(z => [-0.77, 1.01, z, PI / 2]), ...[-0.42, -0.2, 0.02, 0.24].flatMap(x => [[x, 1.01, 0.42, 0], [x, 1.01, -0.42, 0]]), ...[-0.32, 0.32].map(z => [0.43, 1.01, z, PI / 2])]);
+  h.light(cyl(0.15, 0.15, 0.012, 12), { p: [0.485, 0.78, 0], r: [0, 0, -PI / 2], c: 0xffa04a, g: 1.0 }); h.add(hoop(0.165, 0.03, 14), C.brass, { p: [0.49, 0.78, 0], ao: false }); // the gate behind the drum
+  h.sides(s => { h.add(lathe([[0.2, 0], [0.165, 0.9], [0.2, 0.93], [0.2, 1.0], [0.16, 1.0], [0.16, 0.97], [0, 0.97]], 12), wall, { p: [-0.8, 0.16, s * 0.38] }); h.add(ring(0.176, 0.02, 12, 3), P, { p: [-0.8, 0.8, s * 0.38], ao: false }); battle(h, bone, [0, 1, 2, 3, 4].map(i => { const a = i / 5 * TAU; return [-0.8 + cos(a) * 0.175, 1.16, s * 0.38 + sin(a) * 0.175, -a + PI / 2]; }), 0.8); ribbed(h, P, bone, [-0.8, 1.12, s * 0.38], 0.13, 0.2, 8); // corner towers, a pennon on each
+    h.add(cyl(0.013, 0.01, 0.5, 5), C.brass, { p: [-0.86, 1.3, s * 0.42], ao: false }); const F = (k, c, y) => h.group([-0.86, 1.78 + y, s * 0.42], [0.75, 0.25 * s, 0.1], () => h.light(prism([[0, 0], [-0.52 * k, 0.03], [-0.36 * k, 0.12], [-0.52 * k, 0.24 * k + 0.02], [0, 0.24]].map(([x, z]) => [x, z]), 0.01, { c: 0 }), { c, g: 0.4 })); F(1, SANDS.green, 0); });
   h.sides(s => { h.add(box(0.5, 0.1, 0.07, { c: 0.02 }), C.rust, { p: [0.62, 0.4, s * 0.53], r: [0, 0, -0.1] }); h.light(ball(0.045, 7, 5), { p: [0.84, 0.84, s * 0.5], g: 1.3 }); h.add(cyl(0.05, 0.05, 0.16, 7), K, { p: [0.7, 0.84, s * 0.5], r: [0, 0, -PI / 2], ao: false }); }); // drum arms
-  h.sides(s => { for (let i = 0; i < 2; i++) h.add(box(0.1, 0.13, 0.07, { c: 0.014 }), i ? 0x6a5a38 : 0x5a3a28, { p: [-0.72 + i * 0.12, 0.86, s * 0.24], ao: false }); }); // jerrycans
 
-  const t = new Kit(glow, [P, salt]);
-  t.add(cyl(0.4, 0.38, 0.09, 14), K, { p: [0, 1.03, 0], ao: false }); t.add(lathe([[0.37, 0], [0.38, 0.08], [0.3, 0.26], [0.14, 0.34], [0, 0.35]], 14), P, { p: [-0.08, 1.1, 0], ao: false });
-  t.add(latheX([[-0.12, 0], [-0.1, 0.2], [0.1, 0.27], [0.38, 0.29], [0.4, 0.34], [0.5, 0.35], [0.51, 0.28], [0.44, 0.27]], 16), 0x7d6844, { p: [0.05, 1.4, 0], r: [0, 0, 0.16], ao: false }); // the great lens, tipped a little skyward
+  const t = new Kit(glow, [P, salt, wall, bone, SANDS.steel, C.brass]);
+  t.add(cyl(0.4, 0.38, 0.06, 14), K, { p: [0, 1.03, 0], ao: false }); t.add(prism(ngon(0.4, 12), 0.12, { c: 0.015, tx: 0.94, tz: 0.94 }), wall, { p: [-0.06, 1.08, 0], ao: false }); t.add(ring(0.375, 0.022, 16, 4), C.brass, { p: [-0.06, 1.2, 0], ao: false }); clean(t, () => ribbed(t, P, SANDS.glaze, [-0.14, 1.2, 0], 0.35, 0.42, 14));
+  t.add(latheX([[-0.12, 0], [-0.1, 0.2], [0.1, 0.27], [0.38, 0.29], [0.4, 0.34], [0.5, 0.35], [0.51, 0.28], [0.44, 0.27]], 16), P, { p: [0.05, 1.4, 0], r: [0, 0, 0.16], ao: false }); // the great lens, tipped a little skyward
   t.group([0.05, 1.4, 0], [0, 0, 0.16], () => { t.light(new THREE.SphereGeometry(0.31, 14, 4, 0, TAU, 0, 1.05).rotateZ(-PI / 2), { p: [0.31, 0, 0], g: 1.0 }); t.light(new THREE.SphereGeometry(0.13, 10, 3, 0, TAU, 0, 1.2).rotateZ(-PI / 2), { p: [0.52, 0, 0], g: 1.5, c: 0xd8fff2 });
     t.add(hoop(0.35, 0.03, 20), C.brass, { p: [0.45, 0, 0], ao: false }); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; t.add(box(0.12, 0.05, 0.05, { c: 0.01 }), C.brass, { p: [0.44, cos(a) * 0.34, sin(a) * 0.34], r: [a, 0, 0], ao: false }); } });
-  t.sides(s => { t.add(latheX([[0.1, 0.07], [0.5, 0.06], [0.52, 0.085], [0.6, 0.085], [0.62, 0.055], [0.84, 0.055], [0.86, 0.085], [0.96, 0.085], [0.96, 0]], 9), 0x71695c, { p: [0, 1.16, s * 0.38], ao: false }); t.light(cyl(0.05, 0.05, 0.012, 7), { p: [0.955, 1.16, s * 0.38], r: [0, 0, -PI / 2], g: 1.1 }); t.add(box(0.28, 0.17, 0.17, { c: 0.03 }), P, { p: [0.05, 1.08, s * 0.38], ao: false }); });
-  t.add(cyl(0.022, 0.018, 0.42, 5), C.rust, { p: [-0.36, 1.3, 0], ao: false }); t.add(hoop(0.14, 0.022, 14).rotateY(PI / 2), teal, { p: [-0.36, 1.82, 0], ao: false }); t.add(box(0.03, 0.2, 0.03, { c: 0.004 }), teal, { p: [-0.36, 1.72, 0], ao: false }); t.add(box(0.09, 0.03, 0.03, { c: 0.004 }), teal, { p: [-0.32, 1.74, 0], ao: false }); // key in a ring
-  t.add(prism([[-0.34, -0.3], [0.05, -0.3], [0.0, 0.0], [0.08, 0.26], [-0.3, 0.3], [-0.26, 0.05]], 0.016, { c: 0.004 }), 0xb9a279, { p: [-0.3, 1.36, 0], r: [0, 0, 0.45], ao: false }); // rag of sun canvas
+  t.sides(s => { t.add(latheX([[0.1, 0.07], [0.5, 0.06], [0.52, 0.085], [0.6, 0.085], [0.62, 0.055], [0.84, 0.055], [0.86, 0.085], [0.96, 0.085], [0.96, 0]], 9), 0x71695c, { p: [0, 1.16, s * 0.38], ao: false }); t.light(cyl(0.05, 0.05, 0.012, 7), { p: [0.955, 1.16, s * 0.38], r: [0, 0, -PI / 2], g: 1.1 }); t.add(box(0.28, 0.17, 0.17, { c: 0.03 }), P, { p: [0.05, 1.08, s * 0.38], ao: false });
+    clean(t, () => sabre(t, [0.06, 1.33, s * 0.5], [s * 0.18, 0, -0.03], { L: 1.12, w: 0.16, bend: s * 0.3, t: 0.03 })); t.add(box(0.2, 0.14, 0.1, { c: 0.02 }), C.brass, { p: [0.02, 1.2, s * 0.49], ao: false }); }); // two great sabres, held out like horns
+  t.add(box(0.25, 0.42, 0.25, { c: 0.012, tx: 0.92, tz: 0.92 }), wall, { p: [-0.47, 1.1, 0], ao: false }); t.add(box(0.15, 0.24, 0.15, { c: 0 }), C.soot, { p: [-0.47, 1.5, 0], ao: false }); for (const a of [-1, 1]) for (const b of [-1, 1]) t.add(box(0.055, 0.24, 0.055, { c: 0.006 }), wall, { p: [-0.47 + a * 0.09, 1.5, b * 0.09], ao: false }); for (let i = 0; i < 4; i++) t.group([-0.47, 1.5, 0], [0, i * PI / 2, 0], () => t.add(box(0.025, 0.24, 0.04, { c: 0 }), bone, { p: [0, 0, 0.095], ao: false })); t.add(box(0.28, 0.045, 0.28, { c: 0.012 }), bone, { p: [-0.47, 1.73, 0], ao: false }); // the wind tower: its lungs
+  t.add(prism(starPts(0.1, 8, 0.6), 0.03, { c: 0.008 }), C.brass, { p: [-0.47, 1.79, 0], ao: false });
 
-  const d = new Kit(glow, [salt]); // cutting drums, axis across the hull
+  const d = new Kit(glow, [salt, SANDS.steel]); // a drum set with curved blades, axis across the hull
   d.add(cyl(0.2, 0.2, 1.02, 12).translate(0, -0.51, 0), C.ironDark, { r: [PI / 2, 0, 0], ao: false }); for (const z of [-0.5, 0, 0.5]) d.add(cyl(0.25, 0.25, 0.05, 12).translate(0, -0.025, 0), C.rust, { p: [0, 0, z], r: [PI / 2, 0, 0], ao: false });
-  for (let j = 0; j < 8; j++) for (let i = 0; i < 4; i++) { const z = -0.42 + j * 0.12, a = i / 4 * TAU + abs(z) * 3; d.add(spike(0.05, 0.17, 4), i % 2 ? C.ironPale : 0xc4b490, { p: [cos(a) * 0.19, sin(a) * 0.19, z], r: [0, 0, a - PI / 2 - 0.35], ao: false }); }
+  for (let j = 0; j < 7; j++) for (let i = 0; i < 4; i++) { const z = -0.42 + j * 0.14, a = i / 4 * TAU + abs(z) * 3; d.add(prism(sabrePts(0.2, 0.08, -0.07, 3), 0.028, { c: 0 }).translate(0, -0.013, 0).rotateX(-PI / 2), i % 2 ? SANDS.steel : 0xc4b490, { p: [cos(a) * 0.18, sin(a) * 0.18, z], r: [0, 0, a], ao: false }); }
   const lump = (k, x, y, z, r, i) => clean(k, () => { k.add(rock(r), i % 3 ? salt : saltD, { p: [x, y, z], r: [i, i * 2.3, i * 0.7], s: [1.25, 0.7, 1.1], ao: false }); k.add(prism(ngon(r * 0.34, 5), r * 1.5, { c: r * 0.1, tx: 0.5, tz: 0.5 }), salt, { p: [x, y, z], r: [sin(i * 4) * 0.6, i, cos(i * 5) * 0.6], ao: false }); });
-  const c1 = new Kit(glow, [salt, saltD]), c2 = new Kit(glow, [salt, saltD, P]);
+  const c1 = new Kit(glow, [salt, saltD]), c2 = new Kit(glow, [salt, saltD, P, bone]);
   c1.sides(s => { [[-0.62, 0.9, 0.7, 0.15], [-0.34, 1.02, 0.74, 0.16], [0.02, 1.05, 0.72, 0.13], [0.5, 1.07, 0.7, 0.13]].forEach(([x, y, z, r], i) => lump(c1, x, y, s * z, r, i + (s > 0 ? 1 : 5))); }); lump(c1, -0.66, 0.86, 0, 0.2, 3); lump(c1, -0.36, 1.03, 0.12, 0.16, 8); lump(c1, 0.6, 1.02, 0.1, 0.13, 6);
-  c2.sides(s => { along(c2, P, [[-0.62, 0.3], [-0.5, 0.74], [0.3, 0.8], [0.16, 0.26]], 0.035, s * 0.85 - 0.017); [[-0.5, 0.4, 0.13], [-0.1, 0.32, 0.12], [0.1, 0.66, 0.1], [-0.34, 0.7, 0.09]].forEach(([x, y, r], i) => lump(c2, x, y, s * 0.86, r, i + 3)); }); lump(c2, -0.78, 0.62, -0.3, 0.14, 4); lump(c2, -0.8, 0.5, 0.3, 0.15, 2);
+  c2.sides(s => { along(c2, P, [[-0.62, 0.3], [-0.5, 0.74], [0.3, 0.8], [0.16, 0.26]], 0.035, s * 0.85 - 0.017); for (let j = 1; j >= 0; j--) for (let i = 0; i < 6; i++) c2.add(prism([[-0.066, -0.05], [0.066, -0.05], [0.066, 0.05], [0, 0.12], [-0.066, 0.05]], 0.012, { c: 0.004 }), (i + j) % 2 ? P : bone, { p: [-0.46 + i * 0.135 - j * 0.02, 0.68 - j * 0.12 + i * 0.012, s * (0.878 - j * 0.004)], r: [s * PI / 2, 0, 0], s: [1, 1, s], ao: false }); [[-0.5, 0.38, 0.13], [-0.1, 0.32, 0.12]].forEach(([x, y, r], i) => lump(c2, x, y, s * 0.86, r, i + 3)); }); lump(c2, -0.78, 0.62, -0.3, 0.14, 4); lump(c2, -0.8, 0.5, 0.3, 0.15, 2);
   const mo = new Kit(glow, [salt, saltD]); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU, r = 0.75 + hash(i) * 0.2; lump(mo, cos(a) * r, 0.02, sin(a) * r * 0.85, 0.15 + hash(i * 3) * 0.1, i); } for (let i = 0; i < 6; i++) lump(mo, cos(i) * 0.35, 0.05, sin(i) * 0.3, 0.2, i); for (let i = 0; i < 6; i++) mo.light(box(0.7, 0.01, 0.035, { c: 0 }), { p: [cos(i * 1.05) * 0.5, 0.14, sin(i * 1.05) * 0.45], r: [0, -i * 1.05, 0], g: 1.1 });
   const f = new Kit(glow); for (const [x, y, z, H, r] of [[-0.6, 0, 0.14, 0.62, 0.14], [-0.45, 0.02, -0.22, 0.52, 0.13], [-0.74, -0.1, -0.1, 0.5, 0.12], [0.44, 0.02, 0.36, 0.4, 0.1], [-0.24, 0.03, 0.64, 0.5, 0.12], [0.1, 0.05, -0.66, 0.5, 0.12], [0.36, 0.05, 0.7, 0.36, 0.09]]) flame(f, x, y, z, H, r, 0xffc264);
   return { hull: h, turret: t, tracks: tr, muzzle: [0.98, 1.16, 0], extra: { drum: { kit: d, p: [0.82, 0.36, 0] }, crust: { kit: c1 }, crust2: { kit: c2 }, mound: { kit: mo, noShadow: true }, fire: { kit: f, p: [0, 0.96, 0], noShadow: true } },
@@ -312,4 +318,4 @@ function pyreRegent(glow, biome) { // an iron sovereign fused to a walking thron
     } };
 }
 
-export const BOSSES = { v: chancelGun, w: motherAvalanche, y: drownedBell, u: saltColossus, z: pyreRegent };
+export const BOSSES = { v: chancelGun, w: motherAvalanche, y: drownedBell, u: buriedQasr, z: pyreRegent };

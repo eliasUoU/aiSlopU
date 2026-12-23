@@ -128,7 +128,7 @@ const scripts = {
     }
   },
 
-  /** Salt Colossus: hunts from below. Keep moving, watch the ground, and make it come up where you were. */
+  /** The Buried Qasr: hunts from below. Keep moving, watch the ground, and make it come up where you were. */
   *u(b) {
     const { g, t } = b;
     for (let n = 0; ; n++) {

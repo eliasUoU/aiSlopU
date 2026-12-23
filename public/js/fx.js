@@ -74,11 +74,11 @@ export function createDecals(ppc) {
   const fadeMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.ReverseSubtractEquation,
     blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-    vertexShader: 'void main(){ gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: 'void main(){ gl_FragColor=vec4(2.,0.,0.,4.)/255.; }',
+    vertexShader: 'void main(){ gl_Position=vec4(position.xy,0.,1.); }', uniforms: { uB: { value: 0 } }, fragmentShader: 'uniform float uB; void main(){ gl_FragColor=vec4(2.,0.,uB,4.)/255.; }', // spilt things dry up too, within a minute or two: the floor never fills with them
   });
   const fg = new THREE.PlaneGeometry(2, 2), fade = new THREE.Mesh(fg, fadeMat); fade.frustumCulled = false; fade.renderOrder = -1; scene.add(fade);
   const cam = new THREE.Camera();
-  let n = 0, clock = 0, dirty = true;
+  let n = 0, clock = 0, dirty = true, dry = 0;
   const add = (x, y, ang, w, h, type, seed, r, gr, b, a) => {
     if (n >= MAX) return; const i = n * 4;
     iA.array[i] = x; iA.array[i + 1] = y; iA.array[i + 2] = ang; iB.array[i] = w; iB.array[i + 1] = h; iB.array[i + 2] = type; iB.array[i + 3] = seed;
@@ -101,7 +101,7 @@ export function createDecals(ppc) {
       const old = renderer.getRenderTarget(), ac = renderer.autoClear, sh = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false; renderer.autoClear = false; renderer.setRenderTarget(rt);
       if (dirty) { renderer.getClearColor(clearCol); const ca = renderer.getClearAlpha(); renderer.setClearColor(0, 0); renderer.clear(true, false, false); renderer.setClearColor(clearCol, ca); dirty = false; }
-      fade.visible = doFade; if (doFade) clock = 0;
+      fade.visible = doFade; if (doFade) { clock = 0; fadeMat.uniforms.uB.value = (dry = (dry + 1) % 3) ? 0 : 1; }
       g.instanceCount = n; if (n) { push(iA, n); push(iB, n); push(iC, n); }
       renderer.render(scene, cam);
       n = 0; renderer.setRenderTarget(old); renderer.autoClear = ac; renderer.shadowMap.autoUpdate = sh;
@@ -421,9 +421,24 @@ export function createFx(scene, quality) {
     },
     pool(x, y, r, seed, k, last) { if (!gore) return; decals.pool(x, y, r, seed, k); if (last) soak(x, y, r); },
     smear(x, y, ang, r, seed) { if (gore) decals.smear(x, y, ang, r, seed, .5); },
+    /** A man under the tracks: short, low, and over. The treads take it up in wade(). */
+    crush(x, y, ang, seed) {
+      fx.thud(x, y, .1); if (!gore) return;
+      for (let i = 0; i < 6; i++) { const a = ang + rnd(-1.3, 1.3), v = rnd(.4, 1.3); parts.add(K_SMOKE, x, .06, y, cos(a) * v, rnd(.4, 1.3), sin(a) * v, rnd(.22, .4), rnd(.018, .034), .012, C.blood, 1, .95, .6, 8, .05); }
+      decals.pool(x, y, .15, seed, .5); decals.smear(x + cos(ang) * .09, y + sin(ang) * .09, ang, .13, seed, .55); decals.fan(x, y, ang, .15, .42); decals.scorch(x, y, .13, 0, .45);
+    },
+    /* a crate on fire: call it every frame while it burns. f: 0..1 of the way; it blackens, sinks a little, and is ash */
+    crateFire(x, y, f, dt) {
+      const k = min(1, f * 4) * (1 - .3 * f), top = .95 - .3 * f, tongue = (h, ox, oy, z) => parts.add(K_GLOW, x + ox, h, y + oy, rnd(-.15, .15), rnd(1.1, 2.1), rnd(-.15, .15), rnd(.24, .44), z * rnd(.7, 1.25) * k, .03, random() < .3 ? C.hot : C.flame, 1.15, 0, .8, 0, .04);
+      blaze(x, top, y, 34 * k); glyphs.add(G_POOL, x, .03, y, 1.05, C.flame, .6 * k);
+      for (let q = dt * (low ? 50 : 105) * k; random() < q; q--) { const a = rnd(-.42, .42), b = rnd(-.42, .42); if (random() < .6) tongue(top, a, b, .2); else if (random() < .6) tongue(rnd(.15, top), a, .52, .15); else tongue(rnd(.15, top), a > 0 ? .52 : -.52, b, .15); } // out of the top, and licking up the boards that are seen
+      if (random() < dt * (low ? 8 : 15)) fx.fume(x, top + .3, y, k, .8);
+      if (random() < dt * 9) embers(x, top, y, 1, .9, C.ember);
+    },
+    ashFall(x, y) { decals.scorch(x, y, .55, 0, .9); smoke(x, .2, y, low ? 5 : 9, 1.1, .4, 1.3, C.char, .5, .5); debris(x, y, 7, C.char, 1.5, .24); embers(x, .25, y, low ? 7 : 14, 1.1, C.ember); lights.flash(x, .8, y, C.ember, 16, .35, 4); },
     wade(e, x, y, a, r) { // treads carry it a hull's length or three, fading
       for (let i = 0; i < WN; i++) if (time - wetT[i] < 40 && hypot(x - wetX[i], y - wetY[i]) < wetR[i] * .7 + r * .5) { e.wet = 1; break; }
-      if (e.wet > .12 && gore) { decals.wet(x, y, a, r, .12 + .42 * e.wet); e.wet *= .93; }
+      if (e.wet > .12 && gore) { decals.wet(x, y, a, r, .12 + .36 * e.wet); e.wet *= .93; }
     },
     plate(x, y, a, off) { spall(x, .4, y, off ? 9 : 5, off ? 4 : 2.8, C.iron, a, off ? .2 : .12); shards.add(x, .45, y, cos(a) * 1.8, 3.6, sin(a) * 1.8, off ? .34 : .2, .05, off ? .3 : .16, C.rust, 3.2); parts.add(K_FLASH, x, .45, y, 0, 0, 0, .1, .45, .3, C.hot, 2); shake(off ? .16 : .08); },
     setGore(b) { gore = !!b; },

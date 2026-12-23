@@ -800,7 +800,7 @@ P('Bone Orchard', `
 .....?...~~~~....?
 ..........~~
 ...#...#........#...#`),
-P('The Lost Patrol', `
+P('The Lost Riders', `
 
 ....WW
 ..........~~~~.....WW
@@ -835,7 +835,7 @@ P('Tar Lace', `
 ...~~~~~....~~~~~
 ..~~~~........~~~~~
 `),
-P('Toll Station', `
+P('Salt Toll', `
 
 .........H......H
 ...~~~...H......H..~~~
@@ -870,7 +870,7 @@ P('Sunk Rampart', `
 .............##..####
 
 `),
-P('Canvas Camp', `
+P('Black Tents', `
 
 ...x..x......x..x
 ...x..x......x..x
@@ -906,7 +906,7 @@ P('Well of Dust', `
 
 
 `),
-P('Broken Aqueduct', `
+P('Broken Qanat', `
 
 .....................
 .HH..HH..HH.....HH..HH
@@ -1344,7 +1344,7 @@ tide: [P('Under the Bell', `
 ...ooo...........ooo
 .....................
 `)],
-dune: [P('The Colossus Bed', `
+dune: [P('Bed of the Qasr', `
 
 ...................
 ...~~~.........WW

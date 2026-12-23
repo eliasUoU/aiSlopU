@@ -1,9 +1,9 @@
 // Gravetread simulation. Pure JS: no DOM, no three. See dev/CONTRACT.md.
 import {
-  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, MAX_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK,
+  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE,
 } from './const.js';
 import { PASSIVES } from './items.js';
-import { statsOf, statsFor, cleanLoadout, fanOf, mulberry, relic, take, IDX, NO_RELICS } from './rogue.js';
+import { statsOf, statsFor, cleanLoadout, fanOf, mulberry, relic, take, copiesOf, ARMS_MOST, IDX, NO_RELICS } from './rogue.js';
 export { statsOf, fanOf };
 import { think } from './ai.js';
 
@@ -30,6 +30,7 @@ const FAST = 0.4;           // and their shells fly this much faster there
 const HEAT = 0.32;          // foes at the bottom reload this much faster and shoot a little harder, to match a grown loadout
 const HUSH = 0.5;            // Martyr: how fast foes and their shells run while time is slowed
 const FIRE_KILL = 0.3;       // seconds in a flame that make one hit
+const KINDLE_S = 0.35, BURN_S = 1.2, SPREAD_S = 0.75, NEAR_COAL = 0.25; // crates: flame until one catches, how long it burns, when it lights those it touches, reach of coals on the floor
 const MUD = 0.6;             // speed left in shallow water, deep mud, snow or sand
 const GRIP = 2.2, FOE_GRIP = 5; // how quickly a hull on ice comes round to where it is steered (1/s)
 const BELL_R = 4, BELL_S = 1.6; // Widow Bell: reach and seconds of stun
@@ -37,7 +38,10 @@ const HOOK_V = 7, HOOK_S = 0.9; // Gaff: how fast and how long it drags
 const LOB_NEAR = 1.6, LOB_FAR = 9; // cells the mortar can throw
 const FLAIL_R = 1.2, FLAIL_V = 8; // the Censer Chain's circle and its rad/s
 const MAX_EMBERS = 16, EMBER_S = 2;
-const WICK = WEAPONS.findIndex((w) => w.key === 'wicks');
+const WICK = WEAPONS.findIndex((w) => w.key === 'wicks'), REVENANT = WEAPONS.findIndex((w) => w.key === 'revenant');
+const HOUND_V = 5.2, HOUND_S = 7, HOUND_R = 0.9; // the Clockwork Hound: its pace, how long the spring lasts, its burst
+const STINGS = 3, STING_S = 6; // bee stings that make one hit, and how long a hull remembers them
+const WARD_ARC = 0.75, WARD_V = 3; // Warden: half the arc it covers, and its pace round the hull (rad/s) with one copy
 const NONE = Object.freeze([]), IDLE = Object.freeze({ mx: 0, my: 0 });
 const E = 1e-7;
 const PI = Math.PI, TAU = PI * 2;
@@ -84,8 +88,8 @@ function makeTank(g, id, k, slot, name, x, y, a) {
     cd: 0, cloak: 0, phase: 0, st: 0, ai: {}, shellsOut: 0, minesOut: 0,
     born: g.t, mercy: 0, mineCd: 0, reveal: 0, plate: FOES[k]?.plate ?? 0, stag: 0,
     stun: 0, slow: 0, slowT: 0, jam: 0, under: 0, heat: 0,
-    cls: 0, w: 0, p: NONE, pg: NONE, relics: NO_RELICS, pairs: NONE, armor: 0, spare: 0, kills: 0,
-    skill: 0, skillN: 0, act: 0, dir: 1, pas: NONE,
+    cls: 0, w: 0, wg: 1, p: NONE, pg: NONE, relics: NO_RELICS, pairs: NONE, armor: 0, spare: 0, kills: 0,
+    skill: 0, skillN: 0, act: 0, dir: 1, pas: NONE, wound: 0, ward: 0,
   };
 }
 
@@ -96,7 +100,7 @@ function makeTank(g, id, k, slot, name, x, y, a) {
 export function createGame({ mission, players = [], skipFoes = [], seed = 1, delve = null }) {
   const g = {
     t: 0, mission, w: GRID_W, h: GRID_H, tiles: new Array(GRID_W * GRID_H).fill('.'), tileRev: 0,
-    tanks: [], shells: [], mines: [], lobs: [], marks: [], embers: [], events: [], over: null, overT: 0, rng: mulberry(seed),
+    tanks: [], shells: [], mines: [], lobs: [], marks: [], embers: [], kindling: {}, burning: [], events: [], over: null, overT: 0, rng: mulberry(seed),
     nextId: 1, nextHatch: 0, crew: Math.max(1, Math.min(4, players.length)), haste: 1, push: 1, shroud: 0, hush: 0, hushCd: 0,
     grace: mission.grace ?? OPEN_GRACE,
   };
@@ -118,16 +122,16 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
     const t = makeTank(g, 'p' + p.slot, 'p', p.slot, cleanName(p.name), s.x, s.y, facing(s.x, s.y));
     equip(g, t, p.load ?? {});
     const st = statsOf(t);
-    t.armor = Math.min(st.maxArmor, st.armor + (relic(t, 'door') && (mission.fight ?? mission.id) % 3 === 0 ? 1 : 0));
-    Object.assign(t, { spare: st.spare, skillN: st.skills, bell: relic(t, 'widowbell') > 0, streak: 0, loaded: false, fuel: 0, puff: -9, spin: 0, calm: 0, stitched: false, hits: 0, scrap: 0 });
+    t.armor = Math.min(st.maxArmor, st.armor + (relic(t, 'door') && (mission.fight ?? mission.id) % (4 - relic(t, 'door')) === 0 ? 1 : 0));
+    Object.assign(t, { spare: st.spare, skillN: st.skills, bell: relic(t, 'widowbell') > 0, streak: 0, loaded: false, fuel: 0, puff: -9, spin: 0, calm: 0, stitched: 0, hits: 0, scrap: 0, shots: 0, rest: 0 });
     g.shroud = Math.max(g.shroud, st.notice);
     g.tanks.push(t);
   }
-  const chill = Math.min(4, g.tanks.reduce((n, t) => n + relic(t, 'chill'), 0));
+  const chill = Math.min(5, g.tanks.reduce((n, t) => n + relic(t, 'chill'), 0)), hurry = g.tanks.reduce((n, t) => Math.max(n, statsOf(t).hurry), 0);
   const depth = clamp(((mission.id ?? 1) - 4) / 46, 0, 1);
   g.depth = clamp(((mission.id ?? 1) - 1) / 49, 0, 1);
   g.push = (1 + FAST * depth) * (1 + CREW_PUSH * (1 + depth) * (g.crew - 1));
-  g.haste = (1 - CREW_HASTE * (g.crew - 1)) * (1 - HEAT * depth) * (1 + 0.07 * chill);
+  g.haste = (1 - CREW_HASTE * (g.crew - 1)) * (1 - HEAT * depth) * (1 + 0.07 * chill) / (1 + hurry);
   if (mission.deep) { const q = Math.min(6, mission.deep); g.push *= 1 + 0.08 * q; g.haste *= 0.9 ** q; } // further down than the bottom
   if (mission.haste) g.haste *= mission.haste;
   reinforce(g, foes, Object.values(spawns));
@@ -152,12 +156,12 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
  */
 export function equip(g, t, load) {
   const l = cleanLoadout(load), was = new Map(t.p.map((i, n) => [i, t.wait[n]])), old = t.stat;
-  Object.assign(t, { load, cls: l.cls, w: l.w, p: l.p, pg: l.pg, relics: l.r });
+  Object.assign(t, { load, cls: l.cls, w: l.w, wg: l.wg, p: l.p, pg: l.pg, relics: l.r });
   const st = statsOf(t);
   t.pairs = st.pairs; t.pas = l.p.map(() => 0);
   t.wait = l.p.map((i, n) => Math.min(st.waits[n], was.get(i) ?? st.waits[n] / 2));
   t.armor = Math.min(t.armor, st.maxArmor);
-  if (old && st.skills > old.skills) t.skillN++;
+  if (old && st.skills > old.skills) t.skillN += st.skills - old.skills;
   for (const i of st.pairs) if (!load.k?.includes(i)) { (load.k ??= []).push(i); g.events.push({ e: 'pair', id: t.id, slot: t.slot, i }); }
 }
 
@@ -303,7 +307,7 @@ function plough(g, t) {
   const x = t.x + Math.cos(t.a) * 0.25, y = t.y + Math.sin(t.a) * 0.25, r = t.r + 0.05;
   for (let cy = Math.floor(y - r); cy <= Math.floor(y + r); cy++) for (let cx = Math.floor(x - r); cx <= Math.floor(x + r); cx++) {
     if (cx < 0 || cy < 0 || cx >= g.w || cy >= g.h || g.tiles[cy * g.w + cx] !== 'x') continue;
-    if (Math.hypot(x - clamp(x, cx, cx + 1), y - clamp(y, cy, cy + 1)) < r) breakCrate(g, cy * g.w + cx);
+    if (Math.hypot(x - clamp(x, cx, cx + 1), y - clamp(y, cy, cy + 1)) < r) breakCrate(g, cy * g.w + cx, t.id);
   }
   for (const o of g.tanks) {
     if (!o.alive || o.k === 'p' || o.under > 0.5 || Math.hypot(o.x - x, o.y - y) > o.r + r + 0.12) continue;
@@ -387,9 +391,20 @@ function cratesAt(g, x, y, vx, vy, acrossX) {
   }
   return cells.length ? cells : null;
 }
-function breakCrate(g, i) {
+function breakCrate(g, i, by = '') {
   g.tiles[i] = '.'; g.tileRev++;
   g.events.push({ e: 'crate', x: (i % g.w) + 0.5, y: Math.floor(i / g.w) + 0.5, i });
+  splinters(g, i, by);
+}
+/** Splinter Box: the crate goes to pieces towards whoever stands near it. */
+function splinters(g, i, by) {
+  const o = by && isP(by) && g.tanks.find((t) => t.id === by), n = o ? statsOf(o).splinters : 0, x = (i % g.w) + 0.5, y = Math.floor(i / g.w) + 0.5;
+  if (!n) return;
+  const near = g.tanks.filter((t) => t.alive && t.k !== 'p' && t.under <= 0.5 && Math.hypot(t.x - x, t.y - y) < 5).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+  for (let k = 0; k < n && near.length && g.shells.length < MAX_SHELLS; k++) {
+    const f = near[k % near.length], s = newShell(g, o, x, y, Math.atan2(f.y - y, f.x - x) + (k >= near.length ? (k % 2 ? 0.16 : -0.16) : 0), 8, 0);
+    Object.assign(s, { w: 1, left: true, life: 0.8 });
+  }
 }
 
 /** Path a shell would take: [start, bounce..., end]. Casting from a tank's centre gives its real trajectory. */
@@ -433,15 +448,18 @@ export function addShell(g, tank, angle) {
   if (!tank.alive || !d.shells || d.flame || d.lob || tank.stun > 0 || tank.jam > 0 || tank.under > 0.5) return null;
   if (g.shells.length >= (p ? MAX_SHELLS : MAX_SHELLS - 4)) return null;
   if (!p && g.t - tank.born < (tank.born ? FOE_GRACE : g.grace + g.shroud)) return null;
+  const wound = d.wind ? clamp(tank.wound || 0, 0, 1) : 0, dud = p && d.dud > 0 && g.rng() < d.dud;
   const spare = p ? spend(tank, d) : tank.shellsOut >= d.shells ? null : false;
   if (spare === null) return null;
   if (!p) tank.shellsOut++;
   if (d.stray) angle += (g.rng() * 2 - 1) * d.stray;
+  if (p && d.chain && (g.nextId & 1)) g.nextId++;   // the shells on one chain are an even number and the next
   let first = null;
+  const last = p && d.last && !d.burst && spare === false && tank.shellsOut >= d.shells ? d.last : 0;
   const vol = { n: 0, hit: false };        // the shot as a whole: it missed when none of it met a foe
   for (const { da, side } of p ? fanOf(d) : ONE) {
     if (g.shells.length >= MAX_SHELLS) break;
-    const a = angle + da, ca = Math.cos(a), sa = Math.sin(a), v = d.shellSpeed * (p ? 1 : g.push), x = tank.x - sa * side, y = tank.y + ca * side;
+    const a = angle + da, ca = Math.cos(a), sa = Math.sin(a), v = d.shellSpeed * (p ? (d.wind ? 0.85 + 1.5 * wound : 1) : g.push), x = tank.x - sa * side, y = tank.y + ca * side;
     // If the barrel pokes into a wall the shell starts at the wall's near face and bounces from there.
     let reach = muzzleDist(tank);
     if (nextHit(g, x, y, ca, sa, reach)) reach = hitT;
@@ -449,21 +467,37 @@ export function addShell(g, tank, angle) {
     s.free = spare || !!first;   // pellets after the first, and spare shells, do not count against the limit
     if (p) {
       Object.assign(s, { w: tank.w, vol, life: d.life, burst: d.burst, pierce: d.pierce, casing: d.casing, dmg: d.dmg, heavy: d.heavy, through: d.through, hook: d.hook,
-        split: d.split, seek: d.seek, cleft: d.seek > 0 && !!d.pair.vesper, home: d.home, toll: !!d.pair.tollhouse });
+        split: d.split, seek: d.seek, cleft: d.seek > 0 && !!d.pair.vesper, home: d.home, toll: !!d.pair.tollhouse,
+        lean: d.seek ? 0 : d.lean, slide: d.slide, ret: d.ret / d.shellSpeed, panes: d.panes, after: d.after });
+      if (last) s.burst = last;
+      if (dud) Object.assign(s, { life: 0.22, burst: 0, ret: 0, slide: 0 });
+      if (d.wind) { s.dmg = wound >= 0.99 ? 3 : wound > 0.5 ? 2 : 1; s.through = wound >= 0.99; }
       vol.n++;
     }
+    if (d.chain && first) first.link = s.link = { a: first, b: s, left: d.chain, past: [], guard: !!d.pair.chaingang };
     first ??= s;
+  }
+  for (let i = 0; p && i < d.rear && g.shells.length < MAX_SHELLS; i++) { // Shy Twin
+    const a = angle + PI + (i - (d.rear - 1) / 2) * 0.24;
+    if (!nextHit(g, tank.x, tank.y, Math.cos(a), Math.sin(a), muzzleDist(tank))) Object.assign(newShell(g, tank, tank.x + Math.cos(a) * muzzleDist(tank), tank.y + Math.sin(a) * muzzleDist(tank), a, 6, 0), { w: 2, life: 0.9, heavy: d.heavy });
   }
   if (p && tank.bell) { tank.bell = false; first.bell = true; }
   if (p && tank.loaded) { tank.loaded = false; first.burst = Math.max(first.burst * 1.4, d.tallyR); first.through = first.hook = false; first.split = 0; }
-  tank.cd = Math.max(tank.cd, p ? d.cooldown : d.cooldown * g.haste);
+  if (p) { reload(g, tank, d); tank.wound = 0; } else tank.cd = Math.max(tank.cd, d.cooldown * g.haste);
   if (d.cloak) { tank.cloak = Math.min(tank.cloak, 0.2); tank.reveal = 0.35; }
   g.events.push({ e: 'fire', x: first.x, y: first.y, a: angle, k: tank.k, id: tank.id, w: first.w });
   return first;
 }
 const ONE = [{ da: 0, side: 0 }];
+/** After a shot: how long until the next. The metronome and the die may load at once. */
+function reload(g, t, st) {
+  t.shots++;
+  const lucky = (st.beat && t.shots % st.beat === 0) || (st.luck && g.rng() < st.luck);
+  t.cd = Math.max(t.cd, lucky ? Math.min(0.06, st.cooldown) : st.cooldown);
+}
 /** Takes one shell from a player's limit or its spare rack: false = counted, true = spare, null = none left. */
 function spend(t, st) {
+  if (st.pair.doubletime && (t.shots + 1) % st.beat === 0) return true;
   if (t.shellsOut < st.shells) { t.shellsOut++; return false; }
   if (t.spare > 0) { t.spare--; return true; }
   return null;
@@ -480,14 +514,14 @@ function newShell(g, tank, x, y, a, v, b) {
 function cleave(g, s, da) {
   if (g.shells.length >= MAX_SHELLS) return;
   const c = Math.cos(da), n = Math.sin(da);
-  g.shells.push({ ...s, id: g.nextId++, vx: s.vx * c - s.vy * n, vy: s.vx * n + s.vy * c, px: s.x, py: s.y, free: true, bell: false, split: 0, cleft: false });
+  g.shells.push({ ...s, id: g.nextId++, vx: s.vx * c - s.vy * n, vy: s.vx * n + s.vy * c, px: s.x, py: s.y, free: true, bell: false, split: 0, cleft: false, link: null });
   if (s.vol) s.vol.n++;
 }
 /** A candle that seeks the foe nearest to (x,y): the Crown of Wicks. */
-function addCandle(g, p, x, y) {
+function addCandle(g, p, x, y, da = 0) {
   const f = nearestFoe(g, x, y), st = statsOf(p), d = WEAPONS[WICK];
   if (!f || g.shells.length >= MAX_SHELLS - 4) return;
-  const s = newShell(g, p, x, y, Math.atan2(f.y - y, f.x - x), 5.2 * d.speed, 1);
+  const s = newShell(g, p, x, y, Math.atan2(f.y - y, f.x - x) + da, 5.2 * d.speed, 1);
   Object.assign(s, { w: WICK, left: true, life: d.life, seek: d.seek, cleft: !!st.pair.vesper, heavy: st.heavy });
 }
 function nearestFoe(g, x, y, reach = 99, but = null) {
@@ -505,15 +539,17 @@ function endShell(g, s, fizzle) {
   s.dead = true;
   const o = s.free && !s.vol ? null : g.tanks.find((t) => t.id === s.owner);
   if (!s.free && o?.shellsOut > 0) o.shellsOut--;
-  if (s.bell) tollBell(g, s.x, s.y);
+  if (s.bell) tollBell(g, s.x, s.y, ...bellOf(g, s.owner));
   if (s.burst) { if (blast(g, s.x, s.y, s.burst, s.owner, 1, { extra: s.heavy, banked: s.turned }) && s.vol) s.vol.hit = true; }
-  else if (fizzle) g.events.push({ e: 'fizzle', x: s.x, y: s.y, ...(s.k === 'p' && { w: s.w }) });
+  else if (fizzle && !s.dog) g.events.push({ e: 'fizzle', x: s.x, y: s.y, ...(s.k === 'p' && s.w < WEAPONS.length && { w: s.w }) });
   if (s.vol && --s.vol.n <= 0 && !s.vol.hit && o) o.streak = 0;
 }
-function tollBell(g, x, y) {
+function tollBell(g, x, y, r = BELL_R, secs = BELL_S) {
   g.events.push({ e: 'toll', x, y, k: 'p' });
-  for (const t of g.tanks) if (t.alive && t.k !== 'p' && Math.hypot(t.x - x, t.y - y) < BELL_R) stun(g, t, BELL_S);
+  for (const t of g.tanks) if (t.alive && t.k !== 'p' && Math.hypot(t.x - x, t.y - y) < r) stun(g, t, secs);
 }
+/** Reach and hold of the Widow Bell in so many copies. */
+const bellOf = (g, id) => { const o = g.tanks.find((t) => t.id === id), n = Math.max(1, o ? relic(o, 'widowbell') : 1); return [BELL_R + 1.5 * (n - 1), BELL_S + 0.5 * (n - 1)]; };
 /** Turns a shell away along (ux,uy). With `mine` it changes sides as well. */
 function turnShell(g, s, ux, uy, by, mine) {
   const v = Math.hypot(s.vx, s.vy);
@@ -543,6 +579,10 @@ function sweep(x, y, vx, vy, T, cx, cy, rad) {
 function flyShell(g, s, dt) {
   s.px = s.x; s.py = s.y; s.age += dt;
   if (s.age > (s.life || SHELL_LIFE)) return endShell(g, s, true);
+  if (s.dog) return runHound(g, s, dt);
+  if (s.ret && comeHome(g, s)) return;
+  if (s.nx || s.ny) if (!follow(g, s)) return endShell(g, s, true);
+  if (s.lean && s.age > 0.08 && !s.nx && !s.ny && !s.back) { const f = nearestFoe(g, s.x, s.y, 5); if (f) bend(s, f.x, f.y, s.lean * dt); }
   if (s.seek && s.age > 0.12) { const f = nearestFoe(g, s.x, s.y); if (f) bend(s, f.x, f.y, s.seek * dt); }
   if (s.home && s.turned) { const o = g.tanks.find((t) => t.id === s.owner); if (o?.alive && !gone(o)) bend(s, o.x, o.y, s.home * dt); }
   if (s.cleft && s.age > 0.5) { s.cleft = false; cleave(g, s, 0.8); }
@@ -553,7 +593,7 @@ function flyShell(g, s, dt) {
     let first = wallT, tank = null, mine = null;
     for (const t of g.tanks) {
       if (!t.alive || gone(t) || s.past?.includes(t.id)) continue;
-      if (t.id === s.owner && (!s.left || s.seek)) continue; // candles never harm whoever lit them
+      if (t.id === s.owner && (!s.left || s.seek || s.slide || s.ret || s.panes)) continue; // candles never harm whoever lit them
       const rad = t.r + SHELL_R;
       const at = sweep(s.x, s.y, s.vx, s.vy, wallT, t.x, t.y, rad);
       if (at < 0 || at > first || (at === first && tank)) continue;
@@ -590,6 +630,7 @@ function flyShell(g, s, dt) {
       const harms = own ? !FOES[tank.k]?.boss : isP(tank.id) !== isP(s.owner);
       if (harms && !own && s.vol) s.vol.hit = true;
       if (harms && !own && s.hook) { catchFoe(g, tank, s); return endShell(g, s, false); }
+      if (harms && !own && s.sting) { sting(g, tank, s); return endShell(g, s, true); }
       const did = harms && hurt(g, tank, (s.dmg || 1) + (tank.maxHp > 1 ? s.heavy || 0 : 0), s.owner, s.turned);
       if (harms && !own && s.through) { (s.past ??= []).push(tank.id); continue; }
       endShell(g, s, !did);
@@ -597,13 +638,19 @@ function flyShell(g, s, dt) {
     }
     if (wall) {
       const holes = s.pierce > 0 && cratesAt(g, s.x, s.y, s.vx, s.vy, wallX);
-      if (holes) { s.pierce--; for (const i of holes) breakCrate(g, i); continue; }
+      if (holes) { s.pierce--; for (const i of holes) breakCrate(g, i, s.owner); continue; }
+      if (s.slide) { alongWall(g, s, wallX); continue; }
+      if (s.ret && !s.back) { turnBack(g, s); return; }
       if (s.b <= 0) return endShell(g, s, true);
       s.b--; s.turned = true;
       if (wallX) s.vx = -s.vx; else s.vy = -s.vy;
       g.events.push({ e: 'bounce', x: s.x, y: s.y, k: s.k, ...(s.k === 'p' && { w: s.w }) });
       if (s.toll) for (const t of g.tanks) if (t.alive && t.k !== 'p' && Math.hypot(t.x - s.x, t.y - s.y) < 2.5) slow(t, 0.4, 1.2);
-      if (s.split) { const q = s.split; s.split = 0; cleave(g, s, q); cleave(g, s, -q); }
+      if (s.split) {
+        const q = s.split; s.split = 0;
+        if (s.panes) { s.b = 1; s.life = s.age + 0.9; cleave(g, s, q); const c = Math.cos(-q), n = Math.sin(-q), vx = s.vx; s.vx = vx * c - s.vy * n; s.vy = vx * n + s.vy * c; } // two slivers of one pane
+        else { s.b += s.after || 0; cleave(g, s, q); cleave(g, s, -q); }
+      }
     }
   }
   if (!s.left) {
@@ -613,10 +660,98 @@ function flyShell(g, s, dt) {
   }
 }
 
+// ---------- odd ways to fly
+/** Gutter Blade: from its first wall on it keeps that wall beside it. nx, ny point away from the wall. */
+function alongWall(g, s, wallX) {
+  const v = Math.hypot(s.vx, s.vy), nx = wallX ? -Math.sign(s.vx) : 0, ny = wallX ? 0 : -Math.sign(s.vy);
+  if (s.nx || s.ny) { s.vx = s.nx * v; s.vy = s.ny * v; } // an inner corner: off along the next wall
+  else {
+    s.life = s.age + s.slide; s.turned = true; s.lean = 0;
+    const q = (wallX ? s.vy : s.vx) < 0 ? -1 : 1; s.vx = wallX ? 0 : q * v; s.vy = wallX ? q * v : 0;
+    g.events.push({ e: 'bounce', x: s.x, y: s.y, k: s.k, w: s.w });
+  }
+  s.nx = nx; s.ny = ny; s.hold = s.age + 0.2 / v;
+}
+/** Round an outer corner once the wall has ended. False when there is no wall left to follow. */
+function follow(g, s) {
+  const beside = () => blocksShell(g, Math.floor(s.x - s.nx * 0.3), Math.floor(s.y - s.ny * 0.3));
+  if (s.age < s.hold || beside()) return true;
+  const v = Math.hypot(s.vx, s.vy), dx = Math.sign(Math.round(s.vx / v)), dy = Math.sign(Math.round(s.vy / v));
+  if (dx) s.x = dx > 0 ? Math.floor(s.x) + SHELL_R : Math.ceil(s.x) - SHELL_R; else s.y = dy > 0 ? Math.floor(s.y) + SHELL_R : Math.ceil(s.y) - SHELL_R;
+  s.vx = -s.nx * v; s.vy = -s.ny * v; s.nx = dx; s.ny = dy; s.hold = s.age + 0.45 / v; s.px = s.x; s.py = s.y;
+  return blocksShell(g, Math.floor(s.x - dx * 0.3), Math.floor(s.y + Math.sign(s.vy) * 0.45)) || blocksShell(g, Math.floor(s.x + Math.sign(s.vx) * 0.45), Math.floor(s.y - dy * 0.3));
+}
+/** Revenant: out, about, and home to whoever fired it. True when it was caught. */
+function turnBack(g, s) {
+  s.back = true; s.turned = true; s.past = null;
+  const o = g.tanks.find((t) => t.id === s.owner), v = Math.hypot(s.vx, s.vy), d = o ? Math.hypot(o.x - s.x, o.y - s.y) || 1 : 1;
+  if (o) { s.vx = (o.x - s.x) / d * v; s.vy = (o.y - s.y) / d * v; } else { s.vx = -s.vx; s.vy = -s.vy; }
+  g.events.push({ e: 'bounce', x: s.x, y: s.y, k: s.k, w: s.w });
+}
+function comeHome(g, s) {
+  if (!s.back) { if (s.age >= s.ret) turnBack(g, s); return false; }
+  const o = g.tanks.find((t) => t.id === s.owner);
+  if (!o?.alive || gone(o)) return false;
+  const d = Math.hypot(o.x - s.x, o.y - s.y);
+  if (d > o.r + 0.2) { bend(s, o.x, o.y, PI); return false; }
+  endShell(g, s, false);
+  if (o.w === REVENANT) { o.cd = 0; g.events.push({ e: 'bounce', x: s.x, y: s.y, k: s.k, w: s.w }); }
+  if (statsOf(o).pair.homecoming) addSpare(o);
+  return true;
+}
+/** Shackle: the chain between two shells cuts foes, and with the Chain Gang shells too. It holds until one of the two turns or ends. */
+function tickChains(g) {
+  for (const s of g.shells) {
+    const l = s.link;
+    if (!l || l.a !== s) continue;
+    const { a, b } = l, snap = () => { a.link = b.link = null; };
+    if (a.dead || b.dead || a.turned || b.turned) { snap(); continue; }
+    const dx = b.x - a.x, dy = b.y - a.y, dd = dx * dx + dy * dy || 1, off = (x, y) => { const u = clamp(((x - a.x) * dx + (y - a.y) * dy) / dd, 0, 1); return Math.hypot(a.x + dx * u - x, a.y + dy * u - y); };
+    if (l.guard) for (const q of g.shells) if (!q.dead && !isP(q.owner) && off(q.x, q.y) < 0.22) { endShell(g, q, true); if (a.vol) a.vol.hit = true; }
+    for (const t of g.tanks) {
+      if (!t.alive || t.k === 'p' || gone(t) || l.past.includes(t.id) || off(t.x, t.y) > t.r + 0.04) continue;
+      l.past.push(t.id); if (a.vol) a.vol.hit = true;
+      hurt(g, t, a.dmg + (t.maxHp > 1 ? a.heavy || 0 : 0), a.owner);
+      if (--l.left <= 0) { snap(); break; }
+    }
+  }
+}
+/** Iron Hive: STINGS stings within STING_S seconds make one hit. */
+function sting(g, t, s) {
+  if (t.mercy > 0) return;
+  t.stings = g.t - (t.stungAt ?? -99) > STING_S ? 1 : (t.stings || 0) + 1; t.stungAt = g.t;
+  if (s.sticky) slow(t, 0.4, 2);
+  if (t.stings >= STINGS) { t.stings = 0; hurt(g, t, 1 + (t.maxHp > 1 ? s.heavy || 0 : 0), s.owner); }
+}
+/** Clockwork Hound: over the floor by the shortest way to the nearest foe, then it bursts. */
+function runHound(g, s, dt) {
+  const f = nearestFoe(g, s.x, s.y, 99, null), v = HOUND_V;
+  if (!f) return endShell(g, s, false);
+  if (Math.hypot(f.x - s.x, f.y - s.y) < f.r + 0.3) return endShell(g, s, false); // burst does the rest
+  if (!(g.t < s.lookAt) || !s.to) { s.lookAt = g.t + 0.25; s.to = wayTo(g, s.x, s.y, f.x, f.y); if (!s.to) return endShell(g, s, false); }
+  const dx = s.to[0] - s.x, dy = s.to[1] - s.y, d = Math.hypot(dx, dy) || 1, m = Math.min(d, v * dt);
+  s.vx = dx / d * v; s.vy = dy / d * v; s.x += dx / d * m; s.y += dy / d * m;
+  if (m >= d - 1e-6) s.lookAt = 0;
+}
+/** The next point on the shortest way over open floor, or null. */
+function wayTo(g, x, y, x2, y2) {
+  const W = g.w, a = Math.floor(y) * W + Math.floor(x), b = Math.floor(y2) * W + Math.floor(x2);
+  if (a === b) return [x2, y2];
+  const from = new Int16Array(W * g.h).fill(-1), q = [b]; from[b] = b;
+  for (let i = 0; i < q.length && from[a] < 0; i++) {
+    const c = q[i], cx = c % W, cy = (c - cx) / W;
+    for (const [u, v] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) { const j = v * W + u; if (u >= 0 && v >= 0 && u < W && v < g.h && from[j] < 0 && (j === a || !blocksTank(g, u, v))) { from[j] = c; q.push(j); } }
+  }
+  const n = from[a];
+  return n < 0 ? null : n === b && Math.hypot(x2 - x, y2 - y) < 1 ? [x2, y2] : [(n % W) + 0.5, Math.floor(n / W) + 0.5];
+}
+
 /** A player's own cover: the plough while ramming breaks shells, the Back Mirror sends one back. */
 function turnedAway(g, t, s) {
   const from = wrapAngle(Math.atan2(s.y - t.y, s.x - t.x) - t.a), clang = () => g.events.push({ e: 'clang', x: s.x, y: s.y, a: Math.atan2(s.vy, s.vx), plate: 3 });
   if (doing(t, 1) && Math.abs(from) < 1.1) { clang(); endShell(g, s, true); return true; }
+  const w = armOf(t, 'warden');
+  if (w >= 0 && t.wait[w] <= 0 && !isP(s.owner) && Math.abs(wrapAngle(from + t.a - t.ward)) < WARD_ARC) { clang(); used(g, t, w, s.x, s.y); endShell(g, s, true); return true; }
   const i = armOf(t, 'mirror');
   if (i < 0 || t.wait[i] > 0 || Math.abs(from) < PI - 0.85) return false;
   const nx = (s.x - t.x) / t.r, ny = (s.y - t.y) / t.r, l = Math.hypot(nx, ny) || 1, v = Math.hypot(s.vx, s.vy) || 1, vn = Math.min(0, (s.vx * nx + s.vy * ny) / l);
@@ -646,10 +781,10 @@ function clashShells(g, dt) {
   const ss = g.shells, R2 = (SHELL_R * 2.2) ** 2;
   for (let i = 0; i < ss.length; i++) {
     const a = ss[i];
-    if (a.dead) continue;
+    if (a.dead || a.dog) continue;
     for (let j = i + 1; j < ss.length; j++) {
       const b = ss[j];
-      if (b.dead || Math.abs(a.x - b.x) > 0.8 || Math.abs(a.y - b.y) > 0.8) continue;
+      if (b.dead || b.dog || Math.abs(a.x - b.x) > 0.8 || Math.abs(a.y - b.y) > 0.8) continue;
       if (a.owner === b.owner && ((!a.turned && !b.turned) || (a.vol && a.vol === b.vol))) continue; // a fan must not eat itself at the muzzle
       const dx = a.px - b.px, dy = a.py - b.py;
       const rx = a.x - a.px - b.x + b.px, ry = a.y - a.py - b.y + b.py;
@@ -693,14 +828,14 @@ function hurt(g, t, dmg, by, banked = false) {
     t.alive = false; t.vx = t.vy = 0; t.cloak = 0; t.st = 0;
     g.events.push({ e: 'die', x: t.x, y: t.y, id: t.id, k: t.k, slot: t.slot, by });
     if (t.k === 'l') lob(g, { x: t.x, y: t.y, x2: t.x, y2: t.y, t: 0.6, r: 1.5, owner: t.id, dmg: 2 }); // the fuel goes up a moment later
-    if (t.k === 'p') { if (relic(t, 'oath')) for (const o of g.tanks) if (o.k === 'p' && o.alive) addArmor(o); }
+    if (t.k === 'p') { const n = relic(t, 'oath'); if (n) for (const o of g.tanks) if (o.k === 'p' && o.alive) { addArmor(o); if (n > 2) addArmor(o); if (n > 1) addSpare(o, 3); } }
     else if (by && isP(by)) reward(g, g.tanks.find((o) => o.id === by), banked, t);
     if (g.things && t.id[0] === 'e' && !FOES[t.k].boss && g.rng() < 0.2) dropThing(g, 'scrap', t.maxHp > 1 ? 3 : 1, t.x, t.y);
   }
   return true;
 }
 const addArmor = (t) => { t.armor = Math.min(statsOf(t).maxArmor, t.armor + 1); };
-const addSpare = (t) => { t.spare = Math.min(MAX_SPARE, t.spare + 1); };
+const addSpare = (t, n = 1) => { t.spare = Math.min(MAX_SPARE, t.spare + n); };
 /** Uses up an item for the rest of the run, or (lost) takes it away. */
 function spendItem(g, t, i, lost = false) {
   if (lost) {
@@ -710,22 +845,24 @@ function spendItem(g, t, i, lost = false) {
     if (t.p.length > n) { t.p = t.p.slice(0, n); t.pg = t.pg.slice(0, n); t.pas = t.pas.slice(0, n); t.load.p = [...t.p]; t.load.pg = [...t.pg]; }
     t.pairs = statsOf(t).pairs; t.armor = Math.min(t.armor, st.maxArmor);
   } else (t.load.s ??= []).push(i);
+  if (!lost) t.load.s = [...new Set(t.load.s)];
   g.events.push({ e: 'spent', id: t.id, slot: t.slot, i });
 }
 /** A blow that would kill: the Nameless Saint takes it once per run and leaves 1 armour, the Unlit Lantern once for whoever drives alone. */
 function cheatDeath(g, t) {
   if (t.k !== 'p') return false;
   const ready = (key) => relic(t, key) && !t.load.s?.includes(IDX[key]);
-  if (ready('saint')) { spendItem(g, t, IDX.saint); t.armor = 1 + Math.min(1, statsOf(t).maxArmor); return true; } // one of them goes with this hit
-  if (g.crew === 1 && ready('lantern')) { spendItem(g, t, IDX.lantern); return true; }
+  if (ready('saint')) { spendItem(g, t, IDX.saint, relic(t, 'saint') > 1); t.armor = 1 + Math.min(1, statsOf(t).maxArmor); return true; } // one of them goes with this hit
+  if (g.crew === 1 && ready('lantern')) { spendItem(g, t, IDX.lantern, relic(t, 'lantern') > 1); return true; }
   return false;
 }
 function survived(g, t) {
   t.mercy = ARMOR_MERCY;
   g.events.push({ e: 'hit', x: t.x, y: t.y, id: t.id, k: t.k, hp: t.hp });
-  if (relic(t, 'thorns')) { // a nail for each of the nearest foes
-    const near = g.tanks.filter((o) => o.alive && o.k !== 'p' && o.under <= 0.5 && Math.hypot(o.x - t.x, o.y - t.y) < 6).slice(0, 6);
-    for (const o of near) if (g.shells.length < MAX_SHELLS) newShell(g, t, t.x, t.y, Math.atan2(o.y - t.y, o.x - t.x), 8, 0).w = 1;
+  const sharp = relic(t, 'thorns');
+  if (sharp) { // a nail for each of the nearest foes
+    const near = g.tanks.filter((o) => o.alive && o.k !== 'p' && o.under <= 0.5 && Math.hypot(o.x - t.x, o.y - t.y) < (sharp > 2 ? 9 : 6)).slice(0, 6);
+    for (const o of near) if (g.shells.length < MAX_SHELLS) Object.assign(newShell(g, t, t.x, t.y, Math.atan2(o.y - t.y, o.x - t.x), 8, 0), { w: 1, dmg: sharp });
   }
   if (relic(t, 'pact')) {
     const own = []; t.relics.forEach((n, i) => { if (n && i !== IDX.pact) own.push(i); });
@@ -736,19 +873,21 @@ function survived(g, t) {
 function reward(g, p, banked, t) {
   if (!p) return;
   p.kills++;
-  if (relic(p, 'share')) for (const o of g.tanks) if (o.k === 'p' && o !== p && o.alive) addSpare(o);
+  if (relic(p, 'share')) for (const o of g.tanks) if (o.k === 'p' && o !== p && o.alive) addSpare(o, relic(p, 'share'));
   if (!p.alive) return;
   const st = statsOf(p);
   if (p.kills === 1 && p.cls === 0) addSpare(p);
-  if (p.kills === 3 && relic(p, 'rivets')) addArmor(p);
-  if (banked && relic(p, 'penny')) addSpare(p);
+  if (relic(p, 'rivets') && p.kills === 4 - relic(p, 'rivets')) addArmor(p);
+  if (st.leech && p.kills % st.leech === 0) addArmor(p);
+  if (st.slowKill) g.hush = Math.max(g.hush, st.slowKill);
+  if (banked && relic(p, 'penny')) addSpare(p, relic(p, 'penny'));
   if (banked && st.pair.usury) { 
     if (g.things) dropThing(g, 'scrap', 2, t.x, t.y);
     else { p.scrap++; g.events.push({ e: 'pick', x: t.x, y: t.y, kind: 'scrap', i: 1, slot: p.slot }); }
   }
   if (st.pair.clockwork && p.skill > 0) p.skill = Math.max(1e-3, p.skill - 1);
-  if (++p.streak % 5 === 0 && relic(p, 'tally')) p.loaded = true;
-  if (relic(p, 'crown')) addCandle(g, p, t.x, t.y);
+  if (++p.streak % st.tally === 0 && relic(p, 'tally')) p.loaded = true;
+  for (let i = 0; i < relic(p, 'crown'); i++) addCandle(g, p, t.x, t.y, i ? (i % 2 ? 0.8 : -0.8) : 0);
 }
 
 /**
@@ -773,6 +912,7 @@ export function blast(g, x, y, r = BLAST_R, owner = '', dmg = 2, { extra = 0, wi
       if (g.tiles[i] !== 'x' || Math.hypot(cx + 0.5 - x, cy + 0.5 - y) > q + 0.2) continue;
       g.tiles[i] = '.'; broke = true;
       g.events.push({ e: 'crate', x: cx + 0.5, y: cy + 0.5, i });
+      splinters(g, i, owner);
     }
   }
   if (broke) g.tileRev++;
@@ -821,7 +961,7 @@ function tickLobs(g, dt) {
   for (const b of g.lobs) {
     if ((b.t -= dt) > 0) continue;
     const hits = blast(g, b.x2, b.y2, b.r, b.owner, b.dmg, b), o = b.shot && g.tanks.find((t) => t.id === b.owner);
-    if (b.bell) tollBell(g, b.x2, b.y2);
+    if (b.bell) tollBell(g, b.x2, b.y2, ...bellOf(g, b.owner));
     if (!o) continue;
     if (b.counted && o.shellsOut > 0) o.shellsOut--;
     if (!hits) o.streak = 0;
@@ -844,7 +984,41 @@ export function flame(g, { x, y, a, r = 2.4, arc = 0.4, owner = '', id = owner }
     if (d > r + t.r * 0.6 || (d > t.r && Math.abs(wrapAngle(Math.atan2(dy, dx) - a)) > arc + Math.asin(Math.min(1, t.r * 0.6 / d))) || !canSee(g, x, y, t.x, t.y)) continue;
     if (scorch(g, t, lit, owner)) hits++;
   }
+  singe(g, x, y, a, r, arc, lit);
   return hits;
+}
+/** A flame on crates: whatever its tongues reach first gets hotter; KINDLE_S seconds in all and it burns. */
+function singe(g, x, y, a, r, arc, secs) {
+  const touched = new Set();
+  for (let n = -2; n <= 2; n++) {
+    const vx = Math.cos(a + arc * n / 2), vy = Math.sin(a + arc * n / 2);
+    if (nextHit(g, x, y, vx, vy, r)) for (const i of cratesAt(g, x + vx * hitT, y + vy * hitT, vx, vy, hitX) ?? []) touched.add(i);
+  }
+  for (const i of touched) heatCrate(g, i, secs);
+}
+function heatCrate(g, i, secs) {
+  if (g.tiles[i] !== 'x' || g.burning.some((b) => b.i === i)) return;
+  if ((g.kindling[i] = (g.kindling[i] ?? 0) + secs) >= KINDLE_S - 1e-6) kindle(g, i);
+}
+/** Sets a crate on fire: it stands (and stops shells) until it falls to ash. Event 'kindle'. */
+function kindle(g, i) {
+  delete g.kindling[i];
+  g.burning.push({ i, t: 0, spread: false });
+  g.events.push({ e: 'kindle', x: (i % g.w) + 0.5, y: Math.floor(i / g.w) + 0.5, i });
+}
+function tickFires(g, dt) {
+  if (!g.burning.length) return;
+  for (const b of [...g.burning]) { // those lit in this step start with the next
+    if (g.tiles[b.i] !== 'x') { b.t = BURN_S; continue; } // broken some other way
+    b.t += dt;
+    if (!b.spread && b.t >= SPREAD_S) {
+      b.spread = true;
+      const x = b.i % g.w;
+      for (const i of [x > 0 ? b.i - 1 : -1, x < g.w - 1 ? b.i + 1 : -1, b.i - g.w, b.i + g.w]) if (g.tiles[i] === 'x' && !g.burning.some((o) => o.i === i)) kindle(g, i);
+    }
+    if (b.t >= BURN_S) breakCrate(g, b.i);
+  }
+  g.burning = g.burning.filter((b) => b.t < BURN_S);
 }
 function scorch(g, t, secs, owner) {
   if (t.mercy > 0 || gone(t)) return false;
@@ -926,16 +1100,17 @@ function tickMines(g, dt) {
 // ---------- a player's step ----------
 /** How fast a player's gun cools, 1 = as statsOf says. */
 function pace(g, t, st) {
-  let q = t.armor > 0 ? 1 : st.bare;
+  let q = (t.armor > 0 ? 1 : st.bare) * (t.rest > 1 ? 1 + st.rest : 1) * (g.bank && st.ledger ? 1 + Math.min(st.ledger, g.bank.scrap / 200) : 1);
   if (t.cls === 2 && Math.hypot(t.vx, t.vy) > st.speed * 0.85) q *= 1.3;
-  let twice = false, lit = false;
+  let twice = false, lit = false, beat = 0;
   for (const o of g.tanks) {
     if (o.k !== 'p' || !o.alive) continue;
     const d = Math.hypot(o.x - t.x, o.y - t.y);
+    beat = Math.max(beat, statsOf(o).drum);
     if (doing(o, 0) && d <= SKILLS[0].reach) twice = true;
     if (o !== t && d <= statsOf(o).lampR && statsOf(o).pair.procession) lit = true;
   }
-  return q * (twice ? 2 : 1) * (lit ? 1.1 : 1);
+  return q * (twice ? 2 : 1) * (lit ? 1.1 : 1) * (1 + beat);
 }
 function stepPlayer(g, t, c, dt) {
   const st = statsOf(t), q = pace(g, t, st);
@@ -950,17 +1125,45 @@ function stepPlayer(g, t, c, dt) {
   if (doing(t, 1)) plough(g, t);
   const deep = t.under > 0.5;
   tickSkill(t, dt);
+  t.rest = Math.hypot(t.vx, t.vy) < 0.3 ? t.rest + dt : 0;
+  if (st.trail && t.act > 0 && !(g.t < t.emberAt)) { t.emberAt = g.t + (t.cls === 0 || t.cls === 3 ? 0.18 : 0.05); ember(g, t, t.x, t.y, st.trail, st.hot); }
   if (deep && t.under <= 0.5) g.events.push({ e: 'surface', x: t.x, y: t.y, k: 'p', id: t.id });
   if (Number.isFinite(c.aim)) t.ta = st.slew ? turnToward(t.ta, c.aim, st.slew * dt) : wrapAngle(c.aim);
   const free = !gone(t);
   if (st.flame) hose(g, t, st, free && !!c.fire, dt, q);
+  else if (st.wind) winding(g, t, st, free && !!c.fire, dt * q);
   else if (c.fire && t.cd <= 0 && free) { if (st.lob) throwBomb(g, t, st, c.aimDist); else addShell(g, t, t.ta); }
   if (c.mine && free) { if (st.remote && t.minesOut >= st.mines) setOff(g, t); else addMine(g, t); }
-  if (free) tickArms(g, t, st, dt);
+  if (free) { tickArms(g, t, st, dt); nervous(g, t, st); }
+  if (st.poachR) for (const m of g.mines) { // Poacher's Spade
+    if (m.dead || m.hot || isP(m.owner) || Math.hypot(m.x - t.x, m.y - t.y) > st.poachR) continue;
+    const o = !m.free && g.tanks.find((f) => f.id === m.owner); if (o && o.minesOut > 0) o.minesOut--;
+    Object.assign(m, { owner: t.id, free: true, armed: false, t: 0, fuse: MINE_FUSE, pull: st.pull, pullR: st.pullR });
+    g.events.push({ e: 'mine', x: m.x, y: m.y, k: 'p' });
+  }
   if (st.pickupR) for (const m of g.mines) { // Iron Hunger
     const dx = t.x - m.x, dy = t.y - m.y, d = Math.hypot(dx, dy), x = m.x + dx / d * 0.35 * dt, y = m.y + dy / d * 0.35 * dt;
     if (d > 0.3 && d < st.pickupR && !blocksTank(g, Math.floor(x), Math.floor(y))) { m.x = x; m.y = y; }
   }
+}
+/** Slow Winch: held it winds, let go it shoots. tank.wound = 0..1. */
+function winding(g, t, st, on, dt) {
+  if (on) { if (t.cd <= 0 && (t.shellsOut < st.shells || t.spare > 0)) t.wound = Math.min(1, t.wound + dt * st.wind / WIND_S); }
+  else if (t.wound > 0) { if (gone(t) || !addShell(g, t, t.ta)) t.wound = 0; }
+}
+/** Raw Nerves: a shell that has just gone by. */
+function nervous(g, t, st) {
+  if (!st.nerve) return;
+  for (const s of g.shells) {
+    if (s.dead || s.scared === t.id || isP(s.owner)) continue;
+    const dx = t.x - s.x, dy = t.y - s.y;
+    if (dx * s.vx + dy * s.vy > 0 || Math.hypot(dx, dy) > t.r + SHELL_R + st.nerve) continue;
+    s.scared = t.id; t.cd = 0; if (st.nerveSpare) addSpare(t, st.nerveSpare);
+  }
+}
+function ember(g, t, x, y, secs = EMBER_S, hot = 1) {
+  if (g.embers.length >= MAX_EMBERS) g.embers.shift();
+  g.embers.push({ x, y, t: secs, owner: t.id, hot });
 }
 /** The muzzle, or the wall it is poking into. */
 function muzzle(g, t) {
@@ -972,14 +1175,13 @@ function hose(g, t, st, on, dt, q) {
   if (!on || t.fuel <= st.shells / 2) t.choked = false; // held until it is empty, it needs half its breaths back
   if (on && t.cd <= 0 && !t.choked) {
     const [x, y] = muzzle(g, t);
-    if (t.bell) { t.bell = false; const e = castShell(g, x, y, t.ta, 0, st.flame).at(-1); tollBell(g, e.x, e.y); }
+    if (t.bell) { t.bell = false; const e = castShell(g, x, y, t.ta, 0, st.flame).at(-1); tollBell(g, e.x, e.y, ...bellOf(g, t.id)); }
     flame(g, { x, y, a: t.ta, r: st.flame, arc: st.arc, owner: t.id });
     t.puff = g.t; t.fuel += dt / FLAME_S;
     if (st.pair.wildfire && !(g.t < t.emberAt)) {
       t.emberAt = g.t + 0.25;
       const e = castShell(g, x, y, t.ta + (g.rng() - 0.5) * st.arc, 0, st.flame * (0.5 + g.rng() * 0.5)).at(-1);
-      if (g.embers.length >= MAX_EMBERS) g.embers.shift();
-      g.embers.push({ x: e.x, y: e.y, t: EMBER_S, owner: t.id });
+      ember(g, t, e.x, e.y);
     }
     if (t.fuel >= st.shells) { if (t.spare > 0) { t.spare--; t.fuel--; } else t.choked = true; }
   } else if (t.choked || g.t - t.puff > 0.35) t.fuel = Math.max(0, t.fuel - dt * q / (FLAME_BACK * st.cooldown));
@@ -989,7 +1191,8 @@ function tickEmbers(g, dt) {
   if (!g.embers.length) return;
   for (const e of g.embers) {
     e.t -= dt;
-    for (const t of g.tanks) if (t.alive && t.k !== 'p' && Math.hypot(t.x - e.x, t.y - e.y) < t.r + 0.2) scorch(g, t, dt, e.owner);
+    for (const t of g.tanks) if (t.alive && t.k !== 'p' && Math.hypot(t.x - e.x, t.y - e.y) < t.r + 0.2) scorch(g, t, dt * (e.hot || 1), e.owner);
+    for (let y = Math.floor(e.y - NEAR_COAL); y <= Math.floor(e.y + NEAR_COAL); y++) for (let x = Math.floor(e.x - NEAR_COAL); x <= Math.floor(e.x + NEAR_COAL); x++) if (x >= 0 && y >= 0 && x < g.w && y < g.h) heatCrate(g, y * g.w + x, dt);
   }
   g.embers = g.embers.filter((e) => e.t > 0);
 }
@@ -1007,7 +1210,7 @@ function throwBomb(g, t, st, dist) {
   if (st.stray) t.ta = wrapAngle(t.ta + (g.rng() * 2 - 1) * st.stray);
   const [x, y] = muzzle(g, t), to = lobSpot(g, t, dist);
   lob(g, { x, y, x2: to.x, y2: to.y, t: lobTime(st, Math.hypot(to.x - t.x, to.y - t.y)), r: t.loaded ? st.lob * 1.4 : st.lob, owner: t.id, dmg: 1, extra: st.heavy, wide: st.crates, shot: true, counted: !spare, bell: t.bell });
-  t.loaded = t.bell = false; t.cd = st.cooldown;
+  t.loaded = t.bell = false; reload(g, t, st);
   g.events.push({ e: 'fire', x, y, a: t.ta, k: 'p', id: t.id, w: t.w });
 }
 
@@ -1024,6 +1227,19 @@ function closing(s, t, reach, miss) {
   const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy), v = Math.hypot(s.vx, s.vy) || 1;
   return d < reach && dx * s.vx + dy * s.vy > 0 && Math.abs(dx * s.vy - dy * s.vx) / v < miss;
 }
+/** How far round the hull the Warden's shield is asked to go: towards the shell that will arrive first. */
+function guard(g, t, copies, dt) {
+  let best = 1.6, to = null;
+  for (const s of g.shells) {
+    if (s.dead || s.dog || isP(s.owner)) continue;
+    const dx = t.x - s.x, dy = t.y - s.y, v = Math.hypot(s.vx, s.vy) || 1, d = Math.hypot(dx, dy);
+    if (dx * s.vx + dy * s.vy <= 0 || Math.abs(dx * s.vy - dy * s.vx) / v > 0.9 || d / v > best) continue;
+    best = d / v; to = Math.atan2(-dy, -dx);
+  }
+  if (to !== null) t.ward = turnToward(t.ward, to, WARD_V * (1 + (copies - 1) / 3) * dt);
+}
+/** The Spindle's saw where it stands now. */
+export const sawAt = (g, t) => { const a = g.t * SPINDLE.v + t.slot * PI / 2; return { x: t.x + Math.cos(a) * SPINDLE.r, y: t.y + Math.sin(a) * SPINDLE.r }; };
 const ARM = { // each is called while its wait is over, and returns true or a point when it went off
   rattle(g, t) {
     let s = null, best = 9;
@@ -1059,22 +1275,57 @@ const ARM = { // each is called while its wait is over, and returns true or a po
     return !blocksTank(g, Math.floor(x), Math.floor(y)) && addMine(g, t, { free: true, small: true, x, y, r: 1, dmg: 1 });
   },
   stitcher(g, t) {
-    if (t.stitched || t.armor >= statsOf(t).maxArmor) return false;
-    t.stitched = true; addArmor(t);
+    if (t.armor >= statsOf(t).maxArmor) return false;
+    t.stitched++; t.calm = 0; addArmor(t);
     return t;
+  },
+  hive(g, t, n) {
+    const f = nearestFoe(g, t.x, t.y, 9), st = statsOf(t);
+    if (!f || !canSee(g, t.x, t.y, f.x, f.y)) return false;
+    const u = Math.hypot(f.x - t.x, f.y - t.y) / 9 * 0.8, a = Math.atan2(f.y + f.vy * u - t.y, f.x + f.vx * u - t.x), k = st.grades[n] > 2 ? 3 : 2;
+    for (let i = 0; i < k && g.shells.length < MAX_SHELLS; i++) {
+      const q = (i - (k - 1) / 2) * 0.3, x = t.x - Math.sin(a) * q, y = t.y + Math.cos(a) * q;
+      if (!blocksShell(g, Math.floor(x), Math.floor(y))) Object.assign(newShell(g, t, x, y, a, 9, 0), { w: BEE, life: 1.1, sting: true, sticky: !!st.pair.nightgarden, heavy: st.heavy });
+    }
+    return f;
+  },
+  toller(g, t, n) {
+    const k = statsOf(t).grades[n] - 1, r = 3 + 0.5 * k, near = g.tanks.filter((f) => f.alive && f.k !== 'p' && !gone(f) && Math.hypot(f.x - t.x, f.y - t.y) < r);
+    for (const f of near) stun(g, f, 0.8 + 0.3 * k);
+    return near.length > 0 && t;
+  },
+  magpie(g, t) { if (t.spare >= MAX_SPARE) return false; addSpare(t); return t; },
+  hound(g, t, n) {
+    const st = statsOf(t); let ran = false;
+    for (let i = st.pair.kennel ? 2 : 1; i > 0; i--) {
+      if (g.shells.length >= MAX_SHELLS || !nearestFoe(g, t.x, t.y)) break;
+      const a = t.a + (i > 1 ? 0.9 : 0), s = newShell(g, t, t.x, t.y, a, HOUND_V, 0), f = nearestFoe(g, t.x, t.y);
+      if (!wayTo(g, t.x, t.y, f.x, f.y)) { s.dead = true; break; }
+      Object.assign(s, { w: HOUND, dog: true, left: true, life: HOUND_S - (i - 1) * 0.5, burst: HOUND_R + 0.15 * (st.grades[n] - 1), heavy: st.heavy }); ran = true;
+      if (i > 1) s.lookAt = g.t + 0.4, s.to = [t.x + Math.cos(a) * 0.3, t.y + Math.sin(a) * 0.3];
+    }
+    return ran && t;
+  },
+  spindle(g, t) {
+    const at = sawAt(g, t);
+    if (!canSee(g, t.x, t.y, at.x, at.y)) return false;
+    for (const s of g.shells) if (!s.dead && !isP(s.owner) && Math.hypot(s.x - at.x, s.y - at.y) < 0.36) { endShell(g, s, true); return at; }
+    const f = g.tanks.find((q) => q.alive && q.k !== 'p' && q.maxHp === 1 && Math.hypot(q.x - at.x, q.y - at.y) < q.r + 0.16);
+    return !!f && hurt(g, f, 1, t.id) && at;
   },
 };
 function tickArms(g, t, st, dt) {
   t.calm += dt;
   for (let n = 0; n < t.p.length; n++) {
     const key = PASSIVES[t.p[n]].key, wait = st.waits[n];
-    if (key === 'stitcher') t.wait[n] = t.stitched ? wait : Math.max(0, wait - t.calm);
+    if (key === 'warden') guard(g, t, st.grades[n], dt);
+    if (key === 'stitcher') t.wait[n] = t.stitched >= st.grades[n] ? wait : Math.max(0, wait - t.calm);
     else if (t.wait[n] > 0) t.wait[n] = Math.max(0, t.wait[n] - dt);
     if (t.wait[n] <= 0 && ARM[key] && g.over !== 'win') { const at = ARM[key](g, t, n); if (at) used(g, t, n, at.x, at.y); }
     t.pas[n] = wait ? 1 - t.wait[n] / wait : 1;
   }
   if (t.spin > 0) swing(g, t, dt);
-  if (st.lampR) for (const f of g.tanks) if (f.alive && f.k !== 'p' && Math.hypot(f.x - t.x, f.y - t.y) <= st.lampR) { f.cloak = 0; f.reveal = 0.2; slow(f, 0.15, 0.1); }
+  if (st.lampR) for (const f of g.tanks) if (f.alive && f.k !== 'p' && Math.hypot(f.x - t.x, f.y - t.y) <= st.lampR) { f.cloak = 0; f.reveal = 0.2; slow(f, st.lampSlow, 0.1); }
   if (st.pair.harrow && Math.hypot(t.vx, t.vy) > 0.5) for (const f of g.tanks) if (f.alive && FOES[f.k]?.small && Math.hypot(f.x - t.x, f.y - t.y) < t.r + f.r + 0.12) hurt(g, f, 9, t.id);
   if (st.pair.martyr && !t.armor && g.hushCd <= 0) for (const s of g.shells) {
     const dx = t.x - s.x, dy = t.y - s.y;
@@ -1088,7 +1339,7 @@ function swing(g, t, dt) {
   const x = t.x + Math.cos(t.spinA) * FLAIL_R, y = t.y + Math.sin(t.spinA) * FLAIL_R, cx = Math.floor(x), cy = Math.floor(y);
   for (const s of g.shells) if (!s.dead && !isP(s.owner) && Math.hypot(s.x - x, s.y - y) < 0.35) endShell(g, s, true);
   for (const f of g.tanks) if (f.alive && f.k !== 'p' && Math.hypot(f.x - x, f.y - y) < f.r + 0.2) hurt(g, f, 1, t.id);
-  if (cx >= 0 && cy >= 0 && cx < g.w && cy < g.h && g.tiles[cy * g.w + cx] === 'x') breakCrate(g, cy * g.w + cx);
+  if (cx >= 0 && cy >= 0 && cx < g.w && cy < g.h && g.tiles[cy * g.w + cx] === 'x') breakCrate(g, cy * g.w + cx, t.id);
 }
 
 // ---------- step ----------
@@ -1138,17 +1389,25 @@ export function step(g, inputs = {}, dt = TICK) {
     t.vx = (t.x - t.sx) / dt; t.vy = (t.y - t.sy) / dt;
   }
 
-  for (let i = 0; i < g.shells.length; i++) if (!g.shells[i].dead) flyShell(g, g.shells[i], isP(g.shells[i].owner) ? dt : late);
+  for (let i = 0; i < g.shells.length; i++) if (!g.shells[i].dead) flyShell(g, g.shells[i], isP(g.shells[i].owner) ? dt : late * dazed(g, g.shells[i]));
+  tickChains(g);
   clashShells(g, dt);
   tickMines(g, dt);
   tickLobs(g, dt);
   tickEmbers(g, dt);
+  tickFires(g, dt);
   sweepDead(g);
   judge(g, dt);
   if (g.doors) { tickThings(g, dt); tickDoors(g, dt); }
   return g;
 }
 
+/** Moth Jar: what is left of a foe shell's pace near whoever carries one. */
+function dazed(g, s) {
+  let q = 0;
+  for (const t of g.tanks) if (t.k === 'p' && t.alive) { const m = statsOf(t).moth; if (m > q && Math.hypot(t.x - s.x, t.y - s.y) < 2.5) q = m; }
+  return 1 - q;
+}
 function burstMites(g) {
   for (const t of g.tanks) {
     if (!t.alive || !FOES[t.k]?.small || t.stun > 0) continue;
@@ -1178,6 +1437,7 @@ function judge(g, dt) {
   if (g.over === 'win' && g.doors) {
     for (const side in g.doors) if (g.doors[side] === 'shut') setDoor(g, side, 'open', 0);
     for (const t of g.tanks) if (t.k === 'p' && t.alive && !t.hits && statsOf(t).mend > g.rng()) addArmor(t); // Root of the Drowned
+    if (!g.peace) for (const t of g.tanks) if (t.k === 'p' && t.alive && statsOf(t).bread) { const st = statsOf(t); addSpare(t, st.bread); t.skillN = st.skills; t.skill = 0; }
   }
 }
 
@@ -1220,7 +1480,7 @@ export function canTake(q, t, bank, got) {
   switch (q.kind) {
     case 'armor': return t.armor < statsOf(t).maxArmor;
     case 'spare': return t.spare < MAX_SPARE;
-    case 'w': return q.i !== t.w;
+    case 'w': return copiesOf('w', q.i, t) < MAX_COPIES;
     case 'p': return (t.pg[t.p.indexOf(q.i)] ?? 0) < MAX_COPIES && !(PASSIVES[q.i]?.key === 'stitcher' && relic(t, 'racer'));
     case 'r': return (t.relics[q.i] ?? 9) < RELICS[q.i].max;
     default: return true;
@@ -1234,9 +1494,9 @@ function tickThings(g, dt) {
       if (t.k !== 'p' || !t.alive || t.under > 0.5) continue;
       let dx = t.x - q.x, dy = t.y - q.y, d = Math.hypot(dx, dy);
       if (q.lock === t.slot) { if (d > 1.1) q.lock = undefined; continue; }
-      const st = statsOf(t), soft = loose(q);
-      if (d > (soft && st.pickupR ? st.pickupR : t.r + REACH) || !canTake(q, t, g.bank, g.got)) continue;
-      if (d > t.r + REACH) { const v = Math.min(d, PULL_THINGS * dt) / d; q.x += dx * v; q.y += dy * v; continue; } // Iron Hunger
+      const st = statsOf(t), soft = loose(q), far = Math.max(st.pickupR, st.fetchR);
+      if (d > (soft && far ? far : t.r + REACH) || !canTake(q, t, g.bank, g.got)) continue;
+      if (d > t.r + REACH) { const v = Math.min(d, PULL_THINGS * dt) / d; q.x += dx * v; q.y += dy * v; continue; } // Iron Hunger, Tin Magpie
       if (soft) { grab(g, q, t); break; }
       on = true;
       if (Math.hypot(t.vx, t.vy) < 1) q.hold += dt / HOLD_S;
@@ -1257,7 +1517,7 @@ function grab(g, q, t) {
   else if (q.kind === 'spare') { for (let n = 0; n < q.i; n++) addSpare(t); }
   else if (q.kind === 'key') b.keys = Math.min(9, b.keys + 1);
   else if (q.kind === 'life') b.lives = Math.min(9, b.lives + 1);
-  else give(g, t, q.kind, q.i, q.x, q.y);
+  else give(g, t, q.kind, q.i, q.x, q.y, q.n);
   g.events.push({ e: 'pick', x: q.x, y: q.y, kind: q.kind, i, slot: t.slot });
   g.taken.push({ ...q, slot: t.slot });
   if (!q.grp) return;
@@ -1265,20 +1525,20 @@ function grab(g, q, t) {
   if (got.length >= (q.lim ?? 1)) g.things = g.things.filter((o) => o.grp !== q.grp);
 }
 /** Puts a gun, passive arm or item on a tank in the field. What it replaces stays on the floor at (x,y). */
-export function give(g, t, kind, i, x = t.x, y = t.y) {
-  const l = t.load, w = t.w, old = t.p.map((k, n) => [k, t.pg[n]]);
-  take(l, kind, i);
+export function give(g, t, kind, i, x = t.x, y = t.y, n = 1) {
+  const l = t.load, w = t.w, wg = t.wg, old = t.p.map((k, n) => [k, t.pg[n]]);
+  take(l, kind, i, 0, n || 1);
   equip(g, t, l);
-  if (kind === 'w') freshGun(g, t);
+  if (kind === 'w' && w !== t.w) freshGun(g, t);
   if (!g.things) return;
-  if (kind === 'w' && w !== t.w) dropThing(g, 'w', w, x, y, { lock: t.slot });
-  if (kind === 'p') for (const [k] of old) if (!t.p.includes(k)) dropThing(g, 'p', k, x, y, { lock: t.slot });
+  if (kind === 'w' && w !== t.w) dropThing(g, 'w', w, x, y, { lock: t.slot, n: wg });
+  if (kind === 'p') for (const [k, c] of old) if (!t.p.includes(k)) dropThing(g, 'p', k, x, y, { lock: t.slot, n: c });
 }
 /** Shells of the last gun no longer count against the new one. */
 export function freshGun(g, t) {
   for (const s of g.shells) if (s.owner === t.id) s.free = true;
   for (const b of g.lobs) if (b.owner === t.id) b.counted = false;
-  t.shellsOut = 0; t.fuel = 0; t.choked = false; t.cd = Math.max(t.cd, 0.2);
+  t.shellsOut = 0; t.fuel = 0; t.wound = 0; t.choked = false; t.cd = Math.max(t.cd, 0.2);
 }
 function tickDoors(g, dt) {
   let at = null;
@@ -1286,17 +1546,18 @@ function tickDoors(g, dt) {
     if (t.k !== 'p' || !t.alive) continue;
     const st = statsOf(t);
     if (st.canary) {
-      const near = SIDES.some((s) => g.doors[s] === 'cracked' && Math.hypot(DOOR_AT[s].x - t.x, DOOR_AT[s].y - t.y) < 6);
+      const near = SIDES.some((s) => g.doors[s] === 'cracked' && Math.hypot(DOOR_AT[s].x - t.x, DOOR_AT[s].y - t.y) < st.canaryR);
       if (near && !t.silent) g.events.push({ e: 'canary', x: t.x, y: t.y, slot: t.slot });
       t.silent = near;
     }
+    if (st.dowse) for (const s of SIDES) if (g.doors[s] === 'cracked' && Math.hypot(DOOR_AT[s].x - t.x, DOOR_AT[s].y - t.y) < 1.7) { breakWall(g, s); if (st.dowse > 1) dropThing(g, 'scrap', 4 * (st.dowse - 1), t.x, t.y); }
     if (g.over !== 'win') continue;
     const cell = Math.floor(t.y) * g.w + Math.floor(t.x);
     for (const s of SIDES) {
       if (g.doors[s] === 'open' && DOOR_CELLS[s].includes(cell)) at ??= { door: s, slot: t.slot };
       if (g.doors[s] !== 'locked' || Math.hypot(DOOR_AT[s].x - t.x, DOOR_AT[s].y - t.y) > 1.6) continue;
       if (g.bank.keys > 0) { g.bank.keys--; setDoor(g, s, 'open', 1); (g.unlocked ??= []).push(s); }
-      else if (st.freeDoors && !g.bank.freeUsed) { g.bank.freeUsed = 1; setDoor(g, s, 'open', 1); (g.unlocked ??= []).push(s); }
+      else if (st.freeDoors > (g.bank.freeUsed | 0)) { g.bank.freeUsed = (g.bank.freeUsed | 0) + 1; setDoor(g, s, 'open', 1); (g.unlocked ??= []).push(s); }
       else if (!(g.t < g.rattled)) { g.rattled = g.t + 3; g.events.push({ e: 'door', ...DOOR_AT[s], i: 3 }); }
     }
     if (g.shaft && Math.hypot(g.shaft.x - t.x, g.shaft.y - t.y) < 0.7) at ??= { door: 'down', slot: t.slot };
@@ -1369,10 +1630,10 @@ const EV = [ // order is the wire format; 'k:n' = field k written with codec n
   ['skill', 'x', 'y', 'a', 'k:n', 'id', 'slot'], ['pas', 'x', 'y', 'a', 'k:n', 'id'], ['pair', 'id', 'slot', 'i'], ['mark', 'x', 'y', 'r', 't'],
   ['flame', 'x', 'y', 'a', 'r', 'k', 'id'], ['lob', 'x', 'y', 'x2:x', 'y2:y', 't', 'k'], ['pull', 'x', 'y', 'x2:x', 'y2:y', 'id'],
   ['crack', 'x', 'y', 'k', 'id'], ['charge', 'x', 'y', 'k', 'id'], ['burrow', 'x', 'y', 'k', 'id'], ['surface', 'x', 'y', 'k', 'id'],
-  ['pick', 'x', 'y', 'kind', 'i', 'slot'], ['spent', 'id', 'slot', 'i'], ['door', 'x', 'y', 'i'], ['canary', 'x', 'y', 'slot'],
+  ['pick', 'x', 'y', 'kind', 'i', 'slot'], ['spent', 'id', 'slot', 'i'], ['door', 'x', 'y', 'i'], ['canary', 'x', 'y', 'slot'], ['kindle', 'x', 'y', 'i'], ['lift', 'x', 'y', 'slot', 'i'],
 ].map(([e, ...fields]) => [e, ...fields.map((f) => { const [name, codec = name] = f.split(':'); return [name, ...F[codec]]; })]);
 const EVI = new Map(EV.map((f, i) => [f[0], i]));
-const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'flame', 'pull', 'crack']);
+const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'flame', 'pull', 'crack', 'kindle']);
 
 /** At most 16 code points, no control characters or broken surrogates. */
 function cleanName(s) {
@@ -1384,7 +1645,10 @@ const utf8 = (s) => {
   return n;
 };
 
-const EXITS = [...SIDES, 'down'];
+const EXITS = [...SIDES, 'down'], COPY = 21;
+/** A gun or arm on the floor with its copies in one number below 64, and back. */
+export const thingCode = (q) => clamp(q.i, 0, 63) + (q.kind === 'w' || q.kind === 'p' ? COPY * (Math.min(MAX_COPIES, q.n || 1) - 1) : 0);
+export const readThing = (kind, c) => (kind === 'w' || kind === 'p' ? { i: c % COPY, ...(c >= COPY && { n: Math.floor(c / COPY) + 1 }) } : { i: c });
 /** The Long Below on the wire: purse, doors, shaft and everything lying about. */
 function packDoors(g) {
   const b = g.bank;
@@ -1395,7 +1659,7 @@ function packDoors(g) {
   const things = g.things.slice(0, MAX_THINGS);
   put(things.length, 1);
   for (const q of things) {
-    put(q.id, 1); put(PICKS.indexOf(q.kind) * 512 + clamp(q.i, 0, 63) * 8 + (q.deal || 0), 2); putXY(q.x, q.y); put(q.price || 0, 1);
+    put(q.id, 1); put(PICKS.indexOf(q.kind) * 512 + thingCode(q) * 8 + (q.deal || 0), 2); putXY(q.x, q.y); put(q.price || 0, 1);
     put((q.grp || 0) * 16 + (q.off ? 8 : 0) + Math.min(7, Math.floor(q.hold * 8)), 1);
   }
 }
@@ -1406,7 +1670,7 @@ function unpackDoors(s) {
   s.peace = !!(f & 1); s.exit = f >> 2 && EXITS[(f >> 2) - 1] ? { door: EXITS[(f >> 2) - 1] } : null; s.shaft = f & 2 ? { x: getX(), y: getY() } : null;
   s.things = [];
   for (let n = Math.min(MAX_THINGS, get(1)); n > 0; n--) {
-    const id = get(1), c = get(2), q = { id, kind: PICKS[c >> 9], i: (c >> 3) & 63, deal: c & 7, x: getX(), y: getY(), price: get(1) }, h = get(1);
+    const id = get(1), c = get(2), q = { id, kind: PICKS[c >> 9], ...readThing(PICKS[c >> 9], (c >> 3) & 63), deal: c & 7, x: getX(), y: getY(), price: get(1) }, h = get(1);
     if ((LISTS_N[q.kind] ?? 64) <= q.i) throw new Error('bad thing');
     Object.assign(q, { grp: h >> 4, off: !!(h & 8), hold: (h & 7) / 8 }); s.things.push(q);
   }
@@ -1426,11 +1690,11 @@ export function packSnap(g, evs = [], seq = 0) {
     putId(t.id); putK(t.k); putXY(t.x, t.y); putA(t.a); putA(t.ta); putV(t.vx); putV(t.vy);
     put(t.hp, 2); put(t.maxHp, 2); put((t.alive ? 1 : 0) + clamp(t.st | 0, 0, 7) * 2 + t.phase * 16, 1);
     put(t.cloak * W1, 1); put(t.cd * 15, 1); put(t.shellsOut, 1); put(t.minesOut, 1);
-    put(clamp(t.armor | 0, 0, 7) * 8 + (t.k === 'p' ? (t.silent ? 1 : 0) : clamp(t.plate | 0, 0, 7)), 1);
+    put(clamp(t.armor | 0, 0, 7) * 8 + (t.k === 'p' ? (t.silent ? 1 : 0) + Math.floor(clamp(t.wound || 0, 0, 1) * 3 + 0.01) * 2 : clamp(t.plate | 0, 0, 7)), 1);
     put(t.stun * 20, 1); put(Math.round(clamp(t.under, 0, 1) * 7) * 8 + Math.ceil(clamp(t.slow, 0, 0.8) * 8), 1);
     if (t.k === 'p') { // the whole loadout: guests work out the same numbers with statsOf
-      put((t.cls | 0) * 16 + (t.w | 0), 1); put(t.spare, 1);
-      for (let i = 0; i < 3; i++) { put(t.p[i] === undefined ? 0 : (t.p[i] + 1) * 4 + t.pg[i], 1); put(t.pas[i] * W1, 1); }
+      put((t.cls | 0) * 16 + (t.wg || 1), 1); put(t.w | 0, 1); put(t.spare, 1); put(((t.ward % TAU + TAU) % TAU) / TAU * 63, 1);
+      for (let i = 0; i < ARMS_MOST; i++) { put(t.p[i] === undefined ? 0 : (t.p[i] + 1) * 4 + t.pg[i], 1); put(t.pas[i] * W1, 1); }
       put(t.skill * 2, 1); put(t.act * 20, 1); put(clamp(t.skillN, 0, 7) * 2 + (t.dir < 0 ? 1 : 0), 1);
       for (let i = 0; i < RELICS.length; i += 3) put((t.relics[i] | 0) + (t.relics[i + 1] | 0) * 4 + (t.relics[i + 2] | 0) * 16, 1);
     }
@@ -1438,7 +1702,7 @@ export function packSnap(g, evs = [], seq = 0) {
   const shells = g.shells.slice(0, W1), mines = g.mines.slice(0, W1);
   put(shells.length, 1);
   for (const s of shells) {
-    put(s.id % (W4 + 1), 4); putXY(s.x, s.y); putV(s.vx); putV(s.vy); putId(s.owner); put(clamp(s.b, 0, 7) + (s.turned ? 8 : 0) + (s.burst ? 16 : 0), 1); put(s.w | 0, 1); putK(s.k);
+    put(s.id % (W4 + 1), 4); putXY(s.x, s.y); putV(s.vx); putV(s.vy); putId(s.owner); put(clamp(s.b, 0, 7) + (s.turned ? 8 : 0) + (s.burst ? 16 : 0) + (s.link ? 32 : 0), 1); put(s.w | 0, 1); putK(s.k);
   }
   put(mines.length, 1);
   for (const m of mines) {
@@ -1503,24 +1767,24 @@ export function unpackSnap(v, prev = null) {
       const f = get(1);
       t.alive = !!(f & 1); t.st = (f >> 1) & 7; t.phase = f >> 4;
       t.cloak = get(1) / W1; t.cd = get(1) / 15; t.shellsOut = get(1); t.minesOut = get(1); t.ai = {};
-      const guard = get(1); t.armor = Math.min(MAX_ARMOR, guard >> 3); t.plate = k === 'p' ? 0 : Math.min(3, guard & 7); t.silent = k === 'p' && !!(guard & 1);
+      const guard = get(1); t.armor = Math.min(TOP_ARMOR, guard >> 3); t.plate = k === 'p' ? 0 : Math.min(3, guard & 7); t.silent = k === 'p' && !!(guard & 1); t.wound = k === 'p' ? ((guard >> 1) & 3) / 3 : 0;
       t.stun = get(1) / 20; const low = get(1); t.under = (low >> 3) / 7; t.slow = Math.min(0.8, (low & 7) / 8);
-      t.cls = t.w = t.spare = t.skill = t.skillN = t.act = 0; t.relics = NO_RELICS; t.p = t.pg = t.pairs = t.pas = NONE;
+      t.cls = t.w = t.spare = t.skill = t.skillN = t.act = t.ward = 0; t.wg = 1; t.relics = NO_RELICS; t.p = t.pg = t.pairs = t.pas = NONE;
       if (k === 'p') {
-        const hull = get(1), p = [], pg = [], pas = [], r = [];
-        t.spare = Math.min(MAX_SPARE, get(1));
-        for (let i = 0; i < 3; i++) { const c = get(1), u = get(1) / W1; if (c >> 2) { p.push((c >> 2) - 1); pg.push(c & 3); pas.push(u); } }
-        t.skill = get(1) / 2; t.act = get(1) / 20; const n = get(1); t.skillN = Math.min(2, n >> 1); t.dir = n & 1 ? -1 : 1;
+        const hull = get(1), w = get(1), p = [], pg = [], pas = [], r = [];
+        t.spare = Math.min(MAX_SPARE, get(1)); t.ward = wrapAngle(get(1) / 63 * TAU);
+        for (let i = 0; i < ARMS_MOST; i++) { const c = get(1), u = get(1) / W1; if (c >> 2) { p.push((c >> 2) - 1); pg.push(c & 3); pas.push(u); } }
+        t.skill = get(1) / 2; t.act = get(1) / 20; const n = get(1); t.skillN = Math.min(4, n >> 1); t.dir = n & 1 ? -1 : 1;
         for (let i = 0; i < RELICS.length; i += 3) { const c = get(1); r.push(c & 3, (c >> 2) & 3, c >> 4); }
-        const l = cleanLoadout({ cls: hull >> 4, w: hull & 15, p, pg, r });
-        Object.assign(t, { cls: l.cls, w: l.w, p: l.p, pg: l.pg, relics: l.r, pas: pas.slice(0, l.p.length), pairs: statsFor(l).pairs });
+        const l = cleanLoadout({ cls: hull >> 4, w, wg: hull & 15, p, pg, r });
+        Object.assign(t, { cls: l.cls, w: l.w, wg: l.wg, p: l.p, pg: l.pg, relics: l.r, pas: pas.slice(0, l.p.length), pairs: statsFor(l).pairs });
       }
       s.tanks.push(t);
     }
     s.shells = [];
     for (let n = get(1); n > 0; n--) {
-      const q = { id: get(4), x: getX(), y: getY(), vx: getV(), vy: getV(), owner: getId(), b: get(1), w: Math.min(WEAPONS.length - 1, get(1)), k: getK() };
-      q.turned = !!(q.b & 8); q.big = !!(q.b & 16); q.b &= 7;
+      const q = { id: get(4), x: getX(), y: getY(), vx: getV(), vy: getV(), owner: getId(), b: get(1), w: Math.min(BEE, get(1)), k: getK() };
+      q.link = !!(q.b & 32); q.turned = !!(q.b & 8); q.big = !!(q.b & 16); q.b &= 7;
       s.shells.push(q);
     }
     s.mines = [];

@@ -5,9 +5,9 @@
 //        fate(run, g) === 'lost' for a moment -> g = retry(run, g, players), null once run.over is 'lost'
 // Guest: run = unpackDelve(text) for view(run, slot); the room itself comes with the snapshots (tiles, doors, things, bank, shaft).
 import { GRID_W as W, GRID_H as H, BIOMES, FOES, MAX_SPARE, START_LIVES } from './const.js';
-import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY } from './items.js';
-import { mulberry, newLoadout, cleanLoadout, dealOne, grade, statsFor, IDX } from './rogue.js';
-import { createGame, step, dropThing, canTake, priceFor, canSee, DOOR_CELLS } from './sim.js';
+import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY, textFor, badFor } from './items.js';
+import { mulberry, newLoadout, cleanLoadout, dealOne, grade, statsFor, copiesOf, slotsOf, ARMS_MOST, IDX } from './rogue.js';
+import { createGame, step, dropThing, canTake, priceFor, canSee, thingCode, readThing, DOOR_CELLS } from './sim.js';
 import { PIECES, ARENAS, SPECIAL } from './rooms.js';
 
 export const FLOORS = 5, GRID = 7, SIDES = ['n', 'e', 's', 'w'];
@@ -36,7 +36,7 @@ const count = (l) => l.r.reduce((a, n) => a + n, 0);
 function lose(l, rng, but = -1) {
   const own = []; l.r.forEach((n, i) => { for (let k = i === but ? 1 : 0; k < n; k++) own.push(i); });
   if (own.length) l.r[own[Math.floor(rng() * own.length)]]--;
-  while (l.p.length > (l.r[IDX.chainbox] ? 3 : 2)) { l.p.pop(); l.pg.pop(); }
+  while (l.p.length > slotsOf(l.r)) { l.p.pop(); l.pg.pop(); }
 }
 
 // ---------- dice: whole numbers only, so every machine rolls the same ----------
@@ -99,6 +99,7 @@ export function makeFloor(seed, depth, biomeKey, crew = 1) {
     furnish(d, rooms, biome, f, loop);
     man(d, rooms, biome, f, loop);
     stock(d, rooms, f, crew);
+    hang(dice(mulberry(mix(seed, depth, bi, attempt, 31))), rooms, ends[0].id); // dice of its own: floors of older saves stay what they were
     return { seed, depth, biome, chapter: bi, rooms, start: 0, boss: ends[0].id };
   }
 }
@@ -235,6 +236,50 @@ function stock(d, rooms, f, crew) {
   if (rooms.some((r) => r.kind === 'vault')) d.pick(rooms.filter((r) => r.kind === 'fight' || r.kind === 'hard')).loot.drops.push(['key', 1]);
 }
 
+// ---------- coffin lifts: the short way between quiet rooms ----------
+const LIFT_R = 0.8;                               // how near its middle a hull has to stand
+const LIFTS = [3, 3, 4, 4, 5];                    // by floor
+/** The 3x3 cells of open floor for a lift: off the ways through the doors, off the middle where finds lie, away from the edge. Null when the room has none. */
+function liftSpot(d, r) {
+  const m = r.map.map((q) => [...q]), s0 = SIDES.find((s) => r.doors[s] >= 0), { seen } = flood(m, ...MOUTH[s0]), spots = [];
+  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+    let rough = 0, ok = seen[y * W + x] && !SIDES.some((s) => { const [a, b, c, e] = APRON[s]; return x >= a - 1 && x <= c + 1 && y >= b - 1 && y <= e + 1; });
+    for (let v = -1; v <= 1 && ok; v++) for (let u = -1; u <= 1; u++) { const c = m[y + v][x + u]; if (c === 'i') rough += 2; else if (c === '~') rough++; else if (c !== '.') ok = false; }
+    if (!ok) continue;
+    const dx = Math.abs(2 * x - 23), dy = Math.abs(2 * y - 15), off = dx * dx + dy * dy; // in half cells from the middle
+    if (off < 64) continue;
+    spots.push([x, y, rough * 3 + Math.max(0, 11 - dx) + Math.max(0, dy - 7) * 2 + Math.max(0, dx - 16) + d.n(5)]);
+  }
+  if (!spots.length) return null;
+  const [x, y] = spots.sort((a, b) => a[2] - b[2] || a[1] - b[1] || a[0] - b[0])[0];
+  return { x: x + 0.5, y: y + 0.5 };
+}
+/** Hangs the lifts of a floor: at the landing, before the boss, at the shop, then wherever it is furthest to the next one, dead ends first. Never in a vault, a hidden room or with the boss. */
+function hang(d, rooms, boss) {
+  const want = LIFTS[[9, 10, 12, 13, 15].indexOf(rooms.filter((r) => r.kind !== 'secret').length)], has = [];
+  const ways = (r) => SIDES.filter((s) => r.doors[s] >= 0 && !r.cracked[s] && !r.locked[s]).map((s) => rooms[r.doors[s]]);
+  const fits = (r) => r && !r.lift && !['vault', 'secret', 'boss'].includes(r.kind);
+  const put = (r) => { if (!fits(r)) return; const at = liftSpot(d, r); if (at) { r.lift = at; has.push(r); } };
+  const apart = () => { const far = new Map(has.map((r) => [r, 0])); for (const [r, n] of far) for (const o of ways(r)) if (!far.has(o)) far.set(o, n + 1); return far; };
+  put(rooms[0]); for (const r of ways(rooms[boss])) put(r);
+  const shop = rooms.find((r) => r.kind === 'shop'); if (!ways(shop).some((r) => r.lift)) { put(shop); if (!shop.lift) for (const r of ways(shop)) if (!ways(shop).some((q) => q.lift)) put(r); }
+  for (const tried = new Set(); has.length < want;) {
+    const far = apart(), score = (r) => far.get(r) * 2 + (ways(r).length === 1 ? 1 : 0), l = rooms.filter((r) => fits(r) && !tried.has(r) && far.has(r)).sort((a, b) => score(b) - score(a) || a.id - b.id);
+    if (!l.length) break;
+    tried.add(l[0]); put(l[0]);
+  }
+}
+/** 0 no lift in this room, 1 still chained, 2 lit: the crew has been here and it is quiet. */
+export const liftOf = (run, id) => (!floorOf(run).rooms[id]?.lift ? 0 : run.rooms[id]?.cleared && run.rooms[id].seen ? 2 : 1);
+/** Where the crew may go from the room it is in. */
+export const liftsFrom = (run) => (liftOf(run, run.at) < 2 ? [] : floorOf(run).rooms.filter((r) => r.id !== run.at && liftOf(run, r.id) === 2).map((r) => r.id));
+/** Does this tank stand in the cage? */
+export const inCage = (lift, t) => !!(lift && t?.alive && !(t.under > 0.5) && (t.x - lift.x) ** 2 + (t.y - lift.y) ** 2 < LIFT_R * LIFT_R);
+/** May the player of this slot take the crew there now? */
+export const mayRide = (run, g, slot, to) => g.over === 'win' && !g.exit && liftsFrom(run).includes(to) && inCage(floorOf(run).rooms[run.at].lift, g.tanks.find((t) => t.k === 'p' && t.slot === slot));
+/** The whole crew, by lift. Ask mayRide first. */
+export function ride(run, g, to, players) { leaveRoom(run, g); return roomGame(run, to, 'lift', players); }
+
 // ---------- the run ----------
 const blank = () => ({ seen: false, cleared: false, broken: 0, open: 0, things: null, tiles: null, got: {} });
 /** Which army holds each floor of a loop: the Iron Chancel first, the Pyre Guard last. */
@@ -273,7 +318,8 @@ export function nextFloor(run) {
 }
 
 const SPAWN = { n: [[11, 2], [12, 2], [11, 1], [12, 1]], s: [[11, 13], [12, 13], [11, 14], [12, 14]], w: [[2, 7], [2, 8], [1, 7], [1, 8]], e: [[21, 7], [21, 8], [22, 7], [22, 8]], '': [[11, 7], [12, 7], [11, 8], [12, 8]] };
-const LOOK = { n: Math.PI / 2, s: -Math.PI / 2, w: 0, e: Math.PI, '': -Math.PI / 2 };
+const FROMS = ['', ...SIDES, 'lift'], ROUND_LIFT = [[0, 0], [1, 0], [0, 1], [-1, 0]];
+const LOOK = { lift: -Math.PI / 2, n: Math.PI / 2, s: -Math.PI / 2, w: 0, e: Math.PI, '': -Math.PI / 2 };
 
 /** Places for the garrison: out of sight of the crew's door and SAFE cells from it, as far as the room allows. */
 function posts(m, foes, spawns, rng) {
@@ -294,13 +340,13 @@ function posts(m, foes, spawns, rng) {
 }
 
 /**
- * The crew enters a room. fromDoor = the side of this room it comes in by, '' or null = from above (landing, new floor).
+ * The crew enters a room. fromDoor = the side of this room it comes in by, 'lift', '' or null = from above (landing, new floor).
  * players = [{ slot, name, cls? }]; loadouts live in run.loads[slot]. Returns a game ready to step.
  */
 export function roomGame(run, roomId, fromDoor, players) {
-  const fl = floorOf(run), r = fl.rooms[roomId] ?? fl.rooms[fl.start], st = run.rooms[r.id], door = SIDES.includes(fromDoor) ? fromDoor : '';
+  const fl = floorOf(run), r = fl.rooms[roomId] ?? fl.rooms[fl.start], st = run.rooms[r.id], door = SIDES.includes(fromDoor) || (fromDoor === 'lift' && r.lift && st.cleared) ? fromDoor : '';
   run.at = r.id; run.from = door; run.visit++;
-  const fresh = !st.seen, peace = st.cleared || PEACE.has(r.kind), spawns = SPAWN[door], seed = mix(run.seed, depthOf(run), r.id, run.visit, 9);
+  const fresh = !st.seen, peace = st.cleared || PEACE.has(r.kind), spawns = door === 'lift' ? ROUND_LIFT.map(([u, v]) => [Math.floor(r.lift.x) + u, Math.floor(r.lift.y) + v]) : SPAWN[door], seed = mix(run.seed, depthOf(run), r.id, run.visit, 9);
   st.seen = true; if (peace) st.cleared = true;
   const m = r.map.map((q) => [...q]), rng = mulberry(seed);
   if (st.tiles) st.tiles.forEach((c, i) => { const x = i % W, y = (i - x) / W; if (!'DC'.includes(m[y][x])) m[y][x] = c; });
@@ -310,6 +356,7 @@ export function roomGame(run, roomId, fromDoor, players) {
     for (const [x, y, k] of posts(m, foes, spawns.slice(0, Math.max(1, players.length)), rng)) m[y][x] = k === 'i' ? 'I' : k;
     if (!st.fought) { st.fought = true; run.fights++; }
   }
+  const under = spawns.map(([x, y]) => m[y][x]);
   spawns.forEach(([x, y], i) => { if (players.some((p) => p.slot === i)) m[y][x] = String(i + 1); });
   const doors = {};
   for (const s of SIDES) {
@@ -325,6 +372,9 @@ export function roomGame(run, roomId, fromDoor, players) {
     room: r.id, floor: f, depth: depthOf(run), deep: run.deep, grace: GRACE, haste: run.curse ? 0.85 : 1, hp: boss ? BOSS_HP[f] * (1 + 0.35 * run.deep) / FOES[r.foes[0]].hp : 1,
   };
   const g = createGame({ mission, players: players.map((p) => ({ slot: p.slot, name: p.name, load: loads[p.slot] })), seed, delve: { bank: run, doors, things: st.things.map((q) => ({ ...q })), got: { ...st.got }, shaft: st.shaft ?? null, peace, visit: run.visit } });
+  if (door === 'lift') spawns.forEach(([x, y], i) => { g.tiles[y * W + x] = under[i]; }); // mud stays mud
+  g.lift = r.lift ?? null;
+  if (g.lift) clearCage(g);
   // hulls come in as they left the last room
   const lantern = players.some((p) => loads[p.slot].r[IDX.lantern] && !(players.length === 1 && loads[p.slot].s?.includes(IDX.lantern)));
   for (const t of g.tanks) {
@@ -348,12 +398,20 @@ export function roomGame(run, roomId, fromDoor, players) {
 }
 const relicOf = (t, key) => t.relics[IDX[key]] || 0;
 
+/** Older saves may have finds where a lift hangs now: they go to its edge, on open ground. */
+function clearCage(g) {
+  for (const q of g.things) if ((q.x - g.lift.x) ** 2 + (q.y - g.lift.y) ** 2 < 2.2) {
+    const free = []; for (let i = 0; i < W * H; i++) { const x = (i % W) + 0.5, y = Math.floor(i / W) + 0.5; if ('.~i'.includes(g.tiles[i]) && (x - g.lift.x) ** 2 + (y - g.lift.y) ** 2 >= 3.9 && !g.things.some((o) => o !== q && (o.x - x) ** 2 + (o.y - y) ** 2 < 1)) free.push([x, y, (x - q.x) ** 2 + (y - q.y) ** 2]); }
+    if (free.length) [q.x, q.y] = free.sort((a, b) => a[2] - b[2])[0];
+  }
+}
 /** Free ground near the middle for n things, apart from each other and from the crew. */
 function places(g, n, rng, apart = 6) {
   const m = []; for (let y = 0; y < H; y++) m.push(g.tiles.slice(y * W, y * W + W));
   const p = g.tanks.find((t) => t.k === 'p' && t.alive) ?? g.tanks[0], x0 = Math.floor(p.x), y0 = Math.floor(p.y), { seen } = flood(m, x0, y0), out = [];
   const crew = g.tanks.filter((t) => t.k === 'p');
   const cells = []; for (let i = 0; i < W * H; i++) { const x = i % W, y = (i - x) / W; if (seen[i] && x > 0 && y > 0 && x < W - 1 && y < H - 1 && m[y][x] !== '_') cells.push([x + 0.5, y + 0.5, (x - 11.5) ** 2 + ((y - 7.5) * 1.6) ** 2 + rng() * 2]); }
+  if (g.lift) for (let i = cells.length; i--;) if ((cells[i][0] - g.lift.x) ** 2 + (cells[i][1] - g.lift.y) ** 2 < 3.9) cells.splice(i, 1);
   cells.sort((a, b) => a[2] - b[2]);
   for (const gap of [apart, 2, 0]) for (const c of cells) {
     if (out.length >= n) return out;
@@ -373,7 +431,7 @@ function lay(run, g, r, rng) {
       const t = crew[k % crew.length]; let kind = k === 0 && s.arm ? s.arm : 'r', fine = s.fine;
       if (kind === 'r' && run.dryArm >= 4) kind = d.chance(0.5) ? 'w' : 'p';           // it has been a while since anyone saw a gun or an arm
       if (run.dryFine >= 7) fine = Math.max(fine, 2);                                 // or anything epic
-      let i = dealOne(kind, rng, t.load, crew.length, depth + run.dryFine * 3, fine, [...shown[kind], ...(kind === 'w' ? [t.load.w] : [])]);
+      let i = dealOne(kind, rng, t.load, crew.length, depth + run.dryFine * 3, fine, shown[kind]);
       if (i < 0) { kind = 'scrap'; i = 8; } else shown[kind].push(i);
       run.dryArm = kind === 'w' || kind === 'p' ? 0 : run.dryArm + 1;
       const q = kind === 'scrap' ? 0 : grade(kind, i, t.load, true);
@@ -384,7 +442,7 @@ function lay(run, g, r, rng) {
   for (const [kind, n, price] of l.wares ?? []) goods.push([kind, n, { price }]);
   for (const k of l.deals) {
     const q = DEALS[k], t = d.pick(crew); let [kind, i] = q.give;
-    if (kind === 'r' || kind === 'w') { i = dealOne(kind, rng, t.load, crew.length, depth, i, kind === 'w' ? [t.load.w] : goods.filter((o) => o[0] === 'r').map((o) => o[1])); if (i < 0) continue; }
+    if (kind === 'r' || kind === 'w') { i = dealOne(kind, rng, t.load, crew.length, depth, i, kind === 'w' ? [] : goods.filter((o) => o[0] === 'r').map((o) => o[1])); if (i < 0) continue; }
     goods.push([kind, i, { deal: k, bad: q.bad, grp: 1, lim: 1 }]);
   }
   for (const [kind, n] of l.drops) goods.push([kind, n, {}]);
@@ -471,16 +529,16 @@ export function retry(run, g, players) {
 export function thingInfo(q, t, bank, got) {
   const deal = DEALS[q.deal] ?? null, list = { w: GUNS, p: PASSIVES, r: ITEMS }[q.kind], e = list?.[q.i];
   const plain = { armor: ['Armour plate', '+1 armour.'], spare: ['Spare shells', `+${q.i} spare shells.`], scrap: ['Scrap', `${q.i} scrap.`], key: ['Key', 'Opens one locked door.'], life: ['Lantern', '+1 life for the crew.'] }[q.kind];
-  const load = t && { w: t.w, p: t.p, pg: t.pg, r: t.relics }, g = e ? grade(q.kind, q.i, load, true) : -1;
+  const load = t && { w: t.w, wg: t.wg, p: t.p, pg: t.pg, r: t.relics }, n = q.n || 1, own = e ? copiesOf(q.kind, q.i, load) : 0, g = e ? grade(q.kind, q.i, load, n) : -1, cost = e && q.kind === 'r' ? badFor(q.i, own + 1) : '';
   return {
-    name: e?.name ?? plain[0], text: e?.text ?? plain[1], rarity: g, css: g < 0 ? '#d8d2c2' : RARITY[g].css, itemBad: e?.bad ?? '', deal: deal && { text: deal.text, bad: deal.bad }, bad: deal?.bad ?? e?.bad ?? '',
+    name: e?.name ?? plain[0], text: e ? textFor(q.kind, q.i, own, true, n) : plain[1], rarity: g, css: g < 0 ? '#d8d2c2' : RARITY[g].css, itemBad: cost, deal: deal && { text: deal.text, bad: deal.bad }, bad: deal?.bad ?? cost,
     price: priceFor(q, t), can: !!(t && bank && canTake(q, t, bank, got)), served: !!(q.grp && t && got?.[q.grp]?.includes(t.slot)),
     swaps: !t ? '' : q.kind === 'w' ? (q.i === t.w ? '' : GUNS[t.w].name) : q.kind === 'p' && !t.p.includes(q.i) && t.p.length >= statsFor(load).slots ? PASSIVES[t.p[0]].name : '',
   };
 }
 /**
  * The map screen as player `slot` may see it: { floor, deep, biome, lives, scrap, keys, at, rooms: [{ id, gx, gy, kind ('unknown' if not known), name, state 'here'|'cleared'|'seen'|'near'|'shown',
- * doors: { n..: 'open'|'locked'|'hidden' }, left (things still there), known }] }. Hidden rooms are missing unless found or shown by Blind Oracle.
+ * doors: { n..: 'open'|'locked'|'hidden' }, left (things still there), known, lift (see liftOf) }] }. Hidden rooms are missing unless found or shown by Blind Oracle.
  */
 export function view(run, slot = 0) {
   const fl = floorOf(run), st = statsFor(run.loads[slot] ?? newLoadout()), rooms = [];
@@ -495,7 +553,7 @@ export function view(run, slot = 0) {
       if (!isOpen(r, s)) { if (st.showSecrets) doors[s] = 'hidden'; continue; }
       if (q.seen || st.showMap || run.rooms[r.doors[s]].seen) doors[s] = (r.locked[s] && !((q.open >> SIDES.indexOf(s)) & 1)) || (r.kind === 'vault' && !q.seen) ? 'locked' : 'open';
     }
-    rooms.push({ id: r.id, gx: r.gx, gy: r.gy, kind: known ? r.kind : 'unknown', name: q.seen ? r.name : '', known, state: r.id === run.at ? 'here' : q.cleared ? 'cleared' : q.seen ? 'seen' : beside ? 'near' : 'shown', doors, left: q.things?.length ?? 0 });
+    rooms.push({ id: r.id, gx: r.gx, gy: r.gy, kind: known ? r.kind : 'unknown', name: q.seen ? r.name : '', known, state: r.id === run.at ? 'here' : q.cleared ? 'cleared' : q.seen ? 'seen' : beside ? 'near' : 'shown', doors, left: q.things?.length ?? 0, lift: q.seen || st.showMap ? liftOf(run, r.id) : 0 });
   }
   return { floor: run.floor, deep: run.deep, biome: fl.biome, chapter: fl.chapter, lives: run.lives, scrap: run.scrap, keys: run.keys, at: run.at, curse: !!run.curse, debt: run.debt, bare: run.bare, won: run.won, over: run.over, rooms };
 }
@@ -506,26 +564,27 @@ const sum = (t) => { let a = 7; for (let i = 0; i < t.length; i++) a = (a * 31 +
 /** The crates a room was built with, as cell numbers. */
 const cratesOf = (r) => r.map.flatMap((q, y) => [...q].flatMap((c, x) => (c === 'x' ? [y * W + x] : [])));
 /**
- * At most 500 characters for guests, who see the ground in the snapshots. whole = true, for a saved run, adds which crates are broken (at most 800).
+ * At most 640 characters for guests, who see the ground in the snapshots. whole = true, for a saved run, adds which crates are broken (at most 960).
+ * Versions 1 and 2 (guest, saved) are from before the guns had grades: 12 guns, 2 arms, 44 items. They are still read.
  */
 export function packDelve(run, whole = false) {
   let s = ''; const put = (v, n) => { v = Math.max(0, Math.min(64 ** n - 1, Math.floor(v) || 0)); let q = ''; for (; n > 0; n--) { q = B64[v % 64] + q; v = Math.floor(v / 64); } s += q; };
-  put(whole ? 2 : 1, 1); put(run.seed, 6); put(run.crew, 1); put(run.deep, 1); put(run.floor, 1); put(run.lives, 1); put(run.scrap, 2); put(run.keys, 1);
-  put((run.freeUsed ? 1 : 0) + (run.curse ? 2 : 0) + (run.won ? 4 : 0) + (run.over ? 8 : 0), 1); put(run.debt, 1); put(run.bare, 1); put(run.at, 1); put(['', ...SIDES].indexOf(run.from), 1);
+  put(whole ? 4 : 3, 1); put(run.seed, 6); put(run.crew, 1); put(run.deep, 1); put(run.floor, 1); put(run.lives, 1); put(run.scrap, 2); put(run.keys, 1);
+  put((run.freeUsed & 1) + ((run.freeUsed >> 1) & 1) * 16 + (run.curse ? 2 : 0) + (run.won ? 4 : 0) + (run.over ? 8 : 0), 1); put(run.debt, 1); put(run.bare, 1); put(run.at, 1); put(FROMS.indexOf(run.from), 1);
   put(run.visit % 4096, 2); put(run.fights, 2); put(run.dryArm, 1); put(run.dryFine, 1); put(run.time, 3); put(run.kills, 2);
   const slots = [0, 1, 2, 3].filter((i) => run.loads[i]); put(slots.reduce((a, i) => a + 2 ** i, 0), 1);
   for (const i of slots) {
     const l = cleanLoadout(run.loads[i]), h = run.hull[i], st = statsFor(l); // the hull was noted at the last door, the loadout may have changed since
-    put(l.cls * 16 + l.w, 1); for (let k = 0; k < 3; k++) put(l.p[k] === undefined ? 0 : (l.p[k] + 1) * 4 + l.pg[k], 1);
+    put(l.cls * 16 + l.wg, 1); put(l.w, 1); for (let k = 0; k < ARMS_MOST; k++) put(l.p[k] === undefined ? 0 : (l.p[k] + 1) * 4 + l.pg[k], 1);
     for (let k = 0; k < ITEMS.length; k += 3) put(l.r[k] + (l.r[k + 1] | 0) * 4 + (l.r[k + 2] | 0) * 16, 1);
-    put((l.s?.includes(IDX.saint) ? 1 : 0) + (l.s?.includes(IDX.lantern) ? 2 : 0) + (h ? 4 : 0) + (h?.down ? 8 : 0), 1); put((l.k ?? []).reduce((a, k) => a + 2 ** k, 0), 3);
+    put((l.s?.includes(IDX.saint) ? 1 : 0) + (l.s?.includes(IDX.lantern) ? 2 : 0) + (h ? 4 : 0) + (h?.down ? 8 : 0), 1); put((l.k ?? []).reduce((a, k) => a + 2 ** k, 0), 4);
     put(Math.min(st.maxArmor, h?.armor ?? 0) * 8 + (h?.spare ?? 0), 1); put(Math.min(st.skills, h?.skillN ?? 0) * 8 + Math.min(7, Math.ceil((h?.skill ?? 0) / 3)), 1);
   }
   put(run.rooms.length, 1);
   for (const q of run.rooms) { put((q.seen ? 1 : 0) + (q.cleared ? 2 : 0) + (q.things ? 4 : 0) + (q.fought ? 8 : 0), 1); put(q.broken * 16 + q.open, 2); put(q.shaft ? 1 + Math.floor(q.shaft.y) * W + Math.floor(q.shaft.x) : 0, 2); }
   const things = run.rooms.flatMap((q, i) => (q.things ?? []).map((t) => [i, t])).sort((a, b) => (loot(b[1]) - loot(a[1])) || a[0] - b[0]).slice(0, KEPT);
   put(things.length, 1);
-  for (const [i, t] of things) { put(i * 8 + TK.indexOf(t.kind), 2); put(t.i, 1); put(Math.floor(t.y) * W + Math.floor(t.x), 2); put(t.price, 1); put((t.grp || 0) * 8 + (t.deal || 0), 1); }
+  for (const [i, t] of things) { put(i * 8 + TK.indexOf(t.kind), 2); put(thingCode(t), 1); put(Math.floor(t.y) * W + Math.floor(t.x), 2); put(t.price, 1); put((t.grp || 0) * 8 + (t.deal || 0), 1); }
   // who has had their share of a set that still lies there
   const had = run.rooms.flatMap((q, i) => Object.entries(q.got ?? {}).filter(([k, l]) => l.length && things.some(([j, t]) => j === i && t.grp === +k)).map(([k, l]) => [i, +k, l])).slice(0, 6);
   put(had.length, 1); for (const [i, k, l] of had) { put(i, 1); put(Math.min(3, k) * 16 + l.reduce((a, n) => a | (1 << n), 0), 1); }
@@ -535,22 +594,23 @@ export function packDelve(run, whole = false) {
 const loot = (t) => ('wpr'.includes(t.kind) ? 1 : 0);
 /** Back to a run, or null for anything that is not one. */
 export function unpackDelve(text) {
-  if (typeof text !== 'string' || text.length > 800 || text.length < 30) return null;
+  if (typeof text !== 'string' || text.length > 960 || text.length < 30) return null;
   const s = text.slice(0, -2); let at = 0, bad = B64[Math.floor(sum(s) / 64)] + B64[sum(s) % 64] !== text.slice(-2);
   const get = (n) => { let v = 0; for (; n > 0; n--) { const d = at < s.length ? B64.indexOf(s[at++]) : -1; if (d < 0) { bad = true; return 0; } v = v * 64 + d; } return v; };
-  const ver = get(1); if (bad || (ver !== 1 && ver !== 2) || (ver === 1 && text.length > 500)) return null;
+  const ver = get(1), old = ver < 3; if (bad || ver < 1 || ver > 4 || (ver % 2 && text.length > 640)) return null;
   const seed = get(6); if (seed > 0xffffffff) return null;
   const crew = get(1), run = { ...newRun(0, 1), seed, crew, deep: get(1), floor: get(1), lives: get(1), scrap: get(2), keys: get(1), loads: {}, hull: {}, rooms: [] }, f = get(1);
   if (bad || crew < 1 || crew > 4 || run.floor >= FLOORS || run.lives > 9 || run.scrap > 999 || run.keys > 9) return null;
-  Object.assign(run, { freeUsed: f & 1, curse: (f >> 1) & 1, won: !!(f & 4), over: f & 8 ? 'lost' : null, debt: get(1), bare: get(1), at: get(1), from: ['', ...SIDES][get(1)] ?? '', visit: get(2), fights: get(2), dryArm: get(1), dryFine: get(1), time: get(3), kills: get(2) });
+  Object.assign(run, { freeUsed: (f & 1) + ((f >> 4) & 1) * 2, curse: (f >> 1) & 1, won: !!(f & 4), over: f & 8 ? 'lost' : null, debt: get(1), bare: get(1), at: get(1), from: FROMS[get(1)] ?? '', visit: get(2), fights: get(2), dryArm: get(1), dryFine: get(1), time: get(3), kills: get(2) });
   if (run.debt > 9 || run.bare > 3) return null;
   const mask = get(1);
   for (let i = 0; i < 4; i++) {
     if (!(mask >> i & 1)) continue;
-    const hull = get(1), l = { cls: hull >> 4, w: hull & 15, p: [], pg: [], r: [] };
-    for (let k = 0; k < 3; k++) { const c = get(1); if (c >> 2) { l.p.push((c >> 2) - 1); l.pg.push(c & 3); } }
-    for (let k = 0; k < ITEMS.length; k += 3) { const c = get(1); l.r.push(c & 3, (c >> 2) & 3, c >> 4); }
-    const a = get(1), k = get(3), b = get(1), c = get(1);
+    const hull = get(1), l = { cls: hull >> 4, w: old ? hull & 15 : get(1), wg: old ? 1 : hull & 15, p: [], pg: [], r: [] };
+    for (let k = 0; k < (old ? 3 : ARMS_MOST); k++) { const c = get(1); if (c >> 2) { l.p.push((c >> 2) - 1); l.pg.push(c & 3); } }
+    for (let k = 0; k < (old ? 44 : ITEMS.length); k += 3) { const c = get(1); l.r.push(c & 3, (c >> 2) & 3, c >> 4); }
+    if (old) l.r.length = 44;
+    const a = get(1), k = get(old ? 3 : 4), b = get(1), c = get(1);
     l.s = [...(a & 1 ? [IDX.saint] : []), ...(a & 2 ? [IDX.lantern] : [])]; l.k = PAIRS.map((_, n) => n).filter((n) => Math.floor(k / 2 ** n) % 2);
     run.loads[i] = cleanLoadout(l); const st = statsFor(run.loads[i]);
     if (a & 4) run.hull[i] = { armor: Math.min(st.maxArmor, b >> 3), spare: Math.min(MAX_SPARE, b & 7), skillN: Math.min(st.skills, c >> 3), skill: (c & 7) * 3, down: !!(a & 8) };
@@ -565,13 +625,13 @@ export function unpackDelve(text) {
     run.rooms.push(q);
   }
   for (let k = Math.min(KEPT, get(1)); k > 0; k--) {
-    const a = get(2), i = get(1), c = get(2), price = get(1), e = get(1), q = run.rooms[a >> 3], kind = TK[a & 7], list = { w: GUNS, p: PASSIVES, r: ITEMS }[kind];
+    const a = get(2), code = get(1), c = get(2), price = get(1), e = get(1), q = run.rooms[a >> 3], kind = TK[a & 7], list = { w: GUNS, p: PASSIVES, r: ITEMS }[kind], { i, n: copies } = old ? { i: code } : readThing(kind, code);
     if (bad || !q?.things || q.things.length >= 24 || (list && !list[i]) || c >= W * H) return null;
     const deal = e & 7;
-    q.things.push({ id: q.things.length, kind, i, x: (c % W) + 0.5, y: Math.floor(c / W) + 0.5, price, bad: DEALS[deal]?.bad ?? list?.[i].bad ?? '', hold: 0, ...(deal && { deal }), ...(e >> 3 && { grp: e >> 3, lim: deal ? 1 : crew }) });
+    q.things.push({ id: q.things.length, kind, i, ...(copies && { n: copies }), x: (c % W) + 0.5, y: Math.floor(c / W) + 0.5, price, bad: DEALS[deal]?.bad ?? list?.[i].bad ?? '', hold: 0, ...(deal && { deal }), ...(e >> 3 && { grp: e >> 3, lim: deal ? 1 : crew }) });
   }
   for (let k = Math.min(6, get(1)); k > 0; k--) { const i = get(1), c = get(1), q = run.rooms[i]; if (!q) return null; q.got[c >> 4] = [0, 1, 2, 3].filter((n) => (c >> n) & 1); }
-  if (ver === 2) fl.rooms.forEach((r, i) => {
+  if (ver % 2 === 0) fl.rooms.forEach((r, i) => {
     const l = cratesOf(r), gone = []; for (let k = 0; k < l.length; k += 6) { const c = get(1); l.slice(k, k + 6).forEach((cell, n) => { if ((c >> n) & 1) gone.push(cell); }); }
     if (gone.length) { const t = run.rooms[i].tiles = [...r.map.join('')]; for (const c of gone) t[c] = '.'; }
   });

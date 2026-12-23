@@ -6,12 +6,12 @@ import { FOES, LIVERY, BIOMES, GRID_W, GRID_H } from './const.js';
 import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, hash, mixHex, C, box, prism, ball, dome, sweep, cyl, lathe, Kit, ironMaterial } from './kit.js';
 import { makeWreck } from './models.js';
 import { rotAt } from './props.js';
-import { createCrew, wearOf } from './crew.js';
+import { createCrew, setBlood, wearOf } from './crew.js';
 
 const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 export const STYLES = ['toss', 'hatch', 'burn', 'split', 'through'];
 let gore = true;
-export const setGore = b => { gore = !!b; };
+export const setGore = b => { gore = !!b; setBlood(gore); };
 
 /* ---------- what becomes of the crew ----------
    One draw decides the whole death. audio.js has already taken a line out of its bag, if one is to be heard, and the line's mood leans on the draw: three times in four the picture fits the words.
@@ -37,7 +37,7 @@ export function castScene(seed, { mood = null, blood = true, friend = false, roo
 }
 
 /* ---------- the crew: long coats, scarves, plain round helmets. Nobody in particular. ---------- */
-const COATS = { trench: 0x7e8272, rime: 0xaeaca0, tide: 0x6c8088, dune: 0xa68c60, pyre: 0x8e6a52 };
+const COATS = { trench: 0x7e8272, rime: 0xaeaca0, tide: 0x6c8088, dune: 0xc9bd9c, pyre: 0x8e6a52 };
 const crewCache = new Map(); let crewMat = null;
 function crewParts(coat, key) {
   let p = crewCache.get(key); if (p) return p;
@@ -106,7 +106,7 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
   const S = crewParts(coat, k === 'p' ? 'p' + slot : faction), hull = u.hull, tur = u.turret, R = boss ? 1.9 : 1, top0 = min(u.top, boss ? 1.1 : .5);
   const add = (geo, mat = crewMat) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.rotation.order = 'YXZ'; m.visible = false; root.add(m); return m; };
   const figure = g => { const m = add(g); m.scale.setScalar(SZ); return m; };
-  const SZ = boss ? 1.2 : 1.3, man = (pose, legs) => blood ? { up: figure(S[pose]), lo: legs ? figure(S.lower) : null, px: 0, pz: 0, py: 0, dir: 0 } : null;
+  const SZ = boss ? .56 : .52, man = (pose, legs) => blood ? { up: figure(S[pose]), lo: legs ? figure(S.lower) : null, px: 0, pz: 0, py: 0, dir: 0 } : null;
   let half = null; if (kind === 'split') { const g = tear(hull.geometry); hull.geometry = g[0]; half = new THREE.Mesh(g[1], hull.material); half.castShadow = half.receiveShadow = true; root.add(half); }
   const falls = kind === 'through' || kind === 'split', crew = staged ? null : man(falls || boss ? 'sprawl' : 'brace', falls || boss), mate = boss ? man('sprawl', true) : null;
   const drop = blood && !boss && !staged ? figure(kind === 'toss' && rn(1) < .5 ? S.boot : S.helmet) : null, hatch = !low && !boss && kind !== 'toss' && kind !== 'split' ? add(lid(), hull.material) : null;
@@ -121,8 +121,9 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
   const pose = (m, x, y, z, d, pitch, roll = 0, legs = pitch) => { m.px = x; m.py = y; m.pz = z; m.dir = d; m.up.visible = true; m.up.position.set(x, y, z); m.up.rotation.set(roll, -d, -pitch); if (m.lo) { m.lo.visible = true; m.lo.position.set(x, y, z); m.lo.rotation.set(roll, -d, -legs); } };
   const wear = (m, off = 0) => { // the helmet sits on the head until it is knocked off
     const p = m.up.rotation; drop.visible = true; _v.set(-.002, .232 + off, 0).multiplyScalar(SZ).applyEuler(p); drop.position.set(m.px + _v.x, m.py + _v.y, m.pz + _v.z); drop.rotation.copy(p); };
-  const seep = (x, z, r, from, to) => { if (!blood || !fx || t < from || prev > to || ooze > 0) return; const f = ss(0, 1, (t - from) / (to - from)); fx.pool(px(x, z), py(x, z), (.18 + .82 * f) * r * scale, seed + r * 7, .56, t > to - .15); };
-  const fan = (d, r, n, h = topY) => { if (blood && fx) fx.spray(px(cos(d) * .1, sin(d) * .1), h * scale, py(cos(d) * .1, sin(d) * .1), yaw(d), n, r * scale, seed); };
+  const seep = (x, z, r, from, to) => { r *= boss ? .7 : .5; // a stain, not a lake
+    if (!blood || !fx || t < from || prev > to || ooze > 0) return; const f = ss(0, 1, (t - from) / (to - from)); fx.pool(px(x, z), py(x, z), (.18 + .82 * f) * r * scale, seed + r * 7, .56, t > to - .15); };
+  const fan = (d, r, n, h = topY) => { r *= .55; n = Math.ceil(n * .5); if (blood && fx) fx.spray(px(cos(d) * .1, sin(d) * .1), h * scale, py(cos(d) * .1, sin(d) * .1), yaw(d), n, r * scale, seed); };
 
   function begin() {
     started = true; X = root.position.x; Y = root.position.z; ca = cos(root.rotation.y); sa = -sin(root.rotation.y); scale = root.scale.x; side = rn(2) < .5 ? 1 : -1;
@@ -140,15 +141,15 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
   }
   /* who gets out, and when. The roles are played by crew.js; from here on the hull only burns behind them. */
   function people() {
-    const wear = wearOf(faction, friend ? slot : -1), a = yaw(dir), send = (role, wait, o) => pool.spawn(X, Y, topY * scale, { role, wait, dir: a, away, wear, calm, owner: root, ...o }), many = low ? 1 : 1 + Math.floor(rn(7) * 2.6), fate = i => calm ? (rn(9 + i) < .3 ? 1 : 0) : Math.floor(rn(9 + i) * 2.99);
-    if (boss) { const n = low ? 2 : 4, hurt = !blood ? 'run' : fits('torch', mood) ? 'torch' : fits('choke', mood) ? 'choke' : fits('blind', mood) ? 'blind' : fits('drag', mood) ? 'drag' : rn(8) < .5 ? 'torch' : 'choke'; for (let i = 0; i < n; i++) { const d = yaw(dir + .7 + i * 1.7); send(i === 1 ? hurt : 'run', .5 + i * .45, { dir: d, fate: fate(i), reach: 1.35 }); } return; }
-    if (act === 'rush') for (let i = 0; i < many; i++) send('run', .28 + i * .42, { fate: fate(i), dir: a + i * .8 * side });
-    else if (act === 'torch') { send('torch', .26); if (!low && rn(7) < .4) send('run', .95, { fate: 0, dir: a + 2.2 * side }); }
+    const wear = wearOf(faction, friend ? slot : -1), a = yaw(dir), HATCH = [[0, 0, 1], [.25, .1 * side, .62], [-.24, -.12 * side, .7]], send = (role, wait, o = {}) => { const h = HATCH[o.hatch | 0], top = () => topY * scale * h[2]; return pool.spawn(px(h[0], h[1]), py(h[0], h[1]), top(), { role, wait, dir: a, away, friend, wear, calm, owner: root, top, ...o }); }, many = low ? 1 : 1 + Math.floor(rn(7) * 2.6), fate = i => calm ? (rn(9 + i) < .3 ? 1 : 0) : Math.floor(rn(9 + i) * 2.99);
+    if (boss) { const n = low ? 2 : 4, hurt = !blood ? 'run' : fits('torch', mood) ? 'torch' : fits('choke', mood) ? 'choke' : fits('blind', mood) ? 'blind' : fits('drag', mood) ? 'drag' : rn(8) < .5 ? 'torch' : 'choke'; for (let i = 0; i < n; i++) { const d = yaw(dir + .7 + i * 1.7); send(i === 1 ? hurt : 'run', .5 + i * .45, { dir: d, fate: fate(i), reach: 1.15, hatch: i % 3 }); } return; }
+    if (act === 'rush') for (let i = 0; i < many; i++) send('run', .28 + i * .42, { fate: fate(i), hatch: i });
+    else if (act === 'torch') { send('torch', .26); if (!low && rn(7) < .4) send('run', .95, { fate: 0, hatch: 1 }); }
     else if (act === 'furnace') { if (blood) send('hands', .35); }
-    else if (act === 'choke') { send('choke', .4); if (!low && rn(7) < .35) send('choke', 1.5, { dir: a + 1.3 * side }); }
+    else if (act === 'choke') { send('choke', .4); if (!low && rn(7) < .35) send('choke', 1.5, { hatch: 1 }); }
     else if (act === 'drag') send('drag', .34);
     else if (act === 'blind') send('blind', .32);
-    else if (act === 'fetch') { const first = send('back', .24), mate = first && send('mate', .85, { dir: a + .5 * side }); if (mate) { first.mate = mate; mate.mate = first; } }
+    else if (act === 'fetch') { const first = send('back', .24), mate = first && send('mate', .8); if (mate) { first.mate = mate; mate.mate = first; } }
   }
   const play = {
     crew() { // the hull behind the people: hit, open or jammed, and on fire as the scene asks
@@ -194,7 +195,7 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
       settle(.15, .8, .48); if (at(.05) && hatch) toss(hf, 0, topY, 0, dir + PI, .9, 3, 9); if (hatch) place(hatch, hf, 0); jets(.28, 0, topY, 0, .5);
       if (crew) { const a = ss(.12, .34, t), f = clamp((t - .34) / .36, 0, 1), s = ss(.8, 1.45, t), r = .1 * a + (dist - .1) * f + .17 * s; // over the side, then a little further on his own
         const y = f < 1 ? lerp(topY - .2 + .22 * a, .055, f * f) : .055 + .012 * abs(sin(t * 9)) * s * (1 - s) * 4; pose(crew, cos(dir) * r, y, sin(dir) * r, dir, lerp(.1, PI / 2, f), side * .5 * f * (1 - f) * 4 * .5, lerp(0, PI / 2, f)); crew.up.visible = t > .12; crew.lo.visible = t > .25;
-        if (s > 0 && s < 1 && fx && ooze <= 0) fx.smear(px(cos(dir) * (r - .16), sin(dir) * (r - .16)), py(cos(dir) * (r - .16), sin(dir) * (r - .16)), yaw(dir), .15 * scale, seed); if (at(.7) && fx) fx.thud(px(crew.px, crew.pz), py(crew.px, crew.pz), .2); helm(crew, .7, dir + side * .9); }
+        if (s > 0 && s < 1 && fx && ooze <= 0) fx.smear(px(cos(dir) * (r - .08), sin(dir) * (r - .08)), py(cos(dir) * (r - .08), sin(dir) * (r - .08)), yaw(dir), .08 * scale, seed); if (at(.7) && fx) fx.thud(px(crew.px, crew.pz), py(crew.px, crew.pz), .2); helm(crew, .7, dir + side * .9); }
       seep(cos(dir) * (dist + .2), sin(dir) * (dist + .2), .4, 1, 2.3); seep(.1, sin(dir) > 0 ? -.3 : .3, .55, .4, 1.8); },
     boss() { // a big thing takes a while to understand that it is dead
       const c = ss(2.25, 3, t), q = t < 2.3 ? .03 * (1 + sin(t * 9)) : 0; settle(2.2, 2.95, .42); hull.rotation.x += sin(t * 41) * q * .5; hull.rotation.z += sin(t * 33) * q * .4;
@@ -230,13 +231,13 @@ const _v = new THREE.Vector3();
 
 /* ---------- what stays on the floor: at most `cap` hulks; the oldest sinks away ---------- */
 export function createRemains(scene, cap = 10) {
-  const list = [], crew = createCrew(scene); let again = null, fresh = 0;
+  const list = [], hulks = [], crew = createCrew(scene); let again = null, fresh = 0;
   const bury = i => { const e = list[i]; e.d ? e.d.dispose() : (e.root.removeFromParent(), e.skin.done()); list.splice(i, 1); };
   return { list, crew,
     /** build(mood) -> [root, d, key]: a hull has just died. If its line is only known a moment later (the last foe never goes without words), recast() plays it anew before a frame was shown. */
     stage(build, mood) { again = build; fresh = 0; this.add(...build(mood)); },
     recast(mood) { const e = list[list.length - 1]; if (!again || !e?.d || fresh || !mood || e.d.mood === mood) return; bury(list.length - 1); this.add(...again(mood)); again = null; },
-    add(root, d, key) { scene.add(root); list.push({ root, d, skin: d ? null : rust(root, key), age: 0, live: !!d, sink: 0 }); let n = 0; for (const e of list) if (!e.sink) n++; for (let i = 0; n > cap && i < list.length; i++) if (!list[i].sink) { list[i].sink = 1e-4; n--; } },
-    update(dt, tanks, fx) { fresh = 1; crew.update(dt, tanks, fx); for (let i = list.length; i--;) { const e = list[i]; if (e.live) e.live = e.d.update(dt); if (e.skin && e.age < 7) e.skin.cool(e.age += dt); if (e.sink) { e.sink += dt / 1.4; if (e.sink >= 1) bury(i); else e.root.position.y = -.45 * e.sink * e.sink; } } },
+    add(root, d, key) { scene.add(root); list.push({ root, d, skin: d ? null : rust(root, key), age: 0, live: !!d, sink: 0, big: d?.kind === 'boss' }); let n = 0; for (const e of list) if (!e.sink) n++; for (let i = 0; n > cap && i < list.length; i++) if (!list[i].sink) { list[i].sink = 1e-4; n--; } },
+    update(dt, tanks, fx) { fresh = 1; if (crew.alive) { hulks.length = list.length; for (let i = 0; i < list.length; i++) { const p = list[i].root.position, h = hulks[i] ||= { x: 0, y: 0, r: .4 }; h.x = p.x; h.y = p.z; h.r = list[i].big ? .85 : .4; } } crew.update(dt, tanks, fx, hulks); for (let i = list.length; i--;) { const e = list[i]; if (e.live) e.live = e.d.update(dt); if (e.skin && e.age < 7) e.skin.cool(e.age += dt); if (e.sink) { e.sink += dt / 1.4; if (e.sink >= 1) bury(i); else e.root.position.y = -.45 * e.sink * e.sink; } } },
     clear() { while (list.length) bury(list.length - 1); crew.clear(); again = null; } };
 }

@@ -53,21 +53,21 @@ Pitch: median and range (5th to 95th percentile) of the finished clip. Arousal: 
 | 10 | （咳き込む） | (coughing) | cough | 2 | `[gasp] [cough] [cough]` | 0.79 s | 100 Hz, 0 st | +0.5 | - |
 | 11 | （うめき声） | (groaning) | groan | 2 | `[crying] Uuuh... [groan]` | 1.9 s | 376 Hz, 17 st | +0.9 | - |
 
-## The Salt Column (`dune`): Italian
+## The Salt Column (`dune`): Arabic
 
 | # | Line | English | About | Who | Exaggeration | Length | Pitch | Arousal | Heard |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Fuoco! Fuori, fuori... fuori di qui! | Fire! Out, out... out of here! | fire | 1 | 1.1 | 2.69 s | 410 Hz, 15 st | +2.2 | Fuoco! Fuori! Fuori! Fuori di qui! (100%) |
-| 2 | Brucio! Aiuto... aiuto, brucio! | I'm burning! Help... help, I'm burning! | fire | 2 | 1.1 | 2.2 s | 291 Hz, 20 st | +1.0 | Brucio! Aiuto! Aiuto! Brucio! (100%) |
-| 3 | Il portello! Non si apre! Non si apre! | The hatch! It won't open! It won't open! | hatch | 1 | 1.1 | 2.9 s | 350 Hz, 19 st | +2.1 | il portello non si apre non si apre (100%) |
-| 4 | Gli occhi! Non vedo... non vedo niente! | My eyes! I can't see... can't see anything! | blind | 1 | 1.55 | 2.76 s | 414 Hz, 19 st | +2.4 | Gli occhi! Non vedo! Non vedo niente! (100%) |
-| 5 | Mamma... mamma, ti prego... | Mamma... mamma, please... | mother | 2 | 1.1 | 1.7 s | 289 Hz, 17 st | +3.2 | Mamma mamma ti prego! (100%) |
-| 6 | Aria... non respiro... aria! | Air... I can't breathe... air! | air | 1 | 1.1 | 1.98 s | 364 Hz, 19 st | +3.0 | Aria, no respiro, aria! (97%) |
-| 7 | No, no, no! Non voglio morire! | No, no, no! I don't want to die! | nodie | 2 | 1.55 | 1.96 s | 333 Hz, 16 st | +1.6 | No, no, no! Non voglio morire! (100%) |
-| 8 | La gamba! Ah, la mia gamba! | My leg! Ah, my leg! | leg | 2 | 1.55 | 2.23 s | 292 Hz, 17 st | +2.3 | La gamba, ah la mia gamba (100%) |
-| 9 | Aaaah! | (a scream) | scream | 3 | 1.3 | 2.26 s | 297 Hz, 19 st | +1.4 | - |
-| 10 | (tosse) | (coughing) | cough | 1 | `[gasp] [cough] [cough]` | 0.93 s | 518 Hz, 5 st | +2.7 | - |
-| 11 | (gemito) | (groaning) | groan | 3 | `[gasp] [groan] Aah...` | 0.94 s | 257 Hz, 11 st | +2.7 | - |
+| 1 | نار! اخرجوا! اخرجوا من هنا! | Fire! Get out! Get out of here! | fire | 2 | 1.55 | 2.39 s | 363 Hz, 20 st | +2.0 | نار اخرجوا من هنا (82%) |
+| 2 | أنا أحترق! ساعدوني... أنا أحترق! | I'm burning! Help me... I'm burning! | fire | 2 | 1.55 | 2.84 s | 307 Hz, 20 st | +2.8 | أنا أحترق ساعدوني أنا أحترق (100%) |
+| 3 | الباب! لا يُفتح! لا يُفتح! | The hatch! It won't open! It won't open! | hatch | 1 | 1.55 | 2.56 s | 426 Hz, 12 st | +2.9 | الباب لا يفتح لا يفتح (100%) |
+| 4 | عيناي! لا أرى... لا أرى شيئًا! | My eyes! I can't see... can't see anything! | blind | 2 | 1.1 | 2.74 s | 382 Hz, 15 st | +2.5 | عيني لا أرى لا أرى شيئا (97%) |
+| 5 | أمي... أمي، أرجوكِ... أمي... | Mama... mama, please... mama... | mother | 1 | 1.55 | 1.99 s | 410 Hz, 18 st | +2.0 | أمي أمي أرجوكي أمي (97%) |
+| 6 | هواء... لا أستطيع... لا أستطيع التنفس! | Air... I can't... I can't breathe! | air | 3 | 1.1 | 2.91 s | 312 Hz, 15 st | +2.1 | هواء لا أستطيع لا أستطيع التنفس (100%) |
+| 7 | لا، لا، لا! لا تتركوني أموت! | No, no, no! Don't let me die! | nodie | 2 | 1.55 | 2.9 s | 344 Hz, 20 st | +2.4 | لا لا لا لا تتركوني وموت (95%) |
+| 8 | رجلي! آه، رجلي! | My leg! Ah, my leg! | leg | 1 | 1.55 | 1.53 s | 402 Hz, 18 st | +2.9 | رجلي! آه! رجلي! (100%) |
+| 9 | آآآه! | (a scream) | scream | 1 | 1.3 | 2.28 s | 323 Hz, 20 st | +2.3 | - |
+| 10 | (سعال) | (coughing) | cough | 2 | `[cough] [cough] [gasp] [cough]` | 1.07 s | 100 Hz, 0 st | +4.1 | - |
+| 11 | (أنين) | (groaning) | groan | 3 | `[gasp] [groan] Aah...` | 1.2 s | 253 Hz, 12 st | +2.0 | - |
 
 ## The Pyre Guard (`pyre`): Latin
 

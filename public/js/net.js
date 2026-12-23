@@ -7,7 +7,7 @@
 // Guest doc: { v, b, n:name, r:0|1, o:host peer, t:clock ms, g:ping, i:[seq,mx,my,aim,fireHeld,fireCount,mineCount,skillCount,aimDist] }
 import { MAX_PLAYERS, PLAYER } from './const.js';
 
-const VER = 3, MAX_BYTES = 4096, FLUSH_MS = 33, BEAT_MS = 500, STALE_MS = 600, GONE_MS = 4000, LEFT_GRACE_MS = 1500;
+const VER = 4, MAX_BYTES = 4096, FLUSH_MS = 33, BEAT_MS = 500, STALE_MS = 600, GONE_MS = 4000, LEFT_GRACE_MS = 1500;
 const ROOM_WAIT_MS = 8000, FIND_HOST_MS = 12000, ADMIT_MS = 8000;
 const ALPHABET = 'bcdfghjkmnpqrstvwxz';   // no look-alikes, no vowels (so no accidental words)
 const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';

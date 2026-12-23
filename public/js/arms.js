@@ -105,7 +105,45 @@ const R = {
       const T = 1.15, f = u => (1750 - k * 170) * m * Math.exp(-u * 0.85); hiss(d, t + 0.03, T, r, { f, q: 2.6, a: u => swell(1.2, 0.34, T)(u) * (0.75 + 0.25 * Math.sin(u * (170 - k * 23) - 40 * u * u)) }); hiss(d, t + 0.03, T, r, { type: 'lp', f: u => f(u) * 0.3, q: 1.2, a: swell(0.5, 0.34, T) }); }); }],
   'wicks.hit': [3, 0.5, 0.1, (d, r, i) => { const m = [1, 1.12, 0.88][i]; snap(d, 0, r, 900, 0.9, 0.003); hiss(d, 0, 0.3, r, { f: 1500 * m, q: 0.9, a: fall(1.1, 0.04, 0.002) }); body(d, 0, r, { f: 115 * m, a: 1.1, tau: 0.035 }); steel(d, 0.004, r, { f: 260 * m, a: 0.6, n: 26, tau: 0.06, top: 2600 }); }],
 
+  // Gutter Blade: a saw spun up on its arbor and let slip. On the wall it grinds.
+  'gutter.fire': [3, 0.9, 0.15, (d, r, i) => { const m = [1, 0.94, 1.07][i]; rip(d, 0, 0.75, r, { rate: t => 95 * m + 210 * Math.exp(-t * 5), bands: [[1900 * m, 6, 0.8], [3100 * m, 7, 0.5]], a: swell(1.1, 0.12, 0.75) }); steel(d, 0.004, r, { f: 560 * m, a: 0.9, n: 26, tau: 0.2, top: 5200, aspect: 1.05, curve: 0 }); snap(d, 0, r, 1600, 0.8, 0.002); }],
+  'gutter.bounce': [3, 0.8, 0.11, (d, r, i) => { const m = [1, 0.92, 1.1][i]; snap(d, 0, r, 1500, 1, 0.003); rip(d, 0, 0.7, r, { rate: t => 260 * m - 120 * t, bands: [[1500 * m, 4, 0.8], [2700 * m, 5, 0.6]], a: fall(1.1, 0.2, 0.01) }); for (let k = 0; k < 14; k++) hiss(d, r() * 0.6, 0.015, r, { f: 2600 + r() * 1400, q: 2, a: fall(0.8, 0.003, 0.0003) }); }],
+  'gutter.hit': [3, 0.5, 0.11, (d, r, i) => { const m = [1, 0.9, 1.1][i]; snap(d, 0, r, 1300, 1.1, 0.003); steel(d, 0, r, { f: 520 * m, a: 0.8, n: 30, tau: 0.12, top: 5000, aspect: 1.05 }); body(d, 0, r, { f: 130, a: 0.7, tau: 0.025 }); rip(d, 0.01, 0.22, r, { rate: () => 300, bands: [[2100 * m, 5, 0.7]], a: fall(0.8, 0.06) }); }],
+  'gutter.load': [2, 0.45, 0.06, (d, r, i) => { steel(d, 0, r, { f: 610 + i * 40, a: 0.7, n: 20, tau: 0.09, top: 4200, aspect: 1.05 }); link(d, 0.14, r, 900, 0.7, 0.02); link(d, 0.26, r, 760, 0.8, 0.02); }],
+  // Shackle: two short guns touched off together, and four yards of chain paid out between them.
+  'shackle.fire': [3, 1.1, 0.16, (d, r, i) => { const m = [1, 0.93, 1.06][i]; for (const t of [0, 0.022]) { body(d, t, r, { f: 128 * m, a: 1.1, tau: 0.035 }); snap(d, t, r, 1100, 0.8, 0.003); } let t = 0.04; for (let k = 0; k < 24; k++) { link(d, t, r, [980, 1240, 1090, 1370][k % 4] * m * (0.95 + r() * 0.1), 0.75 * (1 - k / 30), 0.018); t += 0.019 + 0.0014 * k + r() * 0.008; } }],
+  'shackle.bounce': [3, 0.5, 0.1, (d, r, i) => { const m = [1, 0.92, 1.09][i]; snap(d, 0, r, 1200, 1, 0.003); steel(d, 0, r, { f: 430 * m, a: 0.8, n: 18, tau: 0.06, top: 3600 }); for (let k = 0; k < 7; k++) link(d, 0.05 + k * 0.04 + r() * 0.02, r, 1050 + r() * 600, 0.5 - k * 0.05, 0.016); }],
+  'shackle.hit': [3, 0.5, 0.11, (d, r, i) => { const m = [1, 0.9, 1.1][i]; body(d, 0, r, { f: 120 * m, a: 1.1, tau: 0.035 }); snap(d, 0, r, 1000, 0.9, 0.003); for (let k = 0; k < 6; k++) link(d, k * 0.032, r, 860 * m + k * 70, 0.7 - k * 0.09, 0.02); }],
+  'shackle.load': [2, 0.55, 0.06, (d, r, i) => { for (let k = 0; k < 7; k++) link(d, k * 0.05, r, 900 + i * 50 + (k % 3) * 120, 0.5, 0.016); body(d, 0.4, r, { f: 125, a: 0.8, tau: 0.02 }); steel(d, 0.4, r, { f: 250, a: 0.7, n: 20, tau: 0.04, top: 2200 }); }],
+  // Slow Winch: the pawl knocked out from under a cable as thick as a wrist. Low, wooden, final.
+  'winch.fire': [3, 1.3, 0.17, (d, r, i) => { const f = [55, 51.900, 58.300][i]; pipe(d, 0, 0.9, t => f * (1 + 0.35 * Math.exp(-t * 26)), saw(16, 0.7), fall(1.3, 0.16, 0.001)); stone(d, 0, r, 300, 1.2); body(d, 0.004, r, { f: 88, a: 1.6, tau: 0.06 }); rip(d, 0.03, 0.5, r, { rate: t => 60 - 90 * t, bands: [[520, 5, 0.7], [1000, 6, 0.4]], a: fall(1, 0.14, 0.01) }); }],
+  'winch.bounce': [3, 0.45, 0.1, (d, r, i) => { const m = [1, 0.9, 1.1][i]; body(d, 0, r, { f: 100 * m, a: 1.4, tau: 0.045 }); steel(d, 0, r, { f: 170 * m, a: 0.8, n: 24, tau: 0.08, top: 1700 }); snap(d, 0, r, 800, 0.6, 0.004); }],
+  'winch.hit': [3, 0.9, 0.14, (d, r, i) => { const m = [1, 0.9, 1.1][i]; body(d, 0, r, { f: 82 * m, a: 1.8, tau: 0.07 }); steel(d, 0, r, { f: 140 * m, a: 1, n: 34, tau: 0.14, top: 1900, curve: 2 }); for (let k = 0; k < 6; k++) stone(d, 0.06 + r() * 0.4, r, 260 + r() * 400, 0.35); }],
+  'winch.load': [2, 0.75, 0.065, (d, r, i) => { for (let k = 0; k < 9; k++) { const t = k * (0.085 - k * 0.002); link(d, t, r, 520 + k * 22 + i * 20, 0.7, 0.018); stone(d, t, r, 300, 0.4); } }],
+  // Revenant: it breathes in before it speaks out, and what leaves the barrel moans.
+  'revenant.fire': [3, 1.6, 0.16, (d, r, i) => { const f = [196, 185, 208][i]; body(d, 0, r, { f: 96, a: 1.3, tau: 0.05 }); hiss(d, 0, 0.5, r, { f: 700, q: 1, a: fall(1, 0.05, 0.002) }); pipe(d, 0.05, 1.45, t => f * (1 - 0.3 * Math.sin(Math.PI * t / 1.45)), [1, 0.1, 0.5, 0.05, 0.2], swell(0.55, 0.9, 1.45), { vib: 0.02, hz: 5.2 }); hiss(d, 0.05, 1.45, r, { f: t => f * 4 * (1 - 0.3 * Math.sin(Math.PI * t / 1.45)), q: 9, a: swell(1.4, 0.95, 1.45) }); }],
+  'revenant.bounce': [3, 0.6, 0.09, (d, r, i) => { const f = [294, 277, 311][i]; body(d, 0, r, { f: 130, a: 0.8, tau: 0.025 }); steel(d, 0, r, { f: 300, a: 0.5, n: 18, tau: 0.05, top: 2400 }); pipe(d, 0, 0.55, t => f * (0.8 + 0.4 * t), [1, 0.1, 0.4], swell(0.6, 0.12, 0.55), { vib: 0.02, hz: 7 }); }],
+  'revenant.hit': [3, 0.7, 0.11, (d, r, i) => { const m = [1, 0.9, 1.1][i]; body(d, 0, r, { f: 105 * m, a: 1.2, tau: 0.04 }); snap(d, 0, r, 1000, 0.8, 0.003); hiss(d, 0.02, 0.6, r, { f: t => 1300 * m * Math.exp(-t * 3) + 200, q: 5, a: fall(1.2, 0.12, 0.02) }); }],
+  'revenant.load': [2, 0.4, 0.06, (d, r, i) => { body(d, 0, r, { f: 120, a: 0.9, tau: 0.03 }); steel(d, 0, r, { f: 230 + i * 15, a: 0.7, n: 24, tau: 0.05, top: 2100, curve: 2 }); link(d, 0.16, r, 700, 0.5, 0.02); }],
+  // Broken Window: three panes slung out flat. Most of it is what was left in the frame, falling.
+  'glass.fire': [3, 1, 0.13, (d, r, i) => { const m = [1, 0.93, 1.08][i]; snap(d, 0, r, 2400, 1.4, 0.003); hiss(d, 0, 0.12, r, { f: 3600, q: 0.8, a: fall(1.3, 0.018, 0.0004) }); for (let k = 0; k < 26; k++) { const t = 0.6 * (k / 26) ** 1.7 + r() * 0.02; ring(d, t, (2100 + r() * 3600) * m, 0.42 * (1 - k / 30), 0.02 + r() * 0.03); } body(d, 0, r, { f: 160, a: 0.5, tau: 0.02 }); }],
+  'glass.bounce': [4, 0.7, 0.1, (d, r, i) => { const m = [1, 0.9, 1.1, 1.04][i]; snap(d, 0, r, 2600, 1.4, 0.003); for (let k = 0; k < 15; k++) ring(d, 0.4 * (k / 15) ** 1.6 + r() * 0.015, (2300 + r() * 3300) * m, 0.5 * (1 - k / 18), 0.025); }],
+  'glass.hit': [3, 0.45, 0.1, (d, r, i) => { const m = [1, 0.9, 1.1][i]; snap(d, 0, r, 2000, 1.2, 0.003); body(d, 0, r, { f: 150, a: 0.8, tau: 0.02 }); for (let k = 0; k < 9; k++) ring(d, k * 0.025 + r() * 0.01, (2000 + r() * 2800) * m, 0.4, 0.02); }],
+  'glass.load': [2, 0.4, 0.05, (d, r, i) => { for (const t of [0, 0.12, 0.24]) { ring(d, t, 1900 + i * 120 + t * 900, 0.6, 0.03); ring(d, t, 3300 + t * 700, 0.3, 0.02); link(d, t, r, 1100, 0.3, 0.012); } }],
+
   // ---------------- passive arms
+  // Iron Hive: the lid, and two tin bees that mean it.
+  'hive.work': [3, 1.55, 0.12, (d, r, i) => { const m = [1, 0.93, 1.07][i]; link(d, 0, r, 640, 0.8, 0.02); for (const [t, f, l] of [[0.02, 168, 1.35], [0.1, 194, 1.4]]) { const x = new Float32Array(Math.floor(l * SR)); pipe(x, 0, l, u => f * m * (1 + 0.16 * u / l + 0.05 * Math.sin(TAU * 13 * u)), saw(22, 0.35), () => 1); hiss(d, t, l, r, { f: 720 * m, q: 1.6, a: u => 1.6 * swell(1, 0.12, l)(u) * (0.7 + 0.3 * Math.sin(TAU * 13 * u)), src: x }); } }],
+  // Toller: one stroke of a hand bell far too large for the hand.
+  'toller.work': [3, 2.3, 0.13, (d, r, i) => { const f = [174.6, 164.8, 185][i]; thump(d, 0, 150, 80, 0.4, 0.03); snap(d, 0, r, 1200, 0.3, 0.003); [[0.5, 0.45, 1.1], [1, 1, 0.8], [1.19, 0.6, 0.62], [1.5, 0.3, 0.5], [2, 0.7, 0.45], [2.67, 0.3, 0.25], [4.1, 0.16, 0.12]].forEach(([m, a, t]) => ring(d, 0.001, f * m, a, t)); }],
+  // Tin Magpie: a wooden chatter in the throat, and something small dropped into the rack.
+  'magpie.work': [3, 0.6, 0.11, (d, r, i) => { const m = [1, 0.94, 1.06][i]; for (let k = 0; k < 7; k++) { const t = k * 0.046 + (k > 3 ? 0.05 : 0); hiss(d, t, 0.035, r, { f: 1750 * m, q: 3.5, a: fall(k ? 2.2 : 5, 0.009, 0.002) }); stone(d, t, r, 900 * m, k ? 0.45 : 1.3); } body(d, 0.45, r, { f: 200, a: 0.5, tau: 0.015 }); steel(d, 0.45, r, { f: 520 * m, a: 0.22, n: 14, tau: 0.05, top: 3000, aspect: 2.6 }); }],
+  // Clockwork Hound: the key lets go, the ratchet runs, and four iron feet are off over the boards.
+  'hound.work': [2, 1.15, 0.13, (d, r, i) => { for (let k = 0; k < 9; k++) link(d, k * (0.036 - k * 0.0012), r, 1300 + k * 45 + i * 60, 0.35, 0.008); for (let k = 0; k < 4; k++) for (const [u, a] of [[0, 1], [0.055, 0.7], [0.085, 0.55]]) { const t = 0.3 + k * 0.19 + u; body(d, t, r, { f: 230 - i * 14, a: a * 0.5 * (1.1 - k * 0.15), tau: 0.012 }); stone(d, t, r, 1150, a * 0.9 * (1 - k * 0.13)); link(d, t, r, 1500, a * 0.3 * (1 - k * 0.13), 0.008); } }],
+  // Spindle: the saw finds iron and screams.
+  'spindle.work': [3, 1.05, 0.11, (d, r, i) => { const m = [1, 0.93, 1.06][i]; hiss(d, 0, 1, r, { f: t => 4600 * m - 1500 * t, q: 2.2, a: swell(1.1, 0.1, 1) }); rip(d, 0, 0.95, r, { rate: t => 420 * m - 260 * t, bands: [[3300 * m, 9, 1], [4700 * m, 10, 0.6]], a: swell(1.5, 0.1, 0.95) }); ring(d, 0, 3260 * m, 0.2, 0.16, 0.97); for (let k = 0; k < 12; k++) hiss(d, 0.02 + r() * 0.5, 0.012, r, { f: 5200, q: 2, a: fall(0.8, 0.003, 0.0003) }); }],
+  // Warden: a door shut in a shell's face.
+  'warden.work': [3, 0.55, 0.14, (d, r, i) => { const m = [1, 0.92, 1.08][i]; body(d, 0, r, { f: 74 * m, a: 2, tau: 0.05 }); steel(d, 0, r, { f: 112 * m, a: 0.9, n: 22, tau: 0.09, top: 820, aspect: 1.1, curve: 3 }); hiss(d, 0, 0.12, r, { type: 'lp', f: 420, q: 0.8, a: fall(1.4, 0.022, 0.0006) }); }],
   // Rattle: a toy of a gun on the roof, seven dry ticks.
   'rattle.work': [4, 0.36, 0.13, (d, r, i) => { const n = 6 + i % 2; for (let k = 0; k < n; k++) { const t = k * 0.041 + r() * 0.004; snap(d, t, r, 1000, 0.8, 0.0022); ring(d, t, 1080 + (k % 2) * 90, 0.45, 0.008); thump(d, t, 260, 170, 0.45, 0.01); } link(d, n * 0.041 + 0.02, r, 1900, 0.2, 0.01); }],
   // Censer Chain: a fire on a chain, four slow turns, each one louder as it passes.
@@ -137,6 +175,13 @@ const R = {
   'mirror.ready': [1, 0.5, 0.045, (d, r) => { hiss(d, 0, 0.16, r, { f: t => 2800 - 4000 * t, q: 2, a: swell(0.5, 0.08, 0.16) }); steel(d, 0.12, r, { f: 520, a: 0.7, n: 20, tau: 0.06, top: 3800, aspect: 1.18 }); }],
   'stitcher.ready': [1, 0.3, 0.05, (d, r) => { hiss(d, 0, 0.12, r, { f: 1700, q: 2, a: swell(0.6, 0.1, 0.12) }); sheet(d, 0.13, r, 270, 0.6, 0.03); }],
 
+  'hive.ready': [1, 0.3, 0.05, (d, r) => { const x = new Float32Array(Math.floor(0.25 * SR)); pipe(x, 0, 0.25, () => 240, saw(18, 0.3), () => 1); hiss(d, 0, 0.25, r, { f: 2200, q: 1.5, a: t => 1.2 * swell(1, 0.1, 0.25)(t), src: x }); link(d, 0.22, r, 700, 0.4, 0.014); }],
+  'toller.ready': [1, 0.6, 0.045, (d, r) => { stone(d, 0, r, 420, 0.3); ring(d, 0.05, 349, 0.5, 0.14); ring(d, 0.05, 698, 0.25, 0.08); }],
+  'magpie.ready': [1, 0.2, 0.05, (d, r) => { for (let k = 0; k < 3; k++) hiss(d, k * 0.05, 0.035, r, { f: 1800, q: 3.5, a: fall(1.4, 0.009, 0.002) }); }],
+  'hound.ready': [1, 0.35, 0.05, (d, r) => { for (let k = 0; k < 7; k++) link(d, k * 0.04, r, 1000 + k * 60, 0.5, 0.009); }],
+  'spindle.ready': [1, 0.45, 0.045, (d, r) => { rip(d, 0, 0.42, r, { rate: t => 120 + 420 * t, bands: [[2600, 7, 0.8]], a: swell(0.8, 0.3, 0.42) }); }],
+  'warden.ready': [1, 0.3, 0.05, (d, r) => { body(d, 0, r, { f: 130, a: 0.8, tau: 0.02 }); steel(d, 0, r, { f: 240, a: 0.7, n: 16, tau: 0.05, top: 1300, aspect: 1.1 }); }],
+
   // ---------------- class abilities
   'procession.fire': [2, 2.3, 0.16, (d, r, i) => { sheet(d, 0, r, 190, 0.6, 0.12); thump(d, 0, 120, 52, 1.2, 0.1); const f = i ? 138.6 : 146.8;      // the lid shuts, a bell, and the mourners hum in step
     [[0.5, 0.5, 0.7], [1, 0.8, 0.55], [1.19, 0.4, 0.4], [2, 0.35, 0.3], [2.67, 0.16, 0.16]].forEach(([m, a, t]) => ring(d, 0.12, f * 2 * m, a * 0.6, t)); for (let k = 0; k < 4; k++) { thump(d, 0.12 + k * 0.5, 100, 62, 0.75, 0.06, 1.2); stone(d, 0.13 + k * 0.5, r, 260, 0.3); }
@@ -156,6 +201,7 @@ const R = {
 const POWDER = {
   nail: [0.22, 0.16, 0.3, 0.165, { tail: 0.3 }], scatter: [0.7, 0.8, 1.3, 0.2, { crack: 2.2, tail: 0.7 }], skipper: [0.8, 0.3, 1, 0.175, { tail: 0.5 }], censer: [1.3, 0.55, 1.6, 0.17, { crack: 0.3 }], psalm: [1.1, 0.2, 1.4, 0.17, { tail: 0.6 }],
   vigil: [3, 1.1, 3.2, 0.23, { tail: 1.3, crack: 1.4 }], mortar: [2.2, 0.9, 2.2, 0.2, { crack: 0.1, tail: 0.6 }], splitbell: [0.9, 0.35, 1.5, 0.145], gaff: [1, 0.25, 1.2, 0.17, { tail: 0.4 }],
+  gutter: [0.7, 0.3, 1.1, 0.17, { tail: 0.4 }], shackle: [0.95, 0.4, 1.4, 0.175, { crack: 1.4, tail: 0.5 }], winch: [1.9, 0.6, 1.9, 0.19, { crack: 0.3, tail: 0.8 }], revenant: [1.2, 0.35, 1.7, 0.165, { crack: 0.6, tail: 0.5 }], glass: [0.5, 0.35, 1.1, 0.165, { crack: 1.2, tail: 0.3 }],
 };
 for (const [k, [size, a, sec, lu, o]] of Object.entries(POWDER)) { const c = R[k + '.fire'], own = c[3]; R[k + '.fire'] = [c[0], Math.max(c[1], sec), lu, (d, r, i) => { cannon(d, 0, r, { size: size * [1, 1.07, 0.94, 1.03][i], a, ...o }); own(d, r, i); }]; }
 
@@ -196,6 +242,11 @@ const B = {
   // Down on the chain: the brake lets go, links run, everything sinks a fifth, and the last thud is far below.
   'descend': [1, 3.1, 0.15, (d, r) => { sheet(d, 0, r, 210, 0.7, 0.08); let t = 0.12; for (let k = 0; k < 30 && t < 2.3; k++) { link(d, t, r, 700 - k * 12, 0.42 * (1 - k / 36), 0.02); t += 0.15 - 0.075 * Math.sin(Math.PI * Math.min(1, k / 27)); }
     pipe(d, 0.1, 2.5, t => 92 * 2 ** (-0.62 * t / 2.5), saw(12, 1), swell(0.7, 0.5, 2.5), { vib: 0.006, hz: 3 }); hiss(d, 0.1, 2.5, r, { type: 'lp', f: t => 700 * Math.exp(-t * 0.8) + 90, q: 0.9, a: swell(1.5, 0.7, 2.5) }); thump(d, 2.45, 78, 31, 1.3, 0.11, 2); }],
+  // The coffin lift: its chains let go and pour down the shaft.
+  'lift.free': [1, 1.1, 0.12, (d, r) => { link(d, 0, r, 1180, 0.7, 0.02); sheet(d, 0.05, r, 230, 0.5, 0.05); for (let k = 0; k < 15; k++) link(d, 0.08 + 0.6 * (k / 15) ** 0.8, r, 880 - k * 26, 0.5 * (1 - k / 20), 0.018); thump(d, 0.74, 105, 48, 0.9, 0.07, 2); }],
+  // Winch and chain on the way down, quick; the lid meets the other floor.
+  'lift.ride': [1, 1.25, 0.14, (d, r) => { thump(d, 0, 120, 60, 0.8, 0.05); link(d, 0.02, r, 760, 0.6, 0.02); for (let k = 0; k < 11; k++) link(d, 0.07 + k * 0.047, r, 720 - k * 24, 0.42 - k * 0.015, 0.016); pipe(d, 0.03, 0.66, t => 104 * 2 ** (-0.7 * t / 0.66), saw(12, 1), swell(0.6, 0.2, 0.66), { vib: 0.006, hz: 4 }); hiss(d, 0.03, 0.68, r, { type: 'lp', f: 420, q: 0.9, a: swell(1.2, 0.3, 0.68) });
+    thump(d, 0.7, 92, 38, 1.4, 0.1, 2); sheet(d, 0.7, r, 190, 0.6, 0.09); link(d, 0.8, r, 620, 0.3, 0.024); }],
 };
 for (const [name, [n, sec, lu, fill]] of Object.entries(B)) shelve('below_' + name, [n, sec, { lu }, fill]);
 /** Names of the baked sounds that only the Long Below needs, the ones wanted without warning first. */
@@ -216,7 +267,12 @@ export const ARMS = {
   splitbell: { fire: cue('splitbell.fire', 1, 0.35), bounce: cue('splitbell.bounce', 1, 0.4) },
   gaff: { fire: cue('gaff.fire', 1, 0.16), travel: cue('gaff.travel', 1, 0.2), hit: cue('gaff.hit', 1, 0.2) },
   wicks: { fire: cue('wicks.fire', 1.1, 0.5), hit: cue('wicks.hit', 1, 0.35) },
-  ...Object.fromEntries(PASSIVES.map(p => [p.key, { work: cue(p.key + '.work', 0.8, { mirror: 0.45, bellows: 0.4, lamp: 0.35, stitcher: 0.2, crow: 0.3 }[p.key] || 0.15), ready: cue(p.key + '.ready', 0.8, 0.1) }])),
+  gutter: { fire: cue('gutter.fire', 1, 0.2), bounce: cue('gutter.bounce', 1, 0.3), hit: cue('gutter.hit'), load: cue('gutter.load', 1, 0.08, { at: 0.35, gap: 0.6 }) },
+  shackle: { fire: cue('shackle.fire', 1, 0.2), bounce: cue('shackle.bounce', 1, 0.3), hit: cue('shackle.hit'), load: cue('shackle.load', 1, 0.08, { at: 0.35, gap: 0.7 }) },
+  winch: { fire: cue('winch.fire', 1.05, 0.25), bounce: cue('winch.bounce', 1, 0.3), hit: cue('winch.hit', 1, 0.3), load: cue('winch.load', 1, 0.08, { at: 0.4, gap: 0.6 }) },
+  revenant: { fire: cue('revenant.fire', 1, 0.4), bounce: cue('revenant.bounce', 1, 0.35), hit: cue('revenant.hit', 1, 0.3), load: cue('revenant.load', 1, 0.08, { at: 0.5, gap: 0.7 }) },
+  glass: { fire: cue('glass.fire', 1, 0.25), bounce: cue('glass.bounce', 1, 0.35), hit: cue('glass.hit'), load: cue('glass.load', 1, 0.08, { at: 0.4, gap: 0.6 }) },
+  ...Object.fromEntries(PASSIVES.map(p => [p.key, { work: cue(p.key + '.work', 0.8, { mirror: 0.45, bellows: 0.4, lamp: 0.35, stitcher: 0.2, crow: 0.3, toller: 0.45, hive: 0.2, spindle: 0.25, warden: 0.25 }[p.key] || 0.15), ready: cue(p.key + '.ready', 0.8, 0.1) }])),
   procession: { fire: cue('procession.fire', 1, 0.45) }, ram: { fire: cue('ram.fire', 1, 0.2), hit: cue('ram.hit', 1, 0.3) },
   slip: { fire: cue('slip.fire', 1, 0.25) }, burrow: { fire: cue('burrow.fire', 1, 0.25), hit: cue('burrow.hit', 1, 0.35) },
   pair: { fire: cue('pair.fire', 1, 0.5) },

@@ -1,22 +1,23 @@
 // The score: compact pattern data, played by audio.js. Every tune is original, written for this game. Its melodies were compared by interval with the
 // openings (from memory) of some sixty marches, anthems, soldiers' songs, hymns and film and game themes, and bent away wherever six or more notes ran alike.
 // Each army has a tune, a mode and a band of its own, as a band of that kind of army might have stood in a field in the 1930s; its boss and its
-// walk in the Long Below play the same tune faster or slower. The hooks: trench e g b bb, rime e d c# g f#, tide g c bb, dune d eb d c d g,
+// walk in the Long Below play the same tune faster or slower. The hooks: trench e g b bb, rime e d c# g f#, tide g c bb, dune g c b d,
 // pyre a b c g# a. The title's a d c# f e belongs to nobody.
 //
 // layers: name: [instrument, enters at intensity, gain, reverb send, octave shift, options]
 //   options: src = play another layer's notes, to = leaves again at this intensity, v = pattern digits are chord voices (0 bass, 1-3 the voicing,
 //   4-6 an octave up) instead of scale degrees, ch = every mark strikes the whole chord, duo = a second player a third or more below,
 //   len = note length in steps, pw = add the fifth, lp = lowpass Hz
-//   held: strings choir viol horn mute (muted trumpets) bugle (far off) reed (harmonium, accordion) organ flute bass; struck: pluck dry koto trem
+//   held: strings choir viol horn mute (muted trumpets) bugle (far off) reed (harmonium, accordion) organ flute ney bass; struck: pluck dry koto oud trem
 //   (steel tremolo) bell glass bow chug (low strings) stab (trombones) tuba; drums
 //   a held instrument without a pattern or tune holds the chords
 // pat:    1-8 = degree above the chord's bass (1 3 5 are chord tones, 8 the octave), 0 = the step below, A-H = the same, accented
 // kit:    X loud, x normal, o ghost; B great drum, A band drum with its plate, Y hollow drum, L M toms, N snare, W drag, K anvil, J hammer, G iron bells,
-//         H O sheet metal shut and open, D T frame drum, S bone, P the hull. '|' splits bars; lists rotate from section to section
+//         H O sheet metal shut and open, D T frame drum, V wide frame drum with snares, E F goblet drum: middle and rim, Q small brass plates, S bone, P the hull. '|' splits bars; lists rotate from section to section
 // sec:    ch chord symbols ('%' holds, two in a bar split it), mel/bell 'note/steps' (a second line, for the bugle), thin = breakdown
 // level:  trim in dB at intensity 0, 0.5 and 1, so that all scores are equally loud (music-test level)
 // hush:   layers silent in the first half of a breakdown; still: silent for all of it
+// bend:   { note: cents } for the players without frets (oud, ney, viol): degrees that lie between our semitones
 // disc:   [how worn a record 0..1, clean from this intensity on]
 export const SONGS = {
   // A harmonium in an empty hall, one fiddle, a bugle nobody answers. From a worn record.
@@ -154,41 +155,41 @@ export const SONGS = {
     },
   },
 
-  // Dune: dry hands on a frame drum, steel strings in tremolo, low strings, a bowed haze, and a bugle too far off to follow.
+  // Dune: a lute over a low drone, a breathy reed pipe, goblet and frame drums that count 3 3 4 3 3; fiddles take up the tune, and at the height a few muted trumpets.
+  // The mode has a flat second, a raised third and a sixth that leans up when the tune climbs; the third section moves to the fourth degree and rests there.
   dune: {
-    bpm: 92, steps: 16, gain: 0.631, level: [0.3, 0, -0.6], form: 'ABACDLBL', scale: 'g a bb c d eb f', extra: 'ab f#', echo: [3, 0.2, 'mel'],
-    hush: 'bass low clap lead', still: 'hot kit',
+    bpm: 94, steps: 16, gain: 0.505, level: [-0.2, -0.1, 0.7], form: 'ABACDLBL', scale: 'g ab b c d eb f', extra: 'e bb f#', bend: { ab: 12, b: -14, e: -45 }, echo: [3, 0.18, 'mel'],
+    hush: 'low clap lead', still: 'hot kit',
     layers: {
-      drone: ['bow', 0, 0.7, 0.4, 0, { len: 16 }], pad: ['strings', 0, 0.5, 0.35], bass: ['bass', 0, 0.55, 0.05], kit: ['drums', 0, 0.9, 0.16], mel: ['trem', 0, 1.1, 0.28],
-      call: ['bugle', 0, 0.2, 1, 0, { src: 'bell' }], oud: ['dry', 0.1, 0.9, 0.16, 0, { len: 2 }], clap: ['drums', 0.25, 0.8, 0.22], low: ['chug', 0.36, 0.62, 0.14],
-      lead: ['viol', 0.46, 0.8, 0.35, 0, { src: 'mel', duo: 1 }], stab: ['stab', 0.56, 0.5, 0.25, 0, { ch: 1, len: 3 }], choir: ['choir', 0.64, 0.62, 0.45],
-      horn: ['horn', 0.73, 0.46, 0.35, 0, { src: 'mel' }], hot: ['drums', 0.74, 0.8, 0.15],
+      drone: ['bow', 0, 0.7, 0.35, 0, { len: 16 }], oud: ['oud', 0, 0.85, 0.16, 0, { len: 2 }], mel: ['ney', 0, 0.6, 0.4], bass: ['bass', 0, 0.5, 0.05], kit: ['drums', 0, 0.85, 0.16],
+      call: ['ney', 0, 0.17, 1, 0, { src: 'bell' }], lute: ['oud', 0.18, 0.9, 0.18, 0, { src: 'mel' }], clap: ['drums', 0.25, 0.8, 0.2], low: ['chug', 0.36, 0.56, 0.12],
+      lead: ['viol', 0.46, 0.95, 0.32, 0, { src: 'mel' }], stab: ['stab', 0.58, 0.4, 0.22, 0, { ch: 1, len: 2 }], brass: ['mute', 0.7, 0.42, 0.3, 0, { src: 'mel' }], hot: ['drums', 0.74, 0.8, 0.14],
     },
     pat: {
-      drone: ['1...............|................', '5...............|................'], bass: ['1.....1.....1...|1.....1.....5...', '1..1......1.....|1.....1...1.....'],
-      oud: ['A..1..5.1..1..5.|A..1..5.8.5.4.2.', 'A.1...5.1...8.5.|A.1...5.8.7.5.4.', 'A...1...5...1...|A...1...5.4.2.0.'],
-      low: ['A..1..A..1..A.1.|A..1..A..1..B.0.', 'A.1.1.A.1.1.A.1.|A.1.1.A.1.C.B.1.'], stab: ['A.....A.........|................', '................|A.....A.....A...'],
+      drone: ['1...............|................', '5...............|................'], bass: ['1.....1...1.....|1.....1...5.....', '1.....1...1..1..|1.....1...1.....'],
+      oud: ['A..5..1.4.5..1..|A..5..8.7.5..4..', 'A..1..5.6.5..4..|A..1..5.4.3..2..', 'A.1...5...8..5..|A.1...4...3..1..'],
+      low: ['A..1..A...A..1..|A..1..A...A..0..', 'A..1.1A.1.A..1.1|A..1.1A.1.A..2.0'], stab: ['A.....A.........|................', '................|A.....A...A.....'],
     },
     kit: {
-      kit: { D: ['X.....x.....x...|X.....x...x.x...', 'X..x..x...x.x...|X.....x.x...x.x.'], T: ['..xo.x..xo.x..xo|..xo.x..xo.x.xxo', '.ox.x.ox.ox.x.xo|.ox.x.ox.xxox.xx'] },
-      clap: { S: ['x.xxx.xxx.xxx.xx'], A: ['X...........x...|X...............'], N: ['....o.......o...|....o.......o.oo'] },
-      hot: { L: ['x..x..x..x..x.x.|x..x..x..x..xxxx'], M: ['..x..x..x..x....|..x..x..x.xx....'], W: ['....x.......x...'] },
-      fill: { M: ['x..x..x..xx.xx..'], L: ['..........x..xxx'] },
+      kit: { E: ['X.....x...X.....|X.....x...X..o..', 'X..x......X.....|X..x..x...X.....'], F: ['...x.o..x....x.o|...x.o..x..o.x.x', '..o...x.x..o.x..|..o....ox..o.xox'] },
+      clap: { Q: ['x..xo.x.x..xo.x.', 'xo.x..xox..x.ox.'], V: ['X.........x.....|X...............'] },
+      hot: { D: ['x..x..x.x.x..x..|x..x..x.x.xx.xx.'], T: ['.ox.ox.o.o.ox.ox'], V: ['X.....x...X.....|X.....x...X..x..'] },
+      fill: { D: ['x..x..x.x.x..x..'], F: ['x.oxx.oxx.xxxxxx'] },
     },
     sec: {
-      A: { ch: 'Gm|%|Ab/G|Gm|Cm|Gm|Eb|D',
-        mel: 'd5/8 eb5/2 d5/2 c5/4|d5/12 g4/4|c5/8 eb5/2 c5/2 ab4/4|bb4/12 ./4|g4/4 c5/4 eb5/6 d5/2|bb4/8 d5/8|g5/6 f5/2 eb5/4 bb4/4|d5/8 f#4/4 a4/4',
-        bell: '-|-|-|./4 d5/2 f5/2 bb5/8|-|-|-|./8 a5/8' },
-      B: { ch: 'Gm|F|Eb|Bb|Cm|F|Ab|D',
-        mel: 'bb4/3 c5/3 d5/6 g4/4|c5/3 a4/3 f4/10|bb4/3 g4/3 eb5/10|f5/6 d5/2 bb4/8|eb5/3 d5/3 c5/6 g4/4|a4/3 c5/3 f5/10|eb5/6 c5/2 ab4/8|a4/8 d5/8' },
-      C: { ch: 'Bb|%|Gm|%|Bb|Eb|Cm|D',
-        mel: 'd5/6 bb4/2 f5/8|d5/2 bb4/2 f4/12|g4/4 bb4/4 d5/8|c5/2 bb4/2 g4/12|f5/6 d5/2 bb4/8|bb4/4 g4/4 eb5/8|c5/6 d5/2 eb5/8|f#5/8 d5/8',
-        bell: '-|./8 f5/2 d5/6|-|./8 d5/2 bb4/6|-|-|-|-' },
-      D: { thin: true, ch: 'Gsus2|%|Ab/G|%|Eb|%|D|%',
-        mel: '-|./6 d5/2 c5/8|-|./6 eb5/2 c5/8|bb4/16|-|./8 a4/4 c5/4|a4/8 f#4/8',
-        bell: './4 g5/2 d5/2 a5/8|-|-|-|-|./4 bb5/2 g5/2 eb5/8|-|-' },
-      L: { ch: 'Gm|Eb|Bb|F|Cm|Gm/D|Ab|D',
-        mel: 'd5/8 eb5/2 d5/2 g5/4|bb5/8 g5/4 eb5/4|d5/6 bb4/2 f5/8|a4/3 c5/3 f5/10|g5/6 eb5/2 f5/4 c5/4|d5/4 g5/4 bb5/8|c6/6 ab5/2 eb5/8|f#5/8 a5/8' },
+      A: { ch: 'G|%|Ab/G|G|Cm|G|Fm|G',
+        mel: 'g4/3 c5/3 b4/2 d5/8|eb5/2 d5/2 c5/2 d5/2 b4/8|c5/3 eb5/3 d5/2 c5/4 ab4/4|b4/2 ab4/2 g4/12|c5/3 d5/3 eb5/2 g5/8|f5/2 eb5/2 d5/4 b4/2 c5/2 d5/4|ab4/3 c5/3 f5/2 eb5/2 d5/2 c5/4|b4/3 ab4/3 g4/10',
+        bell: '-|-|-|./6 d5/2 f5/2 d5/6|-|-|-|./8 d5/8' },
+      B: { ch: 'G|Cm|G|Fm|Ab|Cm|G|%',
+        mel: 'd5/3 e5/3 f5/2 g5/8|g5/2 f5/2 eb5/4 c5/8|d5/3 e5/3 f5/2 d5/4 b4/4|c5/2 d5/2 c5/2 ab4/2 f4/8|ab4/3 c5/3 eb5/2 ab5/8|g5/2 f5/2 g5/2 eb5/2 c5/8|d5/3 c5/1 b4/2 c5/2 d5/8|eb5/2 d5/2 b4/2 ab4/2 g4/8' },
+      C: { ch: 'Cm|%|Fm|Cm|Ab|Cm|Bdim|G',
+        mel: 'c5/6 eb5/2 g5/8|f5/3 eb5/3 d5/2 c5/8|ab4/3 c5/3 f5/2 ab5/8|g5/2 ab5/2 g5/2 f5/2 eb5/8|c5/3 eb5/3 c5/2 ab4/8|g4/3 c5/3 d5/2 eb5/8|f5/2 eb5/2 d5/2 f5/2 b4/8|d5/3 c5/3 b4/2 d5/8',
+        bell: '-|./8 g5/3 eb5/5|-|-|-|-|-|-' },
+      D: { thin: true, ch: 'G|%|Ab/G|%|Cm/G|%|G|%',
+        mel: './4 d5/2 c5/2 d5/8|-|./3 ab4/1 c5/2 eb5/10|./8 d5/2 c5/2 b4/4|c5/3 g5/13|./4 f5/2 eb5/2 f5/2 d5/6|b4/2 c5/2 b4/2 ab4/10|g4/16',
+        bell: '-|./4 g5/3 f5/1 d5/8|-|-|-|-|-|./8 d5/8' },
+      L: { ch: 'G|Cm|Ab|G|Fm|Cm|Ab/G|G',
+        mel: 'g5/3 d5/3 f5/2 d5/8|eb5/3 g5/3 c6/2 g5/8|ab5/3 g5/3 eb5/2 c5/8|d5/2 eb5/2 d5/2 c5/2 b4/8|c5/3 f5/3 ab5/2 g5/2 f5/6|eb5/2 f5/2 g5/4 c5/8|c5/3 eb5/3 d5/2 c5/4 ab4/4|b4/3 c5/1 b4/2 ab4/2 g4/8' },
     },
   },
 
@@ -322,35 +323,35 @@ export const SONGS = {
     },
   },
 
-  // The Salt Colossus: the dune tune, stamping.
+  // The Salt Colossus: the dune tune, stamping. Wide frame drums, low brass, and all the fiddles on the melody.
   'boss-u': {
-    bpm: 140, steps: 16, gain: 0.46, level: [-0.1, 0, -0.1], form: 'ABADLBL', scale: 'g a bb c d eb f', extra: 'ab f#', push: 1.05,
-    hush: 'bass low kit clap lead', still: 'hot',
+    bpm: 138, steps: 16, gain: 0.435, level: [-0.4, 0, 0.3], form: 'ABADLBL', scale: 'g ab b c d eb f', extra: 'e bb f#', bend: { ab: 12, b: -14, e: -45 }, push: 1.05,
+    hush: 'low clap lead', still: 'hot',
     layers: {
-      oud: ['dry', 0, 0.85, 0.12, 0, { len: 2 }], low: ['chug', 0, 0.6, 0.1], bass: ['bass', 0, 0.55, 0.04], kit: ['drums', 0, 0.88, 0.14], mel: ['trem', 0, 1, 0.22],
-      drone: ['bow', 0, 0.4, 0.35, 0, { len: 16 }], lead: ['horn', 0.16, 0.52, 0.32, 0, { src: 'mel' }], pad: ['strings', 0.2, 0.64, 0.3], clap: ['drums', 0.28, 0.85, 0.18],
-      stab: ['stab', 0.42, 0.5, 0.22, 0, { ch: 1, len: 2 }], choir: ['choir', 0.54, 0.75, 0.45], bray: ['mute', 0.64, 0.55, 0.3, 0, { src: 'mel', duo: 1 }],
-      top: ['viol', 0.73, 0.95, 0.35, 0, { src: 'mel' }], hot: ['drums', 0.74, 0.85, 0.12],
+      drone: ['bow', 0, 0.5, 0.3, 0, { len: 16 }], oud: ['oud', 0, 0.85, 0.12, 0, { len: 2 }], low: ['chug', 0, 0.58, 0.1], bass: ['bass', 0, 0.5, 0.04], kit: ['drums', 0, 0.85, 0.14], mel: ['viol', 0, 0.85, 0.25],
+      lute: ['oud', 0, 0.8, 0.15, 0, { src: 'mel' }], pipe: ['ney', 0.16, 0.42, 0.35, 1, { src: 'mel' }], clap: ['drums', 0.28, 0.65, 0.16], tuba: ['tuba', 0.36, 0.5, 0.12], stab: ['stab', 0.44, 0.46, 0.2, 0, { ch: 1, len: 2 }],
+      lead: ['horn', 0.54, 0.5, 0.3, 0, { src: 'mel' }], brass: ['mute', 0.66, 0.4, 0.28, 0, { src: 'mel' }], hot: ['drums', 0.74, 0.85, 0.12],
     },
     pat: {
-      low: ['A.1A.1A.1A.1A.1.|A.1A.1A.1A.1B.0.', 'A..A..A..A..A.A.|A..A..A..A..C.B.'], bass: ['1.....1.....1...'], oud: ['A.1.5.1.1.5.8.5.|A.1.5.1.8.5.4.2.', 'A..1..5..1..8.5.|A..1..5..8..7.5.'],
-      drone: ['1...............|................'], stab: ['A..A............|........A.A.....', '............A.B.|A...............'],
+      drone: ['1...............|................'], bass: ['1.....1...1.....'], tuba: ['1.....1...1.....|1.....1...5.....', '1..1..1...1..1..|1.....1...1.....'],
+      oud: ['A..5..1.4.5..1..|A..5..8.7.5..4..', 'A.11..5.6.5..4..|A.11..5.4.3..2..'], low: ['A.1A.1A.1.A.1A.1|A.1A.1A.1.A.1B.0', 'A..A..A.1.A..A..|A..A..A.1.A..C.B'],
+      stab: ['A..A..........A.|A...............', '................|A..A..A...A.....'],
     },
     kit: {
-      kit: { A: ['X.....x.....x...|X.....x...x.x...', 'X..x..x..x..x...|X..x..x..x..x.x.'], D: ['...x..x..x....x.|...x..x..x..x.x.'], T: ['.oxo.x.ox.ox.oxo'] },
-      clap: { N: ['....X.......X...|....X.......X..o'], S: ['x.xxx.xxx.xxx.xx'], K: ['................|......x.........'] },
-      hot: { L: ['x..x..x..x..x.x.|x..x..x..x..xxxx'], M: ['.x..x..x..x..x..'], H: ['x.x.x.x.x.x.x.x.'], O: ['x...............|........x.......'] },
-      fill: { M: ['x..x..x..xx.xx..'], L: ['..x..x..x...xxxx'] },
+      kit: { V: ['X.....x...X.....|X.....x...X..x..', 'X..x..x...X.....|X.....x...X..x..'], E: ['x..x..X...x..x..'], F: ['.ox.ox.ox..oxox.|.ox.ox.oxx.oxoxx'] },
+      clap: { Q: ['x..xo.x.x..xo.x.'], N: ['......x.....X...|......x.....X..o'], D: ['x..x....x.x..x..'] },
+      hot: { B: ['X.........X.....|X..x..x...X.....'], M: ['x..x..x.x.x..x..|x..x..x.x.xxxxx.'], T: ['oxoxoxoxoxoxoxox'], O: ['x...............|..........x.....'] },
+      fill: { M: ['x..x..x.x.x..x..'], L: ['..x..x..x...xxxx'], F: ['x.oxx.oxx.xxxxxx'] },
     },
     sec: {
-      A: { ch: 'Gm|%|Ab|Gm|Cm|Eb|F|D',
-        mel: 'd5/4 eb5/2 d5/2 c5/4 d5/4|g5/6 d5/2 bb4/8|c5/4 eb5/4 ab4/8|bb4/12 g4/4|eb5/4 f5/2 eb5/2 c5/4 g4/4|bb4/6 eb5/2 g5/8|f5/6 c5/2 a4/8|f#4/4 a4/4 d5/8' },
-      B: { ch: 'Bb|F/A|Gm|Eb|Cm|Gm/Bb|Ab|D',
-        mel: 'f5/3 d5/3 bb4/10|c5/3 f5/3 a5/10|bb5/6 g5/2 d5/8|g5/6 eb5/2 bb4/8|c5/3 eb5/3 g5/10|d5/3 g5/3 bb5/10|c6/6 ab5/2 eb5/8|f#5/16' },
-      D: { thin: true, ch: 'Gm|%|Ab|%|Eb|%|D|%',
-        mel: '-|./8 d5/8|eb5/16|-|g5/16|./8 bb4/8|a4/16|f#5/16' },
-      L: { ch: 'Gm|Eb|Bb|F|Cm|Gm/D|Ab|D',
-        mel: 'd5/4 g5/4 bb5/4 a5/4|g5/6 eb5/2 bb4/8|f5/4 bb5/4 d6/8|c6/6 a5/2 f5/8|g5/4 eb5/4 c5/8|bb5/6 a5/2 g5/4 d5/4|eb5/4 ab5/4 c6/8|a5/8 f#5/8' },
+      A: { ch: 'G|%|Ab|G|Cm|Ab|Fm|G',
+        mel: 'g4/3 c5/3 b4/2 d5/8|g5/3 f5/3 eb5/2 d5/8|c5/3 eb5/3 ab5/2 eb5/8|d5/2 c5/2 b4/12|c5/3 g5/3 eb5/2 g5/8|ab5/3 g5/3 f5/2 eb5/8|f5/2 eb5/2 d5/2 c5/2 ab4/8|b4/3 ab4/3 g4/10' },
+      B: { ch: 'G|%|Cm|%|Fm|Cm|Ab|G',
+        mel: 'd5/3 e5/3 f5/10|g5/3 f5/3 d5/10|eb5/3 g5/3 c6/10|b5/3 c6/3 g5/10|ab5/6 f5/2 c5/8|g5/6 eb5/2 c5/8|ab4/3 c5/3 eb5/2 ab5/8|g5/2 f5/2 d5/4 b4/8' },
+      D: { thin: true, ch: 'G|%|Ab/G|%|Cm|%|G|%',
+        mel: '-|./8 d5/8|eb5/3 c5/13|-|g5/16|./6 f5/2 eb5/8|b4/3 c5/1 d5/12|./8 f5/2 d5/6' },
+      L: { ch: 'G|Cm|Fm|G|Ab|Cm|Ab|G',
+        mel: 'g5/3 c6/3 b5/2 d6/8|c6/3 g5/3 eb5/2 g5/8|f5/3 ab5/3 c6/2 ab5/8|g5/2 f5/2 d5/4 b4/8|c5/3 eb5/3 ab5/2 c6/8|b5/2 c6/2 g5/4 eb5/8|ab5/2 g5/2 f5/2 eb5/2 c5/8|b4/3 ab4/3 g4/10' },
     },
   },
 
@@ -547,40 +548,39 @@ export const SONGS = {
     },
   },
 
-  // Under the salt: heat in the walls, and the bugle again.
+  // Under the salt: heat in the walls. Ten beats to the bar, 3 2 2 3, and the pipe far down the passage.
   'below-dune': {
-    bpm: 74, steps: 16, gain: 0.667, level: [2.2, 0, 0], form: 'ABACDC', scale: 'g a bb c d eb f', extra: 'ab f#', echo: [3, 0.25, 'mel'], disc: [0.45, 0.34],
+    bpm: 78, steps: 20, gain: 0.6, level: [0.4, 0, 0.5], form: 'ABACDC', scale: 'g ab b c d eb f', extra: 'e bb f#', bend: { ab: 12, b: -14, e: -45 }, echo: [4, 0.24, 'mel'], disc: [0.45, 0.34],
     hush: 'low clap lead', still: 'hot kit',
     layers: {
-      drone: ['bow', 0, 0.7, 0.5, 0, { len: 16 }], pad: ['strings', 0, 0.5, 0.4], bass: ['bass', 0, 0.5, 0.05], mel: ['trem', 0, 1, 0.42], call: ['bugle', 0, 0.2, 1, 0, { src: 'bell' }],
-      far: ['drums', 0, 0.45, 0.9, 0, { to: 0.42 }], oud: ['dry', 0.12, 0.7, 0.2, 0, { len: 3 }], kit: ['drums', 0.18, 0.88, 0.16], low: ['chug', 0.3, 0.62, 0.14], clap: ['drums', 0.36, 0.8, 0.22],
-      lead: ['viol', 0.46, 0.76, 0.35, 0, { src: 'mel' }], stab: ['stab', 0.56, 0.46, 0.25, 0, { ch: 1, len: 3 }], choir: ['choir', 0.64, 0.65, 0.45],
-      horn: ['horn', 0.73, 0.46, 0.35, 0, { src: 'mel' }], hot: ['drums', 0.76, 0.8, 0.15],
+      drone: ['bow', 0, 0.85, 0.45, 0, { len: 20 }], mel: ['ney', 0, 0.5, 0.5], bass: ['bass', 0, 0.5, 0.05], call: ['ney', 0, 0.16, 1, 0, { src: 'bell' }], oud: ['oud', 0, 0.8, 0.22, 0, { len: 3 }],
+      far: ['drums', 0, 0.5, 0.8, 0, { to: 0.42 }], kit: ['drums', 0.18, 0.88, 0.16], lute: ['oud', 0.24, 0.85, 0.2, 0, { src: 'mel' }], low: ['chug', 0.32, 0.58, 0.14], clap: ['drums', 0.36, 0.8, 0.2],
+      lead: ['viol', 0.46, 0.95, 0.34, 0, { src: 'mel' }], stab: ['stab', 0.58, 0.4, 0.24, 0, { ch: 1, len: 2 }], brass: ['mute', 0.7, 0.42, 0.32, 0, { src: 'mel' }], hot: ['drums', 0.76, 0.8, 0.15],
     },
     pat: {
-      bass: ['1...............|1.........5.....', '1.........1.....|1...............'], low: ['A.11A.11A.11A.1.|A.11A.11A.11B.0.', 'A.1.1.A.1.1.A.11|A.1.1.A.1.C.B.1.'],
-      stab: ['A.....A.........|................', '................|A.....A.....A...'], drone: ['1...............|................', '5...............|................'],
-      oud: ['A..1..5...1.....|A..1..5...4.2...', 'A.....5...1.....|A..1..8...5.4...'],
+      drone: ['1...................|5...................', '1...................'], bass: ['1.........1...1.....|1.........1.........', '1.....1.......1.....|1.........1...5.....'],
+      oud: ['A.....5...1...4.....|A.....5...4...2.....', 'A...1.5.......8...5.|A...1.4...3...1.....'], low: ['A..1..A.1.A.1.A..1..|A..1..A.1.A.1.A..2.0', 'A.1.1.A.1.A...A.1.1.'],
+      stab: ['A.....A.............|....................', '....................|A.........A...A.....'],
     },
     kit: {
-      far: { D: ['o...............|......x.........', '................|x.....o.........'], S: ['............o...|................', '................|..............x.'] },
-      kit: { D: ['X..x..x...x.x...|X..x..x...x.xx..', 'X.....x.x.x...x.|X.....x.x.x..xx.'], T: ['.oxo.x.ox.ox.oxo', '..xo.x..xo.x..xo|..xo.x..xo.x.xxo'], B: ['X.........x.....|X.........x...x.'] },
-      clap: { S: ['x.xxx.xxx.xxx.xx'], N: ['....x.......x...|....x.......x..o'] },
-      hot: { L: ['x..x..x..x..x.x.|x..x..x..x..xxxx'], M: ['..x..x..x..x....|..x..x..x.xx....'], H: ['x.x.x.x.x.x.x.x.'] },
-      fill: { M: ['x..x..x..xx.xx..'], L: ['..........x..xxx'] },
+      far: { D: ['o...................|..........x...o.....', '....................|x.........o.........'], F: ['..............o.....|....................'] },
+      kit: { E: ['X.........x...X.....|X.....x.......X.....'], F: ['...o..x...o.x....ox.|...o..x.o.x.....x.xo', '..o...x..ox.....x...|..o...x..ox...o.x.ox'], V: ['X...................|..............x.....'] },
+      clap: { Q: ['x..x..x.x.x.x.x..x..', 'x.x...x.x.x...x.x.x.'], D: ['......x...........x.'] },
+      hot: { V: ['X.....x...X...X.....'], T: ['.ox.oxo.oxo.oxo.ox.o'], M: ['x..x..x...x...x..x..|x..x..x...x...x.xxx.'] },
+      fill: { D: ['x..x..x...x.x.x..x..'], F: ['x.x.x.x.x.x.xxx.xxxx'] },
     },
     sec: {
-      A: { ch: 'Gm|%|Ab/G|%|Eb|F|Cm/Eb|D',
-        mel: 'd5/2 eb5/2 d5/12|./8 bb4/2 d5/6|eb5/6 ab4/10|-|bb4/3 g4/13|a4/6 c5/10|eb5/6 d5/2 c5/8|a4/16',
-        bell: '-|-|-|-|-|./4 f5/2 a5/2 c6/8|-|-' },
-      B: { ch: 'Bb|F/A|Eb|Gm/D|Cm|Eb|D|%',
-        mel: 'f5/3 d5/13|c5/16|bb4/3 eb5/3 g5/10|-|g4/3 c5/3 eb5/10|d5/6 bb4/2 g4/8|f#4/16|./8 a4/4 d5/4',
-        bell: '-|-|-|./4 d5/2 g5/2 bb5/8|-|-|-|-' },
-      C: { ch: 'Gm|Eb|Bb|F|Cm|Gm/Bb|Ab|D',
-        mel: 'g5/6 d5/10|eb5/3 g5/3 bb4/10|d5/3 f5/3 bb5/10|a5/6 f5/10|g5/3 eb5/3 c5/10|bb4/6 d5/10|c5/6 eb5/10|f#5/8 d5/8' },
-      D: { thin: true, ch: 'Gm|%|Eb|%|Ab|%|Dsus4|D',
-        mel: '-|./6 d5/2 eb5/2 d5/6|-|./6 bb4/3 g4/7|-|./6 c5/3 ab4/7|g4/16|f#4/16',
-        bell: './4 g5/2 d5/2 bb5/8|-|-|-|-|-|-|-' },
+      A: { ch: 'G|%|Ab/G|G|Cm|%|Fm|G',
+        mel: 'g4/3 c5/3 b4/4 d5/10|./6 eb5/2 d5/2 b4/10|c5/4 eb5/2 d5/4 ab4/10|g4/20|c5/3 d5/3 eb5/4 g5/10|./6 f5/2 eb5/2 c5/10|ab4/6 c5/4 f4/10|b4/3 ab4/3 g4/14',
+        bell: '-|-|-|./6 d5/2 f5/2 d5/10|-|-|-|./10 d5/10' },
+      B: { ch: 'G|%|Cm|%|Ab|Fm|G|%',
+        mel: 'd5/3 e5/3 f5/4 g5/10|f5/4 e5/2 d5/14|eb5/6 g5/4 c5/10|-|ab4/3 c5/3 eb5/4 ab5/10|g5/4 f5/2 c5/14|b4/3 c5/3 d5/4 b4/10|ab4/4 g4/16',
+        bell: '-|-|-|./6 g5/4 eb5/10|-|-|-|-' },
+      C: { ch: 'Cm|%|Fm|Cm|Ab|Cm|Bdim|G',
+        mel: 'g5/6 eb5/4 c5/10|d5/3 eb5/3 f5/4 g5/10|ab5/6 f5/4 c5/10|g5/3 f5/3 eb5/14|c5/6 ab4/4 eb5/10|d5/4 c5/2 g4/14|b4/3 d5/3 f5/4 d5/10|c5/3 b4/3 d5/14' },
+      D: { thin: true, ch: 'G|%|Ab/G|%|Cm/G|%|G|%',
+        mel: './4 b4/2 c5/4 d5/10|-|./3 c5/3 eb5/14|./10 d5/2 c5/2 b4/6|g5/20|./6 f5/2 eb5/2 d5/10|c5/3 b4/3 ab4/14|g4/20',
+        bell: '-|./6 g5/3 f5/1 d5/10|-|-|-|-|-|-' },
     },
   },
 

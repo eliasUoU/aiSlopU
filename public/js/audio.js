@@ -131,6 +131,7 @@ const SECTIONS = {
   reed: { amp: (h, f) => h ** -0.75 * (h % 2 ? 1 : 0.7) * (0.35 + near(f, 900, 1.3)), who: [-6, 7], air: 0.02, open: 6, wide: 0.3 },   // two ranks of free reeds, beating
   organ: { amp: h => PIPES[h] || 0, who: [-2, 2], air: 0.05, open: 4, wide: 0.5, foot: 0.5, len: 1.1 },
   flute: { amp: h => [0, 1, 0.3, 0.16, 0.05, 0.03][h] || 0, who: [0], vib: 13, hz: 4.6, air: 0.34, open: 1.5 },
+  ney: { amp: h => [0, 1, 0.6, 0.2, 0.14, 0.08, 0.04][h] || 0, who: [0], vib: 11, hz: 5.3, air: 0.48, open: 2.2 },      // a reed pipe blown across its rim: as much breath as note
 };
 
 function makeKit(ctx, seed) {
@@ -311,6 +312,26 @@ function makeKit(ctx, seed) {
       });
       return { buf: s.buf, rate: mtof(midi) / s.real };
     },
+    /** A short-necked lute: a pair of gut strings a hair apart, struck near the middle with a quill, over a round, deep belly. */
+    oud(midi) {
+      const base = Math.round(midi / 3) * 3;
+      const s = memo('oud' + base, () => {
+        const f = mtof(base), N = Math.max(4, Math.floor(sr / f + 0.5)), real = sr / (N - 0.5), loss = Math.pow(0.001, 1 / (f * clamp(1.9 - (base - 45) * 0.022, 1.05, 1.9)));
+        return { real, buf: buffer(1.5, (d, n) => {
+          for (const [late, amp] of [[0, 1], [0.0045, 0.75]]) {                      // the quill meets one string, then the other
+            const raw = new Float32Array(N), line = new Float32Array(N), cut = Math.max(1, Math.round(N / 3)), o = Math.floor(late * sr); let lp = 0, lp2 = 0, mean = 0, p = 0, deep = 0;
+            for (let i = 0; i < N * 2; i++) { lp += 0.42 * ((rnd() * 2 - 1) - lp); lp2 += 0.6 * (lp - lp2); raw[i % N] = lp2; }
+            for (let i = 0; i < N; i++) { line[i] = raw[i] - 0.88 * raw[(i + N - cut) % N]; mean += line[i] / N; }
+            for (let i = 0; i < N; i++) line[i] -= mean;
+            for (let i = o; i < n; i++) { const e = p + 1 === N ? 0 : p + 1, v = line[p]; line[p] = loss * 0.5 * (v + line[e]); p = e; deep += 0.09 * (v - deep); d[i] += amp * (0.4 * v + 1.3 * deep) * Math.min(1, (i - o) / (sr * 0.0012)); }
+          }
+          let snap = 0;
+          for (let i = 0; i < n; i++) { const t = i / sr; snap += 0.3 * ((rnd() * 2 - 1) - snap); d[i] += (0.07 * Math.sin(2 * Math.PI * 104 * t) + 0.05 * Math.sin(2 * Math.PI * 187 * t)) * Math.exp(-t * 26) + 0.11 * snap * Math.exp(-t * 210); }
+          finish(d, n, 0.8);
+        }) };
+      });
+      return { buf: s.buf, rate: mtof(midi) / s.real };
+    },
     /** Strings of the score that the effects do not use. koto: long silk, plucked near the bridge with a snap. trem: a steel pair restruck
      *  a dozen times a second, down and up; it loops from `from` to `to` for as long as the note is held. */
     string(id, midi) {
@@ -423,6 +444,19 @@ function makeKit(ctx, seed) {
           for (let i = 0; i < n; i++) { const t = i / sr; ph += 2 * Math.PI * (58 + 190 * Math.exp(-38 * t)) / sr; d[i] = 2.4 * Math.sin(ph) * Math.exp(-8 * t); }
           partials(d, n, 0.62, IRON.map(([f, a, k]) => [f, a * 0.55, k * 1.5])); hiss(d, n, 250, 2200, 3.2, t => Math.exp(-26 * t));
           for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * 0.8); soft(d, 0.001); finish(d, n, 0.8);
+        });
+        if (id === 'E' || id === 'F') return buffer(id === 'E' ? 0.5 : 0.16, (d, n) => {                             // goblet drum of fired clay: the hollow stroke in the middle, the crack at the rim
+          if (id === 'E') { let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr; ph += 2 * Math.PI * (88 + 74 * Math.exp(-42 * t)) / sr; d[i] = 1.5 * (Math.sin(ph) + 0.22 * Math.sin(2.3 * ph) * Math.exp(-22 * t)) * Math.exp(-10 * t); } hiss(d, n, 200, 1600, 1.5, t => Math.exp(-85 * t)); }
+          else { partials(d, n, 1, [[392, 0.5, 40], [735, 0.8, 46], [1130, 0.6, 55], [1690, 0.3, 70]]); hiss(d, n, 900, 5200, 2.4, t => Math.exp(-75 * t)); }
+          for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i]); soft(d, 0.001); finish(d, n, id === 'E' ? 0.8 : 0.42);
+        });
+        if (id === 'V') return buffer(0.95, (d, n) => {                                                            // a wide frame drum with two gut snares buzzing under its skin
+          let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr; ph += 2 * Math.PI * (66 + 58 * Math.exp(-30 * t)) / sr; d[i] = 1.6 * (Math.sin(ph) + 0.25 * Math.sin(1.59 * ph)) * Math.exp(-5.6 * t); }
+          hiss(d, n, 180, 1500, 1.5, t => Math.exp(-8 * t) * (0.5 + 0.5 * Math.sin(t * 830))); hiss(d, n, 200, 2400, 1.6, t => Math.exp(-60 * t)); for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i]); soft(d, 0.0015); finish(d, n, 0.88);
+        });
+        if (id === 'Q') return buffer(0.22, (d, n) => {                                                            // small brass plates in the rim of a tambourine
+          for (const [at, a] of [[0, 1], [0.017, 0.5], [0.038, 0.3]]) { const o = Math.floor(at * sr); partials(d.subarray(o), n - o, 1, [3180, 4070, 4730, 5660, 6890].map((f, i) => [f * (1 + rnd() * 0.03), a / (1 + i * 0.35), 26 + i * 5])); }
+          hiss(d, n, 3500, 8000, 1.6, t => Math.exp(-36 * t)); soft(d, 0.0015); finish(d, n, 0.2);
         });
         if (id === 'N') return buffer(0.4, (d, n) => {                                                             // field snare
           partials(d, n, 1, [[196, 1, 24], [262, 0.6, 28], [331, 0.5, 34]]);
@@ -685,7 +719,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const t = now(), s = crew.span?.() || { from: t + delay, until: t + delay + 1.2 }; stage?.under(s.from, s.until); return s.mood || 'any';
     } catch (err) { say = null; console.warn('voices:', err); return false; }
   }
-  const TAKES = 3, BIGGEST = [0.015, 0.215, 0.34, 0.025];       // takes of a wordless cry per hull size; the loudest moment in each take of 'cook'
+  const TAKES = 3, BIGGEST = [0.055, 0.01, 0.01, 0.01];       // takes of a wordless cry per hull size; the loudest moment in each take of 'cook'
   const DEATHS = [
     [0.08, 0, 1, 0.8, 1, 0.24, 0.5, 1, 1], [0.105, 1, 0.95, 0.5, 0.9, 0.06, 0.72, 1.1, 0.94], [0.065, 2, 0.95, 0.6, 1.2, 0.3, 0.62, 0.9, 1.06],
     [0.118, 3, 0.9, 0.45, 0.8, 0.1, 0.38, 1.35, 0.9], [0.07, 0, 0.8, 1.25, 1, 0.34, 0.8, 0.9, 1.1], [0.095, 1, 1, 0.9, 0.7, 0.2, 0.56, 1.2, 0.84], [0.085, 3, 1, 0.7, 1.1, 0.42, 0.3, 1, 0.96],
@@ -749,6 +783,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
 
   // ---------------- the crew's own arms: sounds from arms.js, one baked buffer each
   const PARTNER = 0.57, ARM_VOICES = 12;                 // the others' shots stand a little behind yours
+  const kindled = new Map();                              // crate cell -> when it caught
   const tanks = new Map(), hoses = new Map();            // tank id -> its last gun voice; tank id -> a burning hose
   const slotOf = ev => { const m = /^p([0-3])$/.exec(ev.id); return Number.isInteger(ev.slot) && ev.slot >= 0 ? ev.slot : m ? +m[1] : -1; };
   const isCrew = ev => ev.k === 'p' || typeof ev.k === 'number' || slotOf(ev) >= 0;
@@ -835,7 +870,15 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       v.play('boom', 1, { rate: clamp(Math.pow(size, -0.7), 0.7, 1.4) * (0.96 + rnd() * 0.08) });     // larger is slower and lower
       const own = { rime: ['ice', 0.34, 0.05], tide: ['splash', 0.45, 0.04], dune: ['sand', 0.36, 0.12] }[biome]; if (own) v.play(own[0], own[1], { at: own[2], rate: 0.8 });
     },
-    crate(ev, pan) { const v = voice('crate', 3, pan, 1, 0.25, 0.06, 3); if (v) v.play('crate', 1, { rate: 0.95 + rnd() * 0.1 }); },
+    kindle(ev, pan) {                                    // a crate has caught: the low flame and its crackle, for as long as it stands
+      const t = now(); for (const [i, at] of kindled) if (t - at > 3) kindled.delete(i); kindled.set(num(ev.i, -1), t);
+      const v = voice('kindle', 3, pan, 0.8, 0.4, 0.08, 3); if (v) { v.play('burn', 0.7, { attack: 0.1, rate: 1 + rnd() * 0.12, dur: 1.5 }); v.play('burn', 0.35, { at: 0.12, attack: 0.2, rate: 1.4, dur: 1.2 }); }
+    },
+    squash(ev, pan) { const v = voice('squash', 4, pan, 0.7, 0.25, 0.08, 2); if (v) { v.tone(78, 40, 0.13, 0.55); v.play('wet', 0.42, { at: 0.02, rate: 0.72, dur: 0.3 }); v.play('debris', 0.16, { at: 0.03, rate: 1.5, dur: 0.16 }); } }, // short, dull, and the engine goes on
+    crate(ev, pan) {
+      if (now() - (kindled.get(num(ev.i, -1)) ?? -9) < 3) { kindled.delete(ev.i); const v = voice('ash', 3, pan, 0.8, 0.3, 0.08, 2); if (v) { v.play('sand', 0.6, { rate: 0.8 }); v.play('debris', 0.3, { at: 0.03, rate: 0.7, dur: 0.5 }); } return; } // burnt through: it sags
+      const v = voice('crate', 3, pan, 1, 0.25, 0.06, 3); if (v) v.play('crate', 1, { rate: 0.95 + rnd() * 0.1 });
+    },
     hit(ev, pan) {                                       // it holds. By whose armour: your own from inside, a comrade's, a boss's casting, a thick hull or a thin one
       const slot = slotOf(ev), crewed = ev.k === 'p' || slot >= 0, own = crewed && (slot < 0 || slot === me), boss = BOSS.includes(ev.k), v = voice('hit' + (crewed ? slot : ''), own ? 7.5 : 6, own ? pan * 0.3 : pan, 1, own ? 0.12 : 0.3, 0.05); if (!v) return;
       if (own) duck(0.45, 0.35);
@@ -974,6 +1017,8 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     },
     canary(ev, pan) { const own = slotOf(ev) < 0 || slotOf(ev) === me, v = voice('canary', 6, pan, own ? 1 : 0.6, 0.25, 1); if (v) { v.play('below_canary', 1); if (own) duck(0.25, 1.6); } },
     shaft(ev, pan) { const v = voice('shaft', 9, pan * 0.5, 1, 0.5, 0.5); if (v) { duck(0.3, 1.8); v.play('below_shaft', 1); } },
+    lift(ev, pan) { const v = voice('lift', 9, pan * 0.5, 1, 0.4, 0.4); if (v) { duck(0.25, 0.8); v.play('below_lift.ride', 1); } },
+    liftfree(ev, pan) { const v = voice('liftfree', 6, pan * 0.7, 0.85, 0.35, 0.4); if (v) v.play('below_lift.free', 1); },
     descend() { const v = voice('descend', 10, 0, 1, 0.5, 0.8); if (v) { duck(0.4, 2.2); v.play('below_descend', 1); } },
     charge(ev, pan) {
       if (isCrew(ev)) return SFX.skill({ ...ev, k: SKILLS.indexOf('ram') }, pan);
@@ -1112,13 +1157,15 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
   const layerOn = (at, I, to = 0) => (at <= 0 ? 1 : clamp((I - at) / 0.12 + 0.5, 0, 1)) * (to ? clamp((to - I) / 0.12 + 0.5, 0, 1) : 1);
   const LIVE = {        // sustained voices: [attack, release, level, slide into the note in cents]
     strings: [0.8, 0.7, 0.078, 0], choir: [0.26, 0.6, 0.12, -25], horn: [0.05, 0.22, 0.105, -40], viol: [0.09, 0.2, 0.1, -25], bass: [0.02, 0.18, 0.24, 0],
-    mute: [0.03, 0.12, 0.1, -30], bugle: [0.04, 0.3, 0.1, -35], reed: [0.09, 0.16, 0.07, 0], organ: [0.05, 0.3, 0.07, 0], flute: [0.07, 0.24, 0.16, -110],
+    mute: [0.03, 0.12, 0.1, -30], bugle: [0.04, 0.3, 0.1, -35], reed: [0.09, 0.16, 0.07, 0], organ: [0.05, 0.3, 0.07, 0], flute: [0.07, 0.24, 0.16, -110], ney: [0.06, 0.2, 0.17, -85],
   };
   const TONES = { chug: 0.5, stab: 0.42, tuba: 0.6 };                                       // rendered notes: level
+  const AIRY = new Set(['viol', 'flute', 'ney']), FREE = new Set(['oud', 'ney', 'viol']);      // they swell and tremble; they have no frets and may bend a degree of the scale (song.bend)
   const BRASS = new Set(['horn', 'mute', 'bugle']), CHORDS = new Set(['strings', 'reed', 'organ', 'choir']);
   const DRUMS = { B: [0.72, 0], L: [0.75, -0.3], M: [0.75, 0.35], N: [2, 0.08], K: [1.8, -0.35], J: [0.85, 0.1], H: [2.6, 0.4], O: [2, 0.3],
     D: [0.9, -0.1], T: [1, 0.35], S: [2.2, -0.4],
-    A: [0.75, 0], W: [2, 0.12], G: [1.5, 0.38], Y: [0.8, -0.05], P: [0.9, -0.45] };                                      // level, side
+    A: [0.75, 0], W: [2, 0.12], G: [1.5, 0.38], Y: [0.8, -0.05], P: [0.9, -0.45],
+    E: [0.85, 0.05], F: [1.15, 0.32], V: [0.85, -0.22], Q: [2.2, 0.4] };                                      // level, side
   const PUMPED = new Set(['strings', 'bass', 'choir', 'chug', 'organ', 'reed', 'bow']);             // give way to the great drum
   const TOPS = { strings: [1000, 2400], chug: [1700, 5200], organ: [1300, 4200], stab: [1800, 4500], bow: [1200, 2600] };   // cutoff, calm to furious
 
@@ -1130,6 +1177,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       this.rnd = mulberry(seed * 31 + mode.length * 977 + mode.charCodeAt(mode.length - 1));
       this.base = this.stepLen = 60 / this.song.bpm / 4;
       this.tones = new Set(`${this.song.scale} ${this.song.extra}`.trim().split(/\s+/).map(pc));
+      this.bend = this.song.bend && Object.fromEntries(Object.entries(this.song.bend).map(([n, c]) => [pc(n), c / 100]));
       this.pos = 0; this.next = now() + 0.08; this.notes = []; this.I = intensity; this.fixed = []; this.kill = 0; this.bright = [];
       const S = this.song, fix = this.fix = n => { this.fixed.push(n); nodeCount++; return n; };
       const t = now();
@@ -1165,7 +1213,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const seen = new Set(), first = [], later = [];
       const want = (on, key, fn) => { if (!seen.has(key)) { seen.add(key); (on ? first : later).push(fn); } };
       const note = (L, m) => { const i = L.inst, on = L.on > 0;
-        if (TONES[i]) want(on, i + Math.round(m / 2), () => kit.tone(i, m)); else if (i === 'dry' || i === 'pluck') want(on, i + Math.round(m / 3), () => kit[i](m)); else if (i === 'koto' || i === 'trem') want(on, i + Math.round(m / 3), () => kit.string(i, m));
+        if (TONES[i]) want(on, i + Math.round(m / 2), () => kit.tone(i, m)); else if (i === 'dry' || i === 'pluck' || i === 'oud') want(on, i + Math.round(m / 3), () => kit[i](m)); else if (i === 'koto' || i === 'trem') want(on, i + Math.round(m / 3), () => kit.string(i, m));
         else if (i === 'bell') want(on, i, () => kit.bell(262)); else if (i === 'glass' || i === 'bow') want(on, i, () => kit[i]);
         else if (SECTIONS[i]) want(on, i + Math.round(m / 3), () => held(i, m)); };
       for (const L of Object.values(this.layers).sort((a, b) => (b.on > 0) - (a.on > 0))) {
@@ -1234,7 +1282,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     sustain(L, inst, midi, t, len, vel) {
       const { c } = this.input(L, inst), f = mtof(midi), [att, rel, lev, slide] = LIVE[inst], a = Math.min(att, len * 0.5), end = t + len + rel;
       const loop = () => {
-        const { buf, rate } = held(inst, midi), o = ctx.createBufferSource(), v = inst === 'viol' || inst === 'flute' ? this.vibs[(this.turn = (this.turn | 0) + 1) & 1] : null;
+        const { buf, rate } = held(inst, midi), o = ctx.createBufferSource(), v = AIRY.has(inst) ? this.vibs[(this.turn = (this.turn | 0) + 1) & 1] : null;
         o.buffer = buf; o.loop = true; o.playbackRate.value = rate; if (v && len > 0.3) { v.connect(o.detune); o.vib = v; }
         if (slide) { o.detune.setValueAtTime(slide * (0.6 + 0.6 * this.rnd()), t); o.detune.linearRampToValueAtTime(0, t + Math.min(len * 0.4, inst === 'choir' ? 0.2 : 0.09)); }
         o.start(t, this.rnd() * buf.duration); o.stop(end); return o;      // no two entries alike
@@ -1242,7 +1290,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const env = (dest, amp) => {
         const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + a);
         if (inst === 'bass') g.gain.setTargetAtTime(amp * 0.62, t + a, 0.35);
-        else if ((inst === 'viol' || inst === 'flute') && len > 0.5) g.gain.linearRampToValueAtTime(amp * 1.18, t + len * 0.55);       // the bow leans in
+        else if (AIRY.has(inst) && len > 0.5) g.gain.linearRampToValueAtTime(amp * 1.18, t + len * 0.55);       // the bow leans in
         g.gain.setTargetAtTime(0, t + Math.max(a, len), rel / 5); g.connect(dest); return g;
       };
       if (inst === 'bass') { const o = ctx.createOscillator(), g = env(c, lev * vel); o.setPeriodicWave(WAVES.bass); o.frequency.value = f; o.start(t); o.stop(end); o.connect(g); this.keep(end, o, g); return; }
@@ -1254,7 +1302,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       }
       const g = env(c, lev * vel), o = loop();
       o.connect(g); this.keep(end, o, g);
-      if (inst === 'viol' || inst === 'flute') this.play(L, { buf: kit.chiff, rate: clamp(f / 420, 0.7, 2) }, t, (inst === 'flute' ? 0.075 : 0.03) * vel, 0.2, 0, inst);
+      if (AIRY.has(inst)) this.play(L, { buf: kit.chiff, rate: clamp(f / 420, 0.7, 2) }, t, (inst === 'ney' ? 0.1 : inst === 'flute' ? 0.075 : 0.03) * vel, 0.2, 0, inst);
     }
     play(L, s, t, vel, dur, side, inst, rel = 0.1) {
       const { l, r, c } = this.input(L, inst), src = ctx.createBufferSource(), g = ctx.createGain();
@@ -1270,8 +1318,13 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       this.keep(end, src, g);
     }
     note(L, inst, midi, t, len, vel, side = 0) {
+      if (this.bend && FREE.has(inst)) midi += this.bend[midi % 12] || 0;
       if (inst === 'pluck') this.play(L, kit.pluck(midi), t, 0.42 * vel, Math.max(0.5, len), side, inst);
       else if (inst === 'dry') this.play(L, kit.dry(midi), t, 0.5 * vel, Math.max(0.25, len), side, inst, 0.05);
+      else if (inst === 'oud') {
+        const s = { ...kit.oud(midi), press: -30 }, beat = this.stepLen; this.play(L, s, t, 0.5 * vel, Math.max(0.3, len), side, inst, 0.09);
+        for (let k = 3; k < 9 && k * beat < len - beat; k++) this.play(L, kit.oud(midi), t + k * beat, (k & 1 ? 0.25 : 0.17) * vel * (0.8 + 0.06 * k), beat * 1.6, side, inst, 0.06);      // a long note is kept alive with the quill
+      }
       else if (inst === 'koto') this.play(L, { ...kit.string('koto', midi), press: 25 }, t, 0.46 * vel, Math.max(0.6, len), side, inst);      // the string gives under the hand
       else if (inst === 'trem') this.play(L, kit.string('trem', midi), t, 0.34 * vel, Math.max(0.14, len), side, inst, 0.07);
       else if (inst === 'bell') this.play(L, kit.bell(mtof(midi)), t, 0.34 * vel, clamp(len, 1.2, 4), side, inst, 0.14);
@@ -1283,7 +1336,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     hit(L, id, t, vel) {
       const [lev, side] = DRUMS[id] || [1, 0], alt = 0.98 + this.rnd() * 0.04;
       this.play(L, { buf: kit.drum(id), rate: alt }, t, vel * lev * 0.62, 3, Math.abs(side) > 0.2 ? side : 0, 'drum');
-      if (/[ABJY]/.test(id) && vel > 0.7) {            // the low strings and pads duck under it
+      if (/[ABJVY]/.test(id) && vel > 0.7) {            // the low strings and pads duck under it
         const p = this.pump.gain; p.setTargetAtTime(0.62, t, 0.008); p.setTargetAtTime(1, t + 0.055, 0.075);
       }
     }
@@ -1316,7 +1369,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
           for (const [id, list] of L.kit) {
             const [, c] = cell(list);
             if (!c || c === '.') continue;
-            if (bar.last && this.fill && at >= n / 2 && !/[ABHPY]/.test(id)) continue;          // make room for the fill
+            if (bar.last && this.fill && at >= n / 2 && !/[ABHPYEQV]/.test(id)) continue;          // make room for the fill
             const snare = /[NKJW]/.test(id);
             this.hit(L, id, late(snare ? 0.004 : 0.001, 0.005), (c === 'X' ? 1 : c === 'x' ? 0.6 : 0.3) * arch * (0.88 + R() * 0.2));
           }
@@ -1481,8 +1534,8 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       I: current && current.I, bar: current && Math.floor(current.pos / current.song.steps) }),
     // single notes, for the tuning test
     probe(inst, midi, len = 1.2) {
-      const d = new Deck('dune', 1, 0.001), L = d.layers.pad;
-      d.next = Infinity; d.song = { ...d.song, solo: true }; decks.push(d);
+      const d = new Deck('dune', 1, 0.001), L = d.layers.drone;
+      d.next = Infinity; d.bend = null; d.song = { ...d.song, solo: true }; decks.push(d);
       d.note(L, inst, midi, now() + 0.05, len, 1);
     },
   };

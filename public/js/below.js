@@ -13,7 +13,7 @@ export const nameOfKind = k => KIND_NAMES[k] ?? 'Not seen yet';
 function plan(v, mini) {
   const here = v.rooms.find(r => r.id === v.at) ?? { gx: 3, gy: 3 }, xs = v.rooms.map(r => r.gx), ys = v.rooms.map(r => r.gy), hold = (n, a, b) => Math.max(a, Math.min(b, n));
   const x0 = mini ? hold(here.gx - 1, 0, 4) : Math.min(...xs), y0 = mini ? hold(here.gy - 1, 0, 4) : Math.min(...ys), nx = mini ? 3 : Math.max(...xs) - x0 + 1, ny = mini ? 3 : Math.max(...ys) - y0 + 1;
-  const s = el('svg', { viewBox: `${x0 * SX - 1} ${y0 * SY - 1} ${nx * SX - 8} ${ny * SY - 8}`, 'aria-hidden': 'true', class: 'plan-map' }), ways = el('g', {}), rooms = el('g', {});
+  const s = el('svg', { viewBox: `${x0 * SX - 7} ${y0 * SY - 1} ${nx * SX - 2} ${ny * SY - 2}`, 'aria-hidden': 'true', class: 'plan-map' }), ways = el('g', {}), rooms = el('g', {});
   for (const r of v.rooms) {
     const x = r.gx * SX, y = r.gy * SY, cx = x + RW / 2, cy = y + RH / 2;
     for (const d of SIDES) {
@@ -24,6 +24,8 @@ function plan(v, mini) {
     const g = el('g', { class: `room ${r.state} is-${r.kind}` }, el('rect', { x, y, width: RW, height: RH }));
     if (r.kind === 'unknown') { const t = el('text', { x: cx, y: cy + 5.5, 'text-anchor': 'middle' }); t.textContent = '?'; g.append(t); }
     else if (r.kind !== 'fight' || r.state !== 'cleared') { const k = icon(signOf[r.kind] ?? ''), w = 18; for (const [a, b] of [['x', cx - w / 2], ['y', cy - w / 2], ['width', w], ['height', w]]) k.setAttribute(a, b); g.append(k); }
+    if (r.lift) { const k = icon('klift'), w = 13; for (const [a, b] of [['x', x - 4.5], ['y', y + RH - 9], ['width', w], ['height', w]]) k.setAttribute(a, b); g.append(el('rect', { x: x - 6, y: y + RH - 10.5, width: w + 3, height: w + 3, class: 'liftbox' }), k); g.classList.add(r.lift > 1 ? 'lit' : 'chained'); }
+    g.dataset.room = r.id;
     if (r.left > 0 && r.state !== 'here') g.append(el('circle', { cx: x + RW - 4.5, cy: y + 4.5, r: 2.6, class: 'left' }));
     rooms.append(g);
   }
@@ -43,18 +45,26 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
         h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys'))) };
     },
     map(d) {
-      const box = h('div', { class: 'mapbox' }), side = h('div', { class: 'mapside' }); let key = '';
+      const box = h('div', { class: 'mapbox' }), side = h('div', { class: 'mapside' }), says = h('p', { class: 'ridesays', role: 'status' }), born = performance.now(); let key = '', rides = [], seat = -1;
+      const place = () => { const b = box.getBoundingClientRect(); for (const [e, id] of rides) { const r = box.querySelector(`[data-room="${id}"] rect`)?.getBoundingClientRect(); if (!r) continue; const w = Math.max(46, r.width + 8), t = Math.max(44, r.height + 8); Object.assign(e.style, { left: (r.left + r.right - w) / 2 - b.left + 'px', top: (r.top + r.bottom - t) / 2 - b.top + 'px', width: w + 'px', height: t + 'px' }); } };
+      const watch = window.ResizeObserver ? new ResizeObserver(place) : null; watch?.observe(box);
       const update = d => {
-        const v = d.view, k = JSON.stringify(v); if (k === key) return; key = k;
+        const v = d.view, k = JSON.stringify([v, !!d.travel]); if (k === key) return; key = k;
         const kinds = [...new Set(v.rooms.map(r => r.kind))].sort((a, b) => Object.keys(signOf).indexOf(a) - Object.keys(signOf).indexOf(b)), ways = v.rooms.flatMap(r => Object.values(r.doors)), bad = burdens(v);
-        box.replaceChildren(plan(v, false));
-        side.replaceChildren(h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys')),
+        const held = rides.some(q => q[0] === document.activeElement);
+        rides = !d.travel ? [] : v.rooms.filter(r => r.lift > 1 && r.id !== v.at).map(r => { const name = r.kind === 'fight' || r.kind === 'start' ? r.name : nameOfKind(r.kind);
+          return [h('button', { type: 'button', class: 'ride', 'aria-label': `Ride to: ${name}`, onfocus: () => { seat = r.id; says.textContent = `Ride to: ${name}`; }, onpointerenter: e => { if (e.pointerType === 'mouse') e.currentTarget.focus({ preventScroll: true }); }, onclick: () => { if (performance.now() - born > 200) call('ride', r.id); } }), r.id]; });
+        box.classList.toggle('travel', !!d.travel); says.hidden = !d.travel;
+        box.replaceChildren(plan(v, false), ...rides.map(q => q[0])); place();
+        if (held) (rides.find(q => q[1] === seat) ?? rides[0])?.[0].focus({ preventScroll: true });
+        side.replaceChildren(d.travel ? says : '', h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys')),
           h('ul', { class: 'legend' }, kinds.map(q => h('li', {}, q === 'unknown' ? h('b', {}, '?') : icon(signOf[q]), nameOfKind(q))), v.rooms.some(r => r.left > 0 && r.state !== 'here') && h('li', {}, h('i', { class: 'leftdot' }), 'Something left there'),
+            v.rooms.some(r => r.lift > 1) && h('li', { class: 'litline' }, icon('klift'), 'Coffin lift'), v.rooms.some(r => r.lift === 1) && h('li', { class: 'chainline' }, icon('klift'), 'Lift, still chained'),
             ways.includes('locked') && h('li', {}, h('i', { class: 'lockline' }), 'Locked door'), ways.includes('hidden') && h('li', {}, h('i', { class: 'hideline' }), 'Cracked wall')),
           h('ul', { class: 'burdens', hidden: !bad.length }, bad.map(t => h('li', {}, t))));
       };
       update(d);
-      return { el: plate('map', `${title(d.view)}: ${biome(d.view).name}`, () => call('resume'), h('div', { class: 'mapcols' }, box, side), d.coop && h('p', { class: 'note' }, 'The others drive on while you look.')), update, focus: '.back' };
+      return { el: plate('map', d.travel ? 'Where does the lift go?' : `${title(d.view)}: ${biome(d.view).name}`, () => call('resume'), h('div', { class: 'mapcols' }, box, side), d.coop && h('p', { class: 'note' }, d.travel ? 'The whole crew rides along.' : 'The others drive on while you look.')), update, focus: rides.length ? '.ride' : '.back', mounted: place, dispose: () => watch?.disconnect() };
     },
     belowEnd(d) {
       const v = d.view, at = v.floor + 1 + v.deep * FLOORS;
@@ -89,7 +99,7 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
     if (!t) return;
     if (changed('thing', t.id)) {
       card.className = `h-thing g${Math.max(0, t.rarity)} ${place}`; card.style.setProperty('--rc', t.css);
-      const word = t.rarity >= 0 ? RARITY[t.rarity].name : '', kind = { w: 'gun', p: 'passive arm', r: 'item' }[t.kind] ?? 'supplies';
+      const word = t.rarity >= 0 ? RARITY[t.rarity].name : '', kind = { w: 'gun', p: 'passive arm', r: 'item', lift: 'way between rooms' }[t.kind] ?? 'supplies';
       body.replaceChildren(h('span', { class: 'tsign' }, icon(t.sign)), h('div', {}, h('p', { class: 'trank' }, t.deal ? 'Bargain: ' : t.price ? 'For sale: ' : '', word && h('b', {}, word + ' '), kind), h('strong', {}, t.name),
         h('p', {}, t.text), t.itemBad && h('p', { class: 'tbad' }, h('b', {}, 'Drawback: '), t.itemBad), t.deal && h('p', { class: 'tbad' }, h('b', {}, 'The price: '), t.deal.bad),
         t.price > 0 && h('p', { class: 'tcost' + (t.poor ? ' poor' : '') }, icon('scrap'), `${t.price} scrap`), t.swaps && h('p', { class: 'tswap' }, t.kind === 'w' ? `Replaces your ${t.swaps}, which stays here.` : `Replaces ${t.swaps}, which stays here.`)));

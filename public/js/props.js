@@ -153,7 +153,7 @@ export const TOPS = {
   trench: ['helmet', 'cases', 'ammo', 'planks', 'skull', 'bones', 'boots', 'bedroll', 'tools', 'plate', 'bucket', 'wire'],
   rime: ['birch', 'helmet', 'jerrycan', 'ammo', 'sled', 'bedroll', 'tools', 'cases', 'skull'],
   tide: ['net', 'glassfloat', 'bamboo', 'basket', 'anchor', 'barrel', 'planks', 'glassfloat', 'chain', 'helmet', 'buoy'], // the last few come from shore.js
-  dune: ['skull', 'jerrycan', 'bones', 'bedroll', 'cases', 'helmet', 'plate', 'ammo', 'wheel'],
+  dune: ['jar', 'carpet', 'jar', 'tiles', 'dates', 'sabres', 'skull', 'cases', 'rug', 'brasslamp', 'wheel'], // from sands.js
   pyre: ['ingots', 'tools', 'chain', 'plate', 'bucket', 'ingots', 'cases', 'barrel', 'skull'],
 };
 
@@ -280,7 +280,7 @@ const NEAR = {
   trench: ['plank', 'cases', 'helmet', 'bones', 'wire', 'boots', 'bedroll', 'rag', 'skull', 'ladder', 'tools', 'cases', 'grave', 'wire', 'bones'],
   rime: ['birch', 'cases', 'helmet', 'boots', 'bedroll', 'jerrycan', 'sled', 'skull', 'birch', 'tools', 'bones', 'grave'],
   tide: ['kelp', 'net', 'strips', 'leaves', 'anchor', 'sandal', 'fish', 'kelp', 'leaves', 'chain', 'helmet', 'strips', 'cases', 'plank', 'leaves', 'bones'],
-  dune: ['bones', 'ribs', 'canvas', 'jerrycan', 'skull', 'cases', 'helmet', 'bedroll', 'boots', 'grave', 'bones', 'canvas'],
+  dune: ['carpet', 'mosaic', 'shards', 'bones', 'palmleaf', 'scimitar', 'mosaic', 'cases', 'carpet', 'shards', 'ribs', 'palmleaf', 'skull', 'bedroll'],
   pyre: ['ingots', 'tools', 'chain', 'plate', 'cases', 'mould', 'bones', 'plate', 'helmet', 'skull', 'ingots', 'boots'],
 };
 const TINT = { dune: { helmet: '128,104,66', bones: '196,178,136', skull: '204,188,148', grave: '150,118,72', bedroll: '132,112,76', jerrycan: '116,86,50' }, rime: { helmet: '62,68,64', bones: '156,152,134', skull: '160,158,142', grave: '132,146,158', bedroll: '70,72,62', jerrycan: '64,70,62' }, tide: { helmet: '56,72,68', bones: '146,146,120', skull: '150,150,126' }, pyre: { helmet: '52,44,40', bones: '112,100,84', skull: '120,108,92' } };

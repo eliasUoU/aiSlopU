@@ -38,7 +38,7 @@ const U = createUI(document.getElementById('ui'), {
   mode: b => { lobbyBelow = !!b; if (N.role === 'host') { N.setPick([myCls, b ? 1 : 0, 0, 0]); showLobby(); } },
   below: go => { if (go) { const d = savedBelow(); if (d) return startBelow(false, d); } pickAt = 'below'; N.leave(); U.show('pick', { kind: 'class', cls: myCls }); },
   deeper: () => { if (run?.below && run.role !== 'guest' && run.phase === 'victory') descend(run); },
-  giveUp, map: () => setPaused(!(paused && U.screen === 'map'), 'map'),
+  giveUp, ride: rideTo, map: () => setPaused(!(paused && U.screen === 'map'), 'map'),
   ready: b => N.setReady(b), setName: s => N.setName(s),
   resume: () => setPaused(false),
   restart: () => {
@@ -84,7 +84,7 @@ function showTitle() {
 }
 function toTitle() {
   N.leave(); run = null; guest = null; paused = false; inLobby = false; I.enabled = false; wantCode = null;
-  U.countdown(null); A.engine(-1); A.music('title', 0.4);
+  U.countdown(null); U.dark(false); A.engine(-1); A.music('title', 0.4);
   startAttract(); showTitle();
 }
 async function hostRoom() {
@@ -308,20 +308,21 @@ function showEnd(r) {
   if (r.phase === 'gameover') { A.music('lose', 0.6); U.show('gameover', { reached: r.m, kills, best, canRestart: r.role !== 'guest' }); }
   if (r.phase === 'victory') { A.music('win', 1); U.show('victory', { kills, time: r.time }); }
 }
-const loadOn = t => cleanLoadout({ cls: t.cls, w: t.w, p: t.p, pg: t.pg, r: t.relics });
+const loadOn = t => cleanLoadout({ cls: t.cls, w: t.w, wg: t.wg, p: t.p, pg: t.pg, r: t.relics });
 const playersNow = () => (guest ? guest.snaps.at(-1)?.tanks ?? [] : run?.g?.tanks ?? []).filter(t => t.slot >= 0);
 function setPaused(b, screen = 'pause') {
   if (!run || !['count', 'play'].includes(run.phase) || (screen === 'map' && !run.below)) return;
   paused = b; I.enabled = !b && run.phase === 'play';
+  if (run.below) run.riding = b && screen === 'map' && ridesOf(run).length > 0;
   if (!run.coop) A.engine(-1);
   const me = myTank();
-  U.show(b ? screen : 'hud', { below: !!run.below, giveUp: !!run.below && run.role !== 'guest', view: run.below && viewOf(run), coop: run.coop, load: me && loadOn(me), crew: run.coop ? playersNow().filter(t => t.slot !== me?.slot).map(t => ({ slot: t.slot, name: t.name, load: loadOn(t) })) : [] });
+  U.show(b ? screen : 'hud', { below: !!run.below, giveUp: !!run.below && run.role !== 'guest', view: run.below && viewOf(run), travel: !!run.riding, coop: run.coop, load: me && loadOn(me), crew: run.coop ? playersNow().filter(t => t.slot !== me?.slot).map(t => ({ slot: t.slot, name: t.name, load: loadOn(t) })) : [] });
 }
 I.onPause(() => setPaused(!paused)); I.onMap(() => setPaused(true, 'map'));
 
 // ---------- The Long Below ----------
 // run.below holds the run itself (js/delve.js) on every machine: the host's own, or what the guests unpacked from its packets (gd).
-const FLOOR_S = 2.6, DARK_S = 0.12, READY_S = 0.6, LOST_S = 2, SLOW_S = 2.5;      // SLOW_S: how much longer a room may take to build before the fight begins without its picture
+const FLOOR_S = 2.6, DARK_S = 0.12, READY_S = 0.6, LOST_S = 2, SLOW_S = 2.5, RIDE_S = 0.34, RISE_S = 0.3, STILL_S = 0.5;      // SLOW_S: how much longer a room may take to build before the fight begins without its picture
 const crewOf = r => r.coop ? N.players() : [{ slot: 0, name: U.name || 'You' }];
 /** One run waits in storage, solo only. Anything that is not a run in good order counts as none. */
 function savedBelow() { try { const d = D.unpackDelve(store.get('below', null)); return d?.loads[0] && d.lives > 0 && !d.over ? d : null; } catch { return null; } }
@@ -381,11 +382,16 @@ function belowCues(v) {
   if (run.purse !== null && scrap < run.purse) A.ui('buy');
   if (run.open === false && open) A.event({ e: 'shaft', x: v.shaft.x ?? 12, y: v.shaft.y ?? 8 });
   run.purse = scrap; run.open = open;
+  if (run.lift && run.lit !== run.quiet) {
+    if (run.lit === false) A.event({ e: 'liftfree', x: run.lift.x, y: run.lift.y });
+    if (run.quiet && run.kind !== 'start' && !store.get('rode', 0)) U.toast('The coffin lift here is free. Stand still on it to ride to another one.');
+    run.lit = run.quiet;
+  }
 }
 /** Shared by host, solo and guest: puts a room up, behind the name of the floor or after a blink of dark. */
 function showRoom(r, ms, tiles, tanks, card) {
   const d = r.below, theme = BIOMES[ms.chapter].key;
-  attract = null; paused = false; r.phase = card ? 'card' : 'dark'; r.left = card ? FLOOR_S : DARK_S; r.tileRev = null; r.viewAt = 0; r.drop = null; r.boss = bossIn(ms);
+  attract = null; paused = false; r.phase = card ? 'card' : 'dark'; r.left = card ? FLOOR_S : DARK_S; r.tileRev = null; r.viewAt = 0; r.drop = null; r.boss = bossIn(ms); r.via = !card && d.from === 'lift'; r.riseAt = r.dropAt = null; r.lift = D.floorOf(d).rooms[ms.room]?.lift ?? null; r.lit = null; r.liftT = 0; r.liftOff = false; r.riding = false;
   R.loadMission(ms, tiles, theme, { room: true, key: `${d.seed}/${ms.depth}/${ms.room}`, doorKinds: bossDoors(d, ms) });
   if (card && r.depth !== undefined && r.depth !== ms.depth) A.ui('descend');
   r.depth = ms.depth; r.purse = null; r.open = null;
@@ -405,6 +411,8 @@ function tickBelow(r, dt) {        // solo and host only
   const built = !R.busy || document.hidden || r.left < -SLOW_S;
   if ((r.phase === 'card' || r.phase === 'dark') && r.left <= 0 && built) enterPhase(r, r.quiet ? 'play' : 'count', READY_S);
   else if (r.phase === 'count' && r.left <= 0) enterPhase(r, 'play', 0);
+  else if (r.phase === 'lift' && r.left <= 0) { const crew = dealIn(r); return roomUp(r, D.ride(r.below, r.g, r.to, crew)); }
+  else if (r.phase === 'play' && r.coop && r.quiet) hearRides(r);
   else if (r.phase === 'over' && r.left <= 0) {
     const g = D.retry(r.below, r.g, dealIn(r));
     if (!g) { r.phase = 'gameover'; r.lives = 0; r.dirty = performance.now(); return showEnd(r); }
@@ -432,6 +440,52 @@ function belowStep(r) {
 }
 /** Through the door or down the shaft that the crew stands in. */
 function descend(r) { const down = r.g.exit.door === 'down', crew = dealIn(r); roomUp(r, D.pass(r.below, r.g, crew), down); }
+// ---------- coffin lifts: the short way between quiet rooms ----------
+/** Where our own hull could go from where it stands; empty when it does not stand on a lift that runs. */
+function ridesOf(r) { return r.phase === 'play' && r.quiet && r.below.at === r.room && D.inCage(r.lift, myTank()) ? D.liftsFrom(r.below) : []; }
+/** Host and solo: the lid goes down, the whole crew with it. */
+function startRide(r, to, slot) {
+  if (r.phase !== 'play' || !D.mayRide(r.below, r.g, slot, to)) return false;
+  hostEvent(r, { e: 'lift', x: r.lift.x, y: r.lift.y, slot, i: to });
+  r.phase = 'lift'; r.left = RIDE_S; r.to = to; dropLid(r); return true;
+}
+function dropLid(r) { r.dropAt = performance.now(); if (paused) { paused = false; U.show('hud', {}); } }
+/** A lit lift was picked on the map. A guest asks the host with its pick: [hull, 0, which room this was asked in and the how-manieth time, where to + 1]. */
+function rideTo(id) {
+  const r = run; if (!r?.below || !r.riding) return;
+  setPaused(false); store.set('rode', 1);
+  if (guest) { guest.ask = ((guest.ask ?? 0) + 1) % 9; N.setPick([myCls, 0, guest.a % 1000 * 9 + guest.ask + 1, id + 1]); }
+  else if (!startRide(r, id, 0)) U.toast('You have to stand on the lift.');
+}
+/** Host: what the guests ask for. An ask holds for a moment, as their hull may still be on its way here; then it is void. */
+function hearRides(r) {
+  const now = performance.now(); r.asks ??= {};
+  for (const p of N.players()) {
+    const n = p.pick?.[2], to = p.pick?.[3]; if (p.slot === 0 || !n || !to || Math.floor((n - 1) / 9) !== r.attempt % 1000) continue;
+    const id = r.attempt + ':' + n; if (r.asks[p.slot]?.id !== id) r.asks[p.slot] = { id, till: now + 800 };
+    if (now < r.asks[p.slot].till && startRide(r, to - 1, p.slot)) return;
+  }
+}
+/** Every frame: counts how long we stand still on the lid and then opens the map. Whoever has just come up, or closed the map, drives off first. */
+function liftStep(r, me, input, dt) {
+  if (!r.lift || r.phase !== 'play') { r.liftT = 0; return; }
+  if (!D.inCage(r.lift, me)) { r.liftOff = true; r.liftT = 0; return; }
+  if (paused || U.screen !== 'hud' || !r.liftOff || !r.quiet || input.fire || Math.hypot(input.mx, input.my) > 0.15 || !ridesOf(r).length) { r.liftT = 0; return; }
+  if ((r.liftT += dt) >= STILL_S) { r.liftOff = false; r.liftT = 0; setPaused(true, 'map'); }
+}
+/** The lift as the renderer wants it, and the dark that hides the change of rooms. */
+function liftView(r) {
+  const now = performance.now(); if (r.via && r.riseAt === null && !R.busy && r.phase !== 'dark') r.riseAt = now;
+  const rise = !r.via ? 1 : r.riseAt === null ? 0 : Math.min(1, (now - r.riseAt) / 1000 / RISE_S);
+  U.dark(r.phase === 'lift' || (r.via && r.riseAt === null));
+  return r.lift && { x: r.lift.x, y: r.lift.y, lit: r.quiet, drop: r.phase === 'lift' && r.dropAt ? Math.min(1, (now - r.dropAt) / 1000 / RIDE_S) : 0, rise };
+}
+function liftCard(r, me) {
+  if (!r.lift || !r.quiet || r.phase !== 'play' || !D.inCage(r.lift, me)) return null;
+  const n = ridesOf(r).length, how = !n ? 'No other lift is lit yet. Clear a room that has one.' : r.liftOff ? 'Stand still to choose where to go.' : 'Open the map to ride, or drive off and back on.';
+  return { id: 'lift', kind: 'lift', sign: 'klift', name: 'Coffin lift', text: `It goes to any other lift that is lit.${r.coop ? ' The whole crew rides along.' : ''}`, rarity: -1, css: '#bfe85c', itemBad: '', price: 0, swaps: '', how, can: n > 0 && r.liftOff, hold: r.liftT / STILL_S, low: r.lift.y < 8.5 };
+}
+const placeName = id => { const q = D.floorOf(run.below).rooms[id]; return !q ? '' : q.kind === 'fight' || q.kind === 'start' ? q.name : D.KIND_NAMES[q.kind]; };
 function giveUp() { const r = run; if (!r?.below || r.role === 'guest' || !['count', 'play'].includes(r.phase)) return; paused = false; r.below.over = 'lost'; r.gaveUp = true; r.phase = 'gameover'; r.dirty = performance.now(); showEnd(r); }
 function showBelowEnd(r) {
   const d = r.below, win = r.phase === 'victory', slot = r.role === 'guest' ? N.mySlot : 0, load = cleanLoadout(d.loads[slot] ?? newLoadout()); noteBest(r);
@@ -446,6 +500,7 @@ function belowEvent(ev) {
     if (mine) { U.toast(q ? `${q.name}: ${q.text}${q.bad ? ' But: ' + q.bad : ''}` : `${s[0]}: ${s[1](ev.i)}`); if (ev.kind === 'w' || ev.kind === 'p') run.drop = { x: ev.x, y: ev.y }; }
     else if (run.coop && (q || ev.kind === 'life' || ev.kind === 'key')) U.toast(`${run.names[ev.slot] || 'An ally'} takes: ${q ? q.name : s[0]}.`);
   }
+  if (ev.e === 'lift' && !mine && run.coop && placeName(ev.i)) U.toast(`${run.names[ev.slot] || 'An ally'} takes the crew to: ${placeName(ev.i)}.`);
   if (ev.e === 'door' && ev.i === 1) U.toast('Unlocked.');
   if (ev.e === 'door' && ev.i === 2) U.toast('The wall falls. There is a way behind it.');
   if (ev.e === 'door' && ev.i === 3) U.toast('Locked. You need a key.');
@@ -471,8 +526,8 @@ function thingNear(r, v, me) {
 }
 function belowHud(r, v, me) {
   const view = viewOf(r), bank = v.bank ?? r.below, here = view.rooms.find(q => q.id === r.room), fight = !here || here.kind === 'fight' || here.kind === 'start';
-  if (paused && U.screen === 'map') U.show('map', { view, coop: r.coop });
-  return { title: `Floor ${view.floor + 1 + view.deep * D.FLOORS}`, room: fight ? D.floorOf(r.below).rooms[r.room]?.name ?? '' : D.KIND_NAMES[here.kind], scrap: bank.scrap, keys: bank.keys, view, quiet: v.over === 'win', thing: thingNear(r, v, me) };
+  if (paused && U.screen === 'map') U.show('map', { view, coop: r.coop, travel: r.riding });
+  return { title: `Floor ${view.floor + 1 + view.deep * D.FLOORS}`, room: fight ? D.floorOf(r.below).rooms[r.room]?.name ?? '' : D.KIND_NAMES[here.kind], scrap: bank.scrap, keys: bank.keys, view, quiet: v.over === 'win', thing: thingNear(r, v, me) ?? liftCard(r, me) };
 }
 /** The run for the guests: for a while after every change, and now and then for whoever missed it. */
 function belowWire(r, seq) {
@@ -545,11 +600,11 @@ function advance(dt, input) {
     N.sendState(hostState(r));
   }
 }
-/** [round, kind, [[slot, taken + 1 or 0, ...cards], ...], [[slot, hull, gun, items two to a hex digit, [passive arms], [their copies]], ...]] */
+/** [round, kind, [[slot, taken + 1 or 0, ...cards], ...], [[slot, hull, gun + 64 for each further copy of it, items two to a hex digit, [passive arms], [their copies]], ...]] */
 const ROUND = ['r', 'w', 'p'], CARDS = { w: GUNS, p: PASSIVES, r: ITEMS };
 function packChoice(r) {
   const c = r.choice, s = Object.keys(c.offers), on = N.players().map(p => p.slot).filter(k => r.load[k]);
-  return [c.id, ROUND.indexOf(c.kind), s.map(k => [+k, (c.picked[k] ?? -1) + 1, ...c.offers[k]]), on.map(k => { const l = r.load[k]; return [k, l.cls, l.w, packItems(l.r), l.p, l.pg]; })];
+  return [c.id, ROUND.indexOf(c.kind), s.map(k => [+k, (c.picked[k] ?? -1) + 1, ...c.offers[k]]), on.map(k => { const l = r.load[k]; return [k, l.cls, l.w + 64 * ((l.wg || 1) - 1), packItems(l.r), l.p, l.pg]; })];
 }
 const packItems = a => { let s = ''; for (let i = 0; i < a.length; i += 2) s += (a[i] * 4 + (a[i + 1] | 0)).toString(16); return s; };
 const readItems = s => [...(typeof s === 'string' ? s.slice(0, ITEMS.length) : '')].flatMap(c => { const n = parseInt(c, 16) || 0; return [n >> 2, n & 3]; });
@@ -562,7 +617,7 @@ function readChoice(v) {
     const o = q.slice(2, 5); if (!o.length || !o.every(i => Number.isInteger(i) && cards[i])) continue;
     offers[q[0]] = o; if (Number.isInteger(q[1]) && q[1] >= 1 && (q[1] <= o.length || q[1] === KEEP + 1)) picked[q[0]] = q[1] - 1;
   }
-  for (const q of v[3].slice(0, 4)) if (Array.isArray(q) && int(q[0], -1, 9) in [0, 1, 2, 3]) loads[q[0]] = cleanLoadout({ cls: q[1], w: q[2], r: readItems(q[3]), p: q[4], pg: q[5] });
+  for (const q of v[3].slice(0, 4)) if (Array.isArray(q) && int(q[0], -1, 9) in [0, 1, 2, 3]) loads[q[0]] = cleanLoadout({ cls: q[1], w: q[2] % 64, wg: Math.floor(q[2] / 64) + 1, r: readItems(q[3]), p: q[4], pg: q[5] });
   return { id: v[0], kind, offers, picked, into: {}, loads };
 }
 const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'pull', 'crack']);
@@ -613,7 +668,7 @@ function wake(ev) {
 }
 
 // ---------- guest ----------
-const PHASES = ['card', 'dark', 'count', 'play', 'over', 'choice', ...ENDS], EVENTS = new Set([...COSMETIC, 'boom', 'crate', 'hit', 'die', 'phase', 'win', 'lose', 'skill', 'pair', 'mark', 'flame', 'lob', 'charge', 'burrow', 'surface', 'pick', 'spent', 'door', 'canary']), SUPPLIES = ['armor', 'spare', 'scrap', 'key', 'life'];
+const PHASES = ['card', 'dark', 'lift', 'count', 'play', 'over', 'choice', ...ENDS], EVENTS = new Set([...COSMETIC, 'boom', 'crate', 'hit', 'die', 'phase', 'win', 'lose', 'skill', 'pair', 'mark', 'flame', 'lob', 'charge', 'burrow', 'surface', 'pick', 'spent', 'door', 'canary', 'lift']), SUPPLIES = ['armor', 'spare', 'scrap', 'key', 'life'];
 const int = (v, lo, hi) => Number.isInteger(v) ? Math.min(hi, Math.max(lo, v)) : lo;
 /** The snapshot comes from another person's browser: keep only what the sim could have produced. */
 function saneSnap(snap) {
@@ -641,7 +696,7 @@ function saneEvent(e) {
   if (e.e === 'pair' && !(PAIRS[o.i] && o.slot >= 0)) return null;
   if (e.e === 'spent' && !(ITEMS[o.i] && o.slot >= 0)) return null;
   if (e.e === 'pick') { if (!SUPPLIES.includes(e.kind) && (!Object.hasOwn(CARDS, e.kind) || !CARDS[e.kind][o.i])) return null; o.kind = e.kind; }
-  if (e.e === 'door' && !(o.i <= 3) || e.e === 'canary' && !(o.slot >= 0)) return null;
+  if (e.e === 'door' && !(o.i <= 3) || ['canary', 'lift'].includes(e.e) && !(o.slot >= 0)) return null;
   return o;
 }
 function guestState(s) {
@@ -681,6 +736,7 @@ function guestState(s) {
     r.phase = s.ph;
     if (s.ph === 'count') enterPhase(r, 'count', left);
     else if (s.ph === 'play') { if (!paused && U.screen !== 'hud') U.show('hud', {}); enterPhase(r, 'play', 0); }
+    else if (s.ph === 'lift') dropLid(r);
     else if (s.ph === 'over') { onOver(r); if (U.screen !== 'hud') U.show('hud', {}); }
     else if (ENDS.includes(s.ph)) {
       if (!below && r.won && r.m < MISSIONS.length && r.m + 1 > best) store.set('best', best = r.m + 1);
@@ -757,13 +813,13 @@ function predict(g, dt, input, tanks, tiles, now) {
   g.hist.push({ t: now, x: m.x, y: m.y, a: m.a }); while (g.hist[0].t < now - 1.2) g.hist.shift();
   g.cd -= dt;
   g.shots = g.shots.filter(at => now - at < 1 + N.ping / 1000);
-  if (input.fire && g.cd <= 0 && !gone && !st.flame && !st.lob && m.shellsOut + g.shots.length < st.shells + m.spare) {   // flash and report now, the shell follows from the host
+  if (input.fire && g.cd <= 0 && !gone && !st.flame && !st.lob && !st.wind && m.shellsOut + g.shots.length < st.shells + m.spare) {   // flash and report now, the shell follows from the host
     g.cd = st.cooldown; g.shots.push(now);
     const at = castShell({ tiles, w: 24, h: 16 }, m.x, m.y, m.ta, 0, m.r + 0.2).at(-1);
     playEvent({ e: 'fire', x: at.x, y: at.y, a: m.ta, k: 'p', id: m.id, w: m.w });
     for (const [i, { da, side }] of fanOf(st).entries()) {       // the same fan as addShell in sim.js
       const a = m.ta + da, sx = -Math.sin(a) * side, sy = Math.cos(a) * side, from = i || side ? castShell(arena, m.x + sx, m.y + sy, a, 0, m.r + 0.2).at(-1) : at;
-      g.ghosts.push({ id: 'g' + now + '-' + i, at: now, real: null, v: st.shellSpeed, w: m.w, path: castShell(arena, from.x, from.y, a, st.bounces, st.shellSpeed * (st.life || 1.2), st.pierce) });
+      g.ghosts.push({ id: 'g' + now + '-' + i, at: now, real: null, v: st.shellSpeed, w: m.w, path: castShell(arena, from.x, from.y, a, st.bounces, st.shellSpeed * (st.ret ? st.ret / st.shellSpeed : st.life || 1.2), st.pierce) });
     }
   }
 }
@@ -842,9 +898,9 @@ function atCursor(v, me, st, aimAt) {
   if (!by) return null;
   let gun = null, thing = null;
   if (st) {
-    const left = Math.max(0, guest && !st.lob && !st.flame ? guest.cd : me.cd);
+    const left = Math.max(0, guest && !st.lob && !st.flame && !st.wind ? guest.cd : me.cd), wound = st.wind && left <= 0 ? me.wound || 0 : 0;
     if (left > gunWait.left + 0.02) gunWait.full = left; gunWait.left = left;
-    gun = { left, full: Math.max(gunWait.full, 0.01), shells: st.flame ? 1 : Math.max(0, st.shells + me.spare - me.shellsOut) };
+    gun = { left: wound ? 1 - wound : left, full: wound ? 1 : Math.max(gunWait.full, 0.01), shells: st.flame ? 1 : Math.max(0, st.shells + me.spare - me.shellsOut) };
   }
   if (p && run.below && v.things) {
     let best = 38; for (const q of v.things) { const s = R.project(q.x, q.y, 0.5), d = Math.hypot(s.x - p.x, s.y - p.y); if (d < best) { best = d; thing = q; } }
@@ -870,10 +926,10 @@ function skillOf(t) {
 }
 let shownLoad = null;    // one object per loadout, so the HUD can tell at a glance that nothing changed
 function loadShown(t) {
-  const s = shownLoad, key = `${t.cls},${t.w},${t.p},${t.pg},${t.relics}`;
+  const s = shownLoad, key = `${t.cls},${t.w},${t.wg},${t.p},${t.pg},${t.relics}`;
   return s?.key === key ? s : shownLoad = { key, ...loadOn(t) };
 }
-const aimReach = st => st.flame ? st.flame : st.life ? st.life * st.shellSpeed : 9;
+const aimReach = st => st.flame ? st.flame : st.ret ? st.ret : st.life ? st.life * st.shellSpeed : 9;
 /** Where a shot would go. The mortar's bomb flies over everything to where you point; a Blind Oracle sees no line at all. */
 function lineOf(v, me, input) {
   const st = statsOf(me); if (st.noAim) return null;
@@ -898,8 +954,8 @@ function frame(dt) {
   const playing = run.phase === 'play', alive = me?.alive;
   const line = playing && alive && U.settings.aimLine ? lineOf(v, me, input) : null;
   const st = playing && alive ? statsOf(me) : null, aimAt = st?.lob && !st.noAim ? lobSpot(v, me, input.aimDist) : null; // the mortar's mark stays even with the aim line switched off
-  if (run.below) belowCues(v);
-  R.frame({ tanks: v.tanks, shells: v.shells, mines: v.mines, embers: v.embers, t: v.t, mySlot: slot, aimLine: line, aimAt, attract: false, things: v.things, doors: v.doors, shaft: v.shaft }, paused && !run.coop ? 0 : dt);
+  if (run.below) { belowCues(v); liftStep(run, me, input, dt); }
+  R.frame({ tanks: v.tanks, shells: v.shells, mines: v.mines, embers: v.embers, t: v.t, mySlot: slot, aimLine: line, aimAt, attract: false, things: v.things, doors: v.doors, shaft: v.shaft, lift: run.below ? liftView(run) : null }, paused && !run.coop ? 0 : dt);
   drawHud(v, slot);
   U.cursor(playing && !paused && U.screen === 'hud' ? atCursor(v, me, alive ? statsOf(me) : null, aimAt) : null);
   if (playing && !paused) A.engine(alive ? Math.min(1, Math.hypot(input.mx, input.my)) : -1);

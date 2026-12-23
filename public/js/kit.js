@@ -221,10 +221,10 @@ export function ironMaterial(opts = {}) {
   return m;
 }
 /* What each army is painted in, dark, middle and light: chosen to part it from the floor it fights on in brightness first, in hue second.
-   Bone on brown mud, tallow and moss on blue ice, red lead and cream on green water, petrol on pale sand, cold steel on slag. k: how far a hull goes there, b: the same for a boss, up: brightness of the whole hull, rim: strength of its rim light. */
+   Bone on brown mud, tallow and moss on blue ice, red lead and cream on green water, deep green and bone on pale sand, cold steel on slag. k: how far a hull goes there, b: the same for a boss, up: brightness of the whole hull, rim: strength of its rim light. */
 export const ARMY = {
   trench: { c: [0x1c1814, 0xd2cba8, 0xfff8dc], k: 0.78, b: 0.45, up: 1.28 }, rime: { c: [0x10140e, 0xb85a1c, 0xf4e6c8], k: 0.78, b: 0.45, up: 1.15 }, tide: { c: [0x24120a, 0xe2641e, 0xffe2ae], k: 0.84, b: 0.55, up: 1.25 },
-  dune: { c: [0x080706, 0x0b2a30, 0x1f4c4c], k: 0.94, b: 0.7, rim: 0.45, up: 0.8 }, pyre: { c: [0x181412, 0xc6ced4, 0xf8fcff], k: 0.82, b: 0.45, up: 1.4 },
+  dune: { c: [0x060a07, 0x0c4428, 0xe2d6b6], k: 0.8, b: 0.5, rim: 0.5, up: 0.9 }, pyre: { c: [0x181412, 0xc6ced4, 0xf8fcff], k: 0.82, b: 0.45, up: 1.4 },
 };
 export const paintArmy = (m, a, boss) => { if (a?.rim) m.userData.uRim.value *= a.rim; m.color.setScalar(a && !boss ? a.up : 1); m.userData.uArmyK.value = a ? boss ? a.b : a.k : 0; if (a) a.c.forEach((h, i) => m.userData.uArmy.value[i].set(h)); };
 

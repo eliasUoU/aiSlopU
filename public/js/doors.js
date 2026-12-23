@@ -70,7 +70,7 @@ function leaf(G, key, boss, k) {
     if (key === 'trench' || boss) for (let i = 1; i < 4; i++) box(.035, arch(i / 4) - .12, .03, i * .24, arch(i / 4) / 2, z, strap.clone().multiplyScalar(.8)); // muntins
     if (key === 'rime' && !boss) for (let i = 0; i < 4; i++) box(.2, arch(i / 4 + .12) - .06, .03, .12 + i * .235, arch(i / 4 + .12) / 2, s * .036, G.c.wood.clone().multiplyScalar(1.1 + (i & 1) * .3));
     if (key === 'tide') { iron.lathe([[.15, 0], [.18, .03], [.12, .05], [.11, .02]], 11, M(.5, .92, z, s * PI / 2, 0, 0), strap); iron.lathe([[.115, .012], [0, .013]], 11, M(.5, .92, z, s * PI / 2, 0, 0), DARK); }
-    if (key === 'dune' && !boss) for (let i = 0; i < 3; i++) for (const y of [.44, .9]) box(.15, .15, .03, .2 + i * .26, y, s * .04, col(i & 1 ? 0x3a7a74 : 0xb08a50), PI / 4);
+    if (key === 'dune' && !boss) for (let i = 0; i < 3; i++) for (const y of [.44, .9]) for (const a of [0, PI / 4]) box(.13, .13, .03, .2 + i * .26, y, s * (.04 + a * .004), col(i & 1 ? 0x2fa39c : 0xc09a50), a);
     if (key === 'pyre' && !boss) for (let i = 0; i < 5; i++) box(.09, .26, .03, .16 + i * .16, .44, s * .037, DARK);
     if (boss) { put(iron, prism([[-.09, 0], [0, -.16], [.09, 0], [0, .16]], .04, { c: .01 }), M(.74, .9, z, s * PI / 2, 0, 0), c.bone); for (let i = 0; i < 3; i++) iron.lathe([[.05, 0], [0, .16]], 5, M(.2 + i * .28, .44, z, s * PI / 2, 0, 0), strap, true); }
     iron.lathe([[.055, -.012], [.08, -.012], [.08, .012], [.055, .012], [.055, -.012]], 9, M(.82, .56, z + s * .03, PI / 2, 0, 0), k.brass); });
@@ -116,3 +116,48 @@ export function createDoors(scene, mats, key, k) {
   };
 }
 const WHITE = col(0xffffff), TMP = col(0), BOSS = col(0xff3a14);
+
+/* ---------------------------------------------------------------- the coffin lift: a coffin lid on chains over a square shaft, a winch wheel behind it, four lamps that burn once the room is quiet */
+/** Its light: phosphor, a colour no rarity, livery, mine or door has. */
+export const LIFT_GLOW = col(0xbfe85c);
+const COFFIN = [[-.34, -.8], [.34, -.8], [.56, -.3], [.36, .8], [-.36, .8], [-.56, -.3]];
+export function createLift(scene, mats, k) {
+  const { ci, cr, c } = k, G = () => ({ iron: new Geo(.6), det: new Geo(1), glow: new Geo(1) }), still = G(), lid = G(), bond = G(), own = [], root = new THREE.Group(), car = new THREE.Group(), locks = new THREE.Group(), lamps = new THREE.Group();
+  const steel = ci.clone().multiplyScalar(1.7), rust = cr.clone().multiplyScalar(1.15), bone = c.bone.clone(), wood = c.wood.clone().multiplyScalar(1.25), brass = col(0xa88a48);
+  // the shaft: black, with a worn iron kerb a hull rolls over
+  still.det.quad([-.8, .012, -.98], [.8, .012, -.98], [.8, .012, .98], [-.8, .012, .98], [0, 1, 0], col(0x020202));
+  for (const s of [-1, 1]) { still.iron.box(.16, .07, 2.2, M(s * .87, .03, 0), steel, .02); still.iron.box(1.9, .07, .16, M(0, .03, s * 1.05), steel, .02);
+    for (let i = -2; i <= 2; i++) { still.iron.lathe([[.03, 0], [.02, .025], [0, .03]], 6, M(s * .87, .065, i * .46), brass); if (i % 2) still.iron.lathe([[.03, 0], [.02, .025], [0, .03]], 6, M(i * .5, .065, s * 1.05), brass); }
+    // the headframe at the back, leaning together like a gallows for two
+    rod(still.iron, null, [s * .95, 0, -1.08], [s * .5, 1.42, -1.08], .055, steel, 6); rod(still.iron, null, [s * .95, 0, -1.42], [s * .5, 1.42, -1.1], .035, rust, 5); still.iron.box(.2, .06, .3, M(s * .95, .03, -1.12), rust, .015);
+    // lamp posts at the front, and hooks for the lamps on the frame
+    rod(still.iron, null, [s * .97, 0, 1.12], [s * .97, .42, 1.12], .03, steel, 6);
+    for (const [x, y, z] of [[s * .97, .42, 1.12], [s * .78, .86, -1.02]]) { still.iron.box(.16, .03, .16, M(x, y, z), rust, .008); still.iron.lathe([[.12, .19], [.03, .27], [0, .3]], 4, M(x, y, z, 0, PI / 4, 0), rust, true); still.iron.box(.075, .13, .075, M(x, y + .1, z), DARK); lamps.userData.at = [...(lamps.userData.at || []), [x, z]]; lid.glow.box(.115, .15, .115, M(x, y + .1, z), LIFT_GLOW.clone().multiplyScalar(1.9), .01); } }
+  still.iron.box(1.2, .1, .12, M(0, 1.42, -1.08), steel, .02); still.iron.box(.74, .06, .08, M(0, .98, -1.08), rust, .015);
+  { const m = M(0, 1.42, -1.0, PI / 2, 0, 0); still.iron.lathe([[.27, -.04], [.33, -.05], [.33, .05], [.27, .04], [.27, -.04]], 16, m, brass, false); for (let i = 0; i < 4; i++) { const a = i / 4 * PI; rod(still.iron, null, [cos(a) * .29, 1.42 + sin(a) * .29, -1.0], [-cos(a) * .29, 1.42 - sin(a) * .29, -1.0], .022, brass, 5); } still.iron.lathe([[.07, -.07], [.07, .07], [0, .08]], 8, m, steel); }
+  // the lid itself: planks, a rim of iron, a plain bone lozenge at the breast
+  put(lid.det, prism(COFFIN, .07, { c: .015 }), M(0, .03, 0), wood.clone().multiplyScalar(.55)); put(lid.det, prism(COFFIN.map(([x, z]) => [x * .86, z * .91]), .03, { c: .01 }), M(0, .095, 0), wood);
+  for (let i = -1; i <= 1; i++) lid.det.box(.012, .006, 1.4, M(i * .2, .127, 0), DARK);
+  for (const z of [-.52, .42]) { const w = z < 0 ? .42 : .4; lid.iron.box(w * 2 + .08, .02, .1, M(0, .13, z), steel, .006); for (const s of [-1, 1]) lid.iron.lathe([[.03, 0], [0, .03]], 6, M(s * w * .8, .138, z), brass); }
+  put(lid.det, prism([[-.1, 0], [0, -.2], [.1, 0], [0, .2]], .02, { c: .006 }), M(0, .125, -.12), bone);
+  for (const s of [-1, 1]) for (const z of [-.7, .7]) rod(lid.iron, null, [s * .36, .1, z], [s * .36, .19, z], .022, brass, 5);
+  // the chains that hold it shut, crossing over the shaft, and a lock
+  const links = (a, b, n = 17) => { for (let i = 0; i < n; i++) { const t = (i + .5) / n, y = a[1] + (b[1] - a[1]) * t + sin(t * PI) * .07; bond.iron.lathe([[.04, -.018], [.07, -.018], [.07, .018], [.04, .018], [.04, -.018]], 6, mulM(M(a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t, 0, -Math.atan2(b[2] - a[2], b[0] - a[0]), 0), M(0, 0, 0, i & 1 ? PI / 2 : .4, 0, 0)), i & 1 ? col(0x9a9488) : col(0x6e695f), true); } };
+  links([-.86, .2, -1], [.95, .2, 1.05]); links([.86, .2, -1], [-.95, .2, 1.05]);
+  bond.iron.box(.34, .1, .3, M(0, .32, .03), brass, .03); for (let i = 0; i < 7; i++) { const a = i / 7 * PI, b = (i + 1) / 7 * PI; rod(bond.iron, null, [cos(a) * .11, .33, -.12 - sin(a) * .14], [cos(b) * .11, .33, -.12 - sin(b) * .14], .028, steel, 5); } bond.iron.box(.04, .015, .1, M(0, .375, .06), DARK);
+  const mesh = (g, m, to, shadow) => { const q = g.build(), o = new THREE.Mesh(q, m); o.castShadow = shadow; o.receiveShadow = m !== mats.glow; o.renderOrder = -1; to.add(o); own.push(q); };
+  mesh(still.iron, mats.iron, root, true); mesh(still.det, mats.detail, root, false); mesh(lid.iron, mats.iron, car, false); mesh(lid.det, mats.detail, car, false); mesh(bond.iron, mats.iron, locks, true); mesh(lid.glow, mats.glow, lamps, false);
+  root.add(car, locks, lamps); root.visible = false; scene.add(root); const at = lamps.userData.at; let free = 1, was = null, glow = 0;
+  return {
+    /** q = { x, y, lit, drop (0..1 on its way down), rise (0..1 since the crew came up) } or null. now: no motion. Returns how deep the lid hangs, for the hulls that stand on it. */
+    update(q, dt, t, fx, now) {
+      root.visible = !!q; if (!q) { was = null; return 0; }
+      root.position.set(q.x, 0, q.y); if (now || was === null) { free = q.lit ? 1 : 0; glow = free; } else if (q.lit && !was) { fx.debris(q.x, q.y, 14, col(0x8a8478), 3, .12); fx.sparks(q.x, .5, q.y, 14, 2.6, fx.C.hot); fx.smoke(q.x, .1, q.y, 7, 1.1, .4, 1, fx.C.dust, .4, .3); fx.shake(.12); } was = !!q.lit;
+      free = q.lit ? min(1, free + dt * 3.2) : 0; glow += ((q.lit ? 1 : 0) - glow) * min(1, dt * 5); locks.visible = free < 1; locks.position.y = -free * free * .5; locks.scale.set(1 - free * .5, 1 - free * .8, 1 - free * .5);
+      const d = q.drop || 0, r = 1 - min(1, q.rise ?? 1), deep = 1.5 * max(d * d, r * r); car.position.y = -deep; car.visible = deep < 1.2; lamps.visible = glow > .3;
+      if (glow > .02) { const f = .88 + .08 * sin(t * 7.3) * sin(t * 3.1); fx.glyph(fx.G_POOL, q.x, .03, q.y, 1.9, LIFT_GLOW, .3 * glow * f); for (const [x, z] of at) fx.glyph(fx.G_POOL, q.x + x, .034, q.y + z, .5, LIFT_GLOW, .42 * glow * f); }
+      return deep;
+    },
+    hide() { root.visible = false; was = null; }, dispose() { scene.remove(root); for (const o of own) o.dispose(); },
+  };
+}

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { rng } from './props.js';
 import { drawWaves } from './shore.js';
+import { sabrePts, starPts } from './sands.js';
 
 const { sin, cos, min, max, abs, floor, hypot, PI } = Math, TAU = PI * 2;
 const pathOf = (g, p, close = true) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath(); };
@@ -23,9 +24,9 @@ export const EMBLEM = {
     const P = t => [.86 * cos(3 * t + .5), -.36 + .56 * cos(2 * t + .9)], n = 132, s = []; for (let i = 0; i < n; i++) s.push([cos(5 * i / n * TAU + .4), i]); s.sort((a, b) => a[0] - b[0]);
     g.lineCap = 'butt'; for (const [, i] of s) { const q = [P((i - .7) / n * TAU), P((i + .5) / n * TAU), P((i + 1.7) / n * TAU)]; ink(g, q, .25, d); ink(g, q, .145, c); } g.lineCap = 'round';
     for (const [y, L] of [[.62, 1.05], [.9, .62]]) { const w = []; for (let i = 0; i <= 40; i++) { const x = -L + i / 20 * L; w.push([x, y + .085 * sin(x * 9)]); } ink(g, w, .1, c); } },
-  dune(g, c, d) { // a key standing in a ring, the ring cut where the bit goes through
-    ringAt(g, 0, 0, .86, .13, c, .95, .95 + 5.3); ringAt(g, 0, 0, 1.06, .035, c, .75, .75 + 5.7); ringAt(g, 0, -.42, .23, .12, c); disc(g, 0, -.42, .06, c); poly(g, [[-.065, -.16], [.065, -.16], [.065, 1.12], [-.065, 1.12]], c); poly(g, [[-.17, -.1], [.17, -.1], [.12, .02], [-.12, .02]], c);
-    poly(g, [[.06, .56], [.42, .56], [.42, .72], [.3, .72], [.3, .66], [.06, .66]], c); poly(g, [[.06, .84], [.52, .84], [.52, 1.08], [.38, 1.08], [.38, .96], [.06, .96]], c); },
+  dune(g, c, d) { // two sabres back to back, standing on their hilts; their points close into a gate over an eight-rayed star
+    for (const e of [-1, 1]) { g.save(); g.translate(e * .5, .78); g.scale(e, 1); g.rotate(-PI / 2 + .3); poly(g, sabrePts(1.98, .23, -.98, 14), c); g.restore(); g.save(); g.translate(e * .5, .78); g.rotate(e * .16); poly(g, [[-.27, -.05], [.27, -.05], [.2, .06], [-.2, .06]], c); poly(g, [[-.065, .06], [.065, .06], [.05, .34], [-.05, .34]], c); disc(g, 0, .39, .095, c); g.restore(); }
+    g.save(); g.translate(0, .02); poly(g, starPts(.42, 8, .6, PI / 8), c); poly(g, starPts(.2, 4, .5), d); g.restore(); for (const y of [.62, .8, .98]) poly(g, [[0, y - .07], [.06, y], [0, y + .07], [-.06, y]], c); },
   pyre(g, c, d) { // a crucible wearing a crown
     poly(g, [[-.78, -.12], [.62, -.12], [.98, -.26], [.8, .06], [.7, .1], [.46, .86], [-.46, .86], [-.7, .1], [-.86, .04]], c); poly(g, [[-.6, .16], [.56, .16], [.53, .26], [-.57, .26]], d); for (const s of [-1, 1]) poly(g, [[s * .28, .86], [s * .5, .86], [s * .6, 1.1], [s * .42, 1.1]], c);
     poly(g, [[-.62, -.3], [-.74, -.94], [-.4, -.62], [-.24, -1.12], [0, -.66], [.24, -1.12], [.4, -.62], [.74, -.94], [.62, -.3]], c); for (const x of [-.36, 0, .36]) disc(g, x, -.44, .06, d); for (const [x, y] of [[-.74, -1], [-.24, -1.18], [.24, -1.18], [.74, -1]]) disc(g, x, y, .075, c); disc(g, -.02, .52, .13, d); disc(g, -.02, .52, .06, c); },
@@ -49,10 +50,13 @@ const FIELD = {
     poly(g, [...wave(y0, s * .05), [w, h], [0, h]], b); drawWaves(g, 0, y0 + s * .1, w, h, s * (hang ? .125 : .11), '#8f9c94', b); ink(g, wave(y0, s * .05), s * .035, pale);
     g.fillStyle = rust; if (hang) { g.fillRect(0, 0, w * .11, h); g.fillRect(w * .89, 0, w * .11, h); } else g.fillRect(0, 0, w * .13, h); g.fillStyle = pale; for (let i = 0; i < (hang ? 13 : 7); i++) { const y = (i + .5) * h / (hang ? 13 : 7); disc(g, hang ? w * .055 : w * .065, y, s * .02, pale); if (hang) disc(g, w * .945, y, s * .02, pale); }
     badge(g, 'tide', w * (hang ? .5 : .56), h * (hang ? .33 : .36), s * (hang ? .31 : .29), pale, a); },
-  dune(g, w, h, hang) { // bleached ochre inside a stepped teal border, like a carpet
-    const sand = '#b99a62', teal = '#2f5a56', br = '#4f301c', s = min(w, h), u = s / 14; g.fillStyle = teal; g.fillRect(0, 0, w, h); const step = (m, c) => { const x0 = u * m, y0 = u * m, x1 = w - x0, y1 = h - y0, p = []; for (const [ax, ay, sx, sy, f] of [[x0, y0, 1, 1, 0], [x1, y0, -1, 1, 1], [x1, y1, -1, -1, 0], [x0, y1, 1, -1, 1]]) { const q = [[ax, ay + sy * u * 3], [ax + sx * u, ay + sy * u * 3], [ax + sx * u, ay + sy * u * 2], [ax + sx * 2 * u, ay + sy * u * 2], [ax + sx * 2 * u, ay + sy * u], [ax + sx * 3 * u, ay + sy * u], [ax + sx * 3 * u, ay]]; p.push(...(f ? q.reverse() : q)); } poly(g, p, c); };
-    step(1, br); step(1.45, sand); const L = hang ? h : w, n = floor(L / (u * 1.6)); g.fillStyle = br; for (let i = 3; i < n - 2; i++) for (const e of [0, 1]) { const q = i * L / n + u * .4, o = e ? (hang ? w : h) - u * 2.7 : u * 2.1; pathOf(g, hang ? [[o + u * .3, q], [o + u * .6, q + u * .4], [o + u * .3, q + u * .8], [o, q + u * .4]] : [[q, o + u * .3], [q + u * .4, o], [q + u * .8, o + u * .3], [q + u * .4, o + u * .6]]); g.fill(); }
-    if (hang) for (const y of [.68, .76]) { g.fillStyle = teal; g.fillRect(u * 3.4, h * y, w - u * 6.8, u * .7); } badge(g, 'dune', w * .5, h * (hang ? .4 : .47), s * .25, br, sand); },
+  dune(g, w, h, hang) { // deep green, framed by a plait of bone and a row of lozenges, two swallow tails
+    const green = '#1d5a3b', deep = '#123a27', bone = '#d3c7a4', brass = '#a07a38', s = min(w, h), u = s / 14; g.fillStyle = green; g.fillRect(0, 0, w, h); const cx = w * (hang ? .5 : .4), cy = h * (hang ? .36 : .5);
+    g.save(); g.globalAlpha = .55; g.strokeStyle = deep; g.lineWidth = u * .16; const q = u * 1.9; for (let y = 0; y < h + q; y += q) for (let x = 0; x < w + q; x += q) { g.save(); g.translate(x, y); pathOf(g, starPts(q * .5, 8, .7)); g.stroke(); g.restore(); } g.restore(); // a net of stars woven into the ground
+    const strip = (x, y, L, a) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = deep; g.fillRect(0, 0, L, u * 1.5); g.fillStyle = bone; g.fillRect(0, 0, L, u * .3); g.fillRect(0, u * 1.35, L, u * .22); const n = Math.round(L / (u * 1.05)); for (let i = 0; i < n; i++) { const X = (i + .5) * L / n; poly(g, [[X - u * .4, u * .84], [X, u * .44], [X + u * .4, u * .84], [X, u * 1.24]], i % 4 === 2 ? brass : bone); } g.restore(); };
+    if (hang) { strip(0, 0, w, 0); strip(u * 1.5, 0, h, PI / 2); strip(w - u * 1.5, h, h, -PI / 2); for (const y of [.64, .8]) { g.fillStyle = bone; g.fillRect(u * 1.6, h * y, w - u * 3.2, u * .28); } const n = 5; for (let i = 0; i < n; i++) { const X = u * 2 + (i + .5) * (w - u * 4) / n, e = (w - u * 4) / n * .46; poly(g, [[X - e, h * .8], [X, h * .65], [X + e, h * .8]], i & 1 ? brass : bone); } }
+    else { strip(0, 0, w, 0); strip(w, h, w, PI); g.fillStyle = bone; g.fillRect(0, 0, u * .9, h); g.fillStyle = brass; for (let i = 0; i < 9; i++) g.fillRect(u * .25, (i + .3) * h / 9, u * .4, h / 22); }
+    disc(g, cx, cy, s * .34, deep); ringAt(g, cx, cy, s * .34, u * .22, bone); badge(g, 'dune', cx, cy + s * .005, s * .235, bone, deep); },
   pyre(g, w, h, hang) { // soot black, fire climbing from the foot in three heats, a barred brass head
     const blk = '#221d1b', brass = '#a98a4e', F = [['#5e2012', 1], ['#93401a', .7], ['#b8722c', .4]], s = min(w, h); g.fillStyle = blk; g.fillRect(0, 0, w, h);
     const n = hang ? 4 : 7; for (const [c, k] of F) { const top = h - (hang ? h * .4 : h * .5) * k; g.fillStyle = c; g.beginPath(); g.moveTo(0, h); g.lineTo(0, top + s * .16); for (let i = 0; i < n; i++) { const x0 = i * w / n, u = w / n, H = top - s * .1 * ((i * 3) % 4) * k * .7; g.bezierCurveTo(x0 + u * .1, top + s * .02, x0 + u * .75, H + s * .1, x0 + u * .5, H - s * .06 * k); g.bezierCurveTo(x0 + u * 1.05, H + s * .05, x0 + u * .85, top + s * .1, x0 + u, top + s * .16); } g.lineTo(w, h); g.fill(); }
@@ -62,7 +66,7 @@ const FIELD = {
 /* cut of the cloth */
 const CUT = {
   trench: (w, h) => [[0, 0], [w, 0], [w, h], [w * .74, h * .97], [w * .5, h * .885], [w * .26, h * .97], [0, h]], rime: (w, h) => [[0, 0], [w, 0], [w, h], [0, h]], tide: (w, h) => [[0, 0], [w, 0], [w, h * .84], [w * .8, h * .94], [w * .5, h], [w * .2, h * .94], [0, h * .84]],
-  dune: (w, h) => [[0, 0], [w, 0], [w, h * .97], [0, h * .97]], pyre: (w, h) => [[0, 0], [w, 0], [w, h * .9], [w * .84, h], [w * .67, h * .9], [w * .5, h], [w * .33, h * .9], [w * .16, h], [0, h * .9]],
+  dune: (w, h) => [[0, 0], [w, 0], [w, h], [w * .78, h * .985], [w * .5, h * .82], [w * .22, h * .985], [0, h]], pyre: (w, h) => [[0, 0], [w, 0], [w, h * .9], [w * .84, h], [w * .67, h * .9], [w * .5, h], [w * .33, h * .9], [w * .16, h], [0, h * .9]],
 };
 
 /* One sheet per army: [0] long banner, [1] pole flag torn at the fly, [2] a flag to throw over things. */
@@ -80,7 +84,7 @@ function* cloth(key, w, h, part, seed) {
   const cuts = [], blob = (x, y, q, n = 9) => { const p = []; for (let i = 0; i < n; i++) { const a = i / n * TAU, k = q * R(.6, 1.15); p.push([x + cos(a) * k, y + sin(a) * k]); } cuts.push(p); };
   for (let i = 0; i < (part ? 9 : 11); i++) blob(R(.05, .95) * w, R(.08, .95) * h, s * R(.008, .024), 7); if (part) blob(R(.6, .85) * w, R(.2, .8) * h, s * .075, 12); else blob(R(.2, .8) * w, h * R(.66, .8), s * .06, 12);
   const rent = (x, y, dx, dy, k) => { const n = 7, a = [], b = []; for (let i = 0; i <= n; i++) { const t = i / n, q = k * (1 - t) * R(.5, 1.2), nx = -dy, ny = dx, l = hypot(nx, ny) || 1, j = R(-.35, .35) * k; a.push([x + dx * t + nx / l * (q + j), y + dy * t + ny / l * (q + j)]); b.unshift([x + dx * t - nx / l * (q - j), y + dy * t - ny / l * (q - j)]); } cuts.push([...a, ...b]); };
-  if (hang) { for (let i = 0; i < 3; i++) rent(R(.08, .92) * w, h * 1.01, R(-.08, .08) * w, -h * R(.06, .17), s * .02); rent(w * 1.01, R(.4, .7) * h, -w * R(.1, .2), h * .02, s * .018); } else { for (let i = 0; i < (part === 1 ? 5 : 2); i++) rent(w * 1.01, R(.05, .95) * h, -w * R(.12, .3), R(-.05, .05) * h, s * .03); if (part === 1) cuts.push([[w * 1.02, h * .62], [w * .9, h * .68], [w * .93, h * .78], [w * .8, h * .84], [w * .84, h * 1.02], [w * 1.02, h * 1.02]]); }
+  if (hang) { for (let i = 0; i < 3; i++) rent(R(.08, .92) * w, h * 1.01, R(-.08, .08) * w, -h * R(.06, .17), s * .02); rent(w * 1.01, R(.4, .7) * h, -w * R(.1, .2), h * .02, s * .018); } else { for (let i = 0; i < (part === 1 ? 5 : 2); i++) rent(w * 1.01, R(.05, .95) * h, -w * R(.12, .3), R(-.05, .05) * h, s * .03); if (part === 1 && key === 'dune') cuts.push([[w * 1.02, h * .1], [w * .72, h * .5], [w * 1.02, h * .9]]); else if (part === 1) cuts.push([[w * 1.02, h * .62], [w * .9, h * .68], [w * .93, h * .78], [w * .8, h * .84], [w * .84, h * 1.02], [w * 1.02, h * 1.02]]); }
   g.strokeStyle = 'rgba(12,8,5,.62)'; for (const p of cuts) { g.lineWidth = s * .034; g.globalAlpha = .5; pathOf(g, p); g.stroke(); g.globalAlpha = 1; g.lineWidth = s * .014; pathOf(g, p); g.stroke(); }
   const m = canvas(w, h); m.fillStyle = '#fff'; if (hang) { pathOf(m, CUT[key](w, h)); m.fill(); } else m.fillRect(0, 0, w, h); m.globalCompositeOperation = 'destination-out'; for (const p of cuts) { pathOf(m, p); m.fill(); }
   for (let t = 0; t < (hang ? w : h); t += s * .012) { const L = s * R(.004, .03); hang ? m.fillRect(t, h - L - s * .004, s * .008, h) : m.fillRect(w - L, t, w, s * .008); } g.globalCompositeOperation = 'destination-in'; g.drawImage(m.canvas, 0, 0); yield;
@@ -94,7 +98,7 @@ export function* bakeBanners(key) { // kept for the whole session: five small sh
 }
 export const flagPicture = (key, hang, w, h) => { const it = cloth(key, w, h, hang ? 0 : 1, 41 + key.charCodeAt(0)); let s; while (!(s = it.next()).done); return s.value; }; // for the sheet in dev/flags.html
 
-const FADE = { trench: [.36, .33, .27], rime: [.30, .50, .52], tide: [.42, .34, .28], dune: [.52, .42, .32], pyre: [.24, .40, .50] };
+const FADE = { trench: [.36, .33, .27], rime: [.30, .50, .52], tide: [.42, .34, .28], dune: [.40, .46, .36], pyre: [.24, .40, .50] };
 /* Cloth mesh: every banner of an arena in one buffer. f(u, v) -> [x, y, z]; loose(u, v) = how far the wind moves it. */
 export class Cloth {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.s = []; this.i = []; }
@@ -131,9 +135,9 @@ const SIGIL = {
     p.arc(0, 0, .13, 0, TAU, .024); p.dot(0, 0, .035); },
   tide(p, r) { // tar: a rope that never ends, and what hangs from it
     const q = []; for (let i = 0; i <= 90; i++) { const t = i / 90 * TAU; q.push([.92 * cos(3 * t + .5), -.14 + .6 * cos(2 * t + .9)]); } p.line(q, .05); p.arc(0, -.12, 1, 3.4, 6.1, .026); for (let i = 0; i < 6; i++) { const x = -.75 + i * .3, y = .55 + (i * 7 % 4) * .1; p.line([[x, .5 - abs(x) * .15], [x + .01, y + .12]], .02); i % 2 ? p.arc(x + .01, y + .18, .055, 0, TAU, .02) : p.dot(x + .01, y + .16, .035); } p.arc(0, -.14, .16, 0, TAU, .022); p.dot(0, -.14, .04); },
-  dune(p, r) { // scorch: circles slipping off one another, a door with no key
-    p.arc(0, 0, 1, .5, 5.9, .035); p.arc(.1, .04, .84, 0, TAU, .02); p.arc(.24, .1, .62, .9, 6.6, .03); for (let i = 0; i < 11; i++) { const a = 2.2 + i * .19, l = i % 4 ? .07 : .15; p.line([[cos(a) * 1, sin(a) * 1], [cos(a) * (1 - l), sin(a) * (1 - l)]], .018); }
-    p.arc(.24, -.06, .16, .75 * PI - .1, 2.35 * PI, .034); p.line([[.16, .08], [.08, .44], [.42, .44], [.33, .08]], .032); for (let i = 0; i < 3; i++) p.line([[-.36 - i * .1, -.2 + i * .04], [-.4 - i * .1, .3 - i * .05]], .024); p.dot(-.44, -.36, .035); p.dot(.24, .62, .03); },
+  dune(p, r) { // scorch: rings inside one another, a sundial with two shadows
+    p.arc(0, 0, 1, .5, 5.9, .035); p.arc(.01, .03, .84, 0, TAU, .02); p.arc(.02, .0, .6, .9, 6.6, .03); for (let i = 0; i < 11; i++) { const a = 2.2 + i * .19, l = i % 4 ? .07 : .15; p.line([[cos(a) * 1, sin(a) * 1], [cos(a) * (1 - l), sin(a) * (1 - l)]], .018); }
+    p.arc(.0, .02, .3, .6, 5.4, .034); p.line([[0, .02], [.3, -.42]], .034); p.line([[0, .02], [-.24, .14]], .024); for (let i = 0; i < 3; i++) p.line([[-.36 - i * .1, -.2 + i * .04], [-.4 - i * .1, .3 - i * .05]], .024); p.dot(-.44, -.36, .035); p.dot(.1, .72, .03); },
   pyre(p, r) { // iron let into the floor: the mouth of the pot, nine studs, three heats
     p.arc(0, 0, 1, -.2, 2.9, .05); p.arc(0, 0, 1, 3.3, 5.8, .05); for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + .15; p.dot(cos(a) * .86, sin(a) * .86, .035); }
     const U = []; for (let i = 0; i <= 14; i++) { const t = i / 14 * 2 - 1; U.push([t * .5, .34 - .62 * Math.pow(abs(t), 3)]); } p.line(U, .055); p.line([[-.6, -.3], [-.42, -.28]], .05); p.line([[.42, -.28], [.6, -.3]], .05); p.arc(0, .02, .2, .4, 5.6, .035); p.dot(0, .02, .05);

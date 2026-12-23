@@ -1,5 +1,5 @@
 // Shared constants. Every module reads these; nobody mutates them.
-import { GUNS, ITEMS } from './items.js';
+import { GUNS, ITEMS, MOST } from './items.js';
 export const GRID_W = 24, GRID_H = 16;        // cells; 1 cell = 1 world unit
 export const TICK = 1 / 60;                   // fixed simulation step
 export const SNAP_HZ = 20;                    // host snapshots per second
@@ -41,7 +41,7 @@ export const FOES = {
   l: { name: 'Stoker',     blurb: 'Breathes fire at close quarters. Keep away from its front.', speed: 1.6, shells: 0, cooldown: 2.6, shellSpeed: 0, bounces: 0, glow: 0xff9a2a },
   v: { name: 'The Chancel Gun',   blurb: 'A siege gun with a chapel for a breech.',         speed: 0.6,  shells: 8,  cooldown: 3.0, shellSpeed: 6,   bounces: 1, hp: 16, boss: true, r: 0.85, glow: 0xd8c48a },
   w: { name: 'Mother Avalanche',  blurb: 'Charges the length of the ice and lets the walls stop her.', speed: 1.4, shells: 8, cooldown: 2.6, shellSpeed: 4.6, bounces: 1, hp: 20, boss: true, r: 0.85, glow: 0x9fd4ff },
-  u: { name: 'The Salt Colossus', blurb: 'Goes under the salt in one place and comes up in another.', speed: 1.2, shells: 10, cooldown: 2.4, shellSpeed: 5, bounces: 1, hp: 26, boss: true, r: 0.85, glow: 0x59d0b8 },
+  u: { name: 'The Buried Qasr', blurb: 'A desert fortress on tracks. Goes under the salt in one place and comes up in another.', speed: 1.2, shells: 10, cooldown: 2.4, shellSpeed: 5, bounces: 1, hp: 26, boss: true, r: 0.85, glow: 0x59d0b8 },
   y: { name: 'The Drowned Bell', blurb: 'Each toll sends out a ring of shells.',           speed: 0.8,  shells: 16, cooldown: 3.4, shellSpeed: 3.8, bounces: 1, hp: 22, boss: true, r: 0.85, glow: 0x4fd6c4 },
   z: { name: 'The Pyre Regent',  blurb: 'Hunts, volleys, mines and calls its court.',      speed: 1.7,  shells: 12, cooldown: 1.6, shellSpeed: 5.6, bounces: 2, mines: 4, hp: 40, boss: true, r: 0.85, glow: 0xff5a1f },
 };
@@ -71,13 +71,31 @@ const ARMS = {
   splitbell: { speed: 1,    bounces: 1, shells: -2, cool: 1.8, split: 0.32 },
   gaff:      { speed: 1.5,  bounces: 0, shells: -3, cool: 4, hook: true },
   wicks:     { speed: 0.6,  bounces: 1, shells: -3, cool: 8.5, life: 4, pellets: 3, spread: 0.5, seek: 2 }, // seek = rad/s
+  gutter:    { speed: 1.25, bounces: 0, shells: -2, cool: 4.5, slide: 2 },                  // slide = seconds along the wall
+  shackle:   { speed: 1.15, bounces: 0, shells: -2, cool: 4.6,   pellets: 2, fork: 0.1, chain: 1 }, // fork = angle of each shell off the barrel, chain = foes it cuts
+  winch:     { speed: 1,    bounces: 0, shells: -2, cool: 1.2, wind: 1 },                   // wind = pace of winding, WIND_S seconds at 1
+  revenant:  { speed: 1.5,  bounces: 0, shells: -2, cool: 4,  through: true, ret: 6 },      // ret = cells out before it turns
+  glass:     { speed: 1.1,  bounces: 1, shells: -3, cool: 5.5, life: 1.5, pellets: 3, spread: 0.17, split: 0.3, panes: true },
 };
+/** What each further copy of a gun adds to the numbers above (GUNS says it in words). heavy = damage to bosses and foes with more than one life. */
+const FURTHER = {
+  mourner: { shells: 1 }, nail: { shells: 1 }, scatter: { pellets: 1 }, skipper: { bounces: 1 }, censer: { burst: 1.05 * 0.12 }, psalm: { shells: 1 }, vigil: { dmg: 1 }, ashhose: { flame: 0.5 }, mortar: { shells: 1 },
+  splitbell: { after: 1 }, gaff: { dmg: 1 }, wicks: { pellets: 1 }, gutter: { slide: 0.8 }, shackle: { chain: 1 }, winch: { wind: 0.25 }, revenant: { ret: 1 }, glass: { pellets: 1 },
+};
+const GUN_COOL = [1, 0.88, 0.77];
 // Index = shell.w, tank.w. The catalogue with its numbers.
 export const WEAPONS = GUNS.map((g) => ({ ...g, blurb: g.text, ...ARMS[g.key] }));
+/** GRADES[gun][copies - 1]: the same numbers with one, two and three copies. */
+export const GRADES = WEAPONS.map((g) => GUN_COOL.map((q, n) => { const o = { ...g, cool: g.cool * q, heavy: n === 2 ? 1 : 0 }; for (const k in FURTHER[g.key]) o[k] = (o[k] ?? (k === 'dmg' ? 1 : 0)) + FURTHER[g.key][k] * n; return o; }));
+/** Two things that fly as shells but are no gun: shell.w of the Clockwork Hound (it runs on the floor) and of an Iron Hive's bee. */
+export const HOUND = GUNS.length, BEE = GUNS.length + 1;
+export const WIND_S = 0.9;                       // the Slow Winch, from slack to fully wound
+/** The Spindle: its saw stands at angle g.t * v + slot * PI / 2 (world), r cells from the hull, while tank.pas of it is 1. */
+export const SPINDLE = { r: 1.6, v: 3.2 };
 export const RELICS = ITEMS;
 export const FLAME_S = 0.3, FLAME_BACK = 4.7;    // seconds in one breath of the Ash Hose, and how many of its cooldowns bring one back
-export const MAX_COPIES = 3;                     // of one passive arm
-export const MAX_ARMOR = 2, MAX_SPARE = 4;
+export const MAX_COPIES = MOST;                  // of anything
+export const MAX_ARMOR = 2, TOP_ARMOR = 3, MAX_SPARE = 6; // TOP_ARMOR: with three Church Doors
 
 // Five descents of ten missions. Each belongs to an invented army; era-inspired engineering, invented insignia, no real nation, unit or emblem.
 // key = arena theme, music mode and tank faction alike. paint/trim/mark = the army's colours. boss = the foe letter that ends the descent.
@@ -85,6 +103,6 @@ export const BIOMES = [
   { key: 'trench', name: 'The Trenches',   army: 'The Iron Chancel', sub: 'They dug in under the cathedral and never got the order to stop', paint: 0x5d6058, trim: 0x2e302e, mark: 0xb9a67c, boss: 'v' },
   { key: 'rime',   name: 'The White Mile', army: 'The Rime Host',    sub: 'The lake froze with an army standing on it',                      paint: 0x8d978f, trim: 0x4a5a46, mark: 0xa33a2c, boss: 'w' },
   { key: 'tide',   name: 'The Drowned Quay', army: 'The Tidebound',  sub: 'The sea came in. The garrison stayed at its guns',                paint: 0x4e6468, trim: 0x7a4a34, mark: 0xd8cfae, boss: 'y' },
-  { key: 'dune',   name: 'The Salt Waste', army: 'The Salt Column',  sub: 'Nothing rots here. It only dries',                                paint: 0xa88a5c, trim: 0x5a4630, mark: 0x3f6f6a, boss: 'u' },
+  { key: 'dune',   name: 'The Burning Sabkha', army: 'The Simoom Sabres', sub: 'A sea of salt, a buried fort, and riders who guard its last well', paint: 0x2c6b47, trim: 0x33412f, mark: 0xe6dcc0, boss: 'u' },
   { key: 'pyre',   name: 'The Foundry',    army: 'The Pyre Guard',   sub: 'Where the hulls are cast, crews included',                        paint: 0x4a3a34, trim: 0x221c1a, mark: 0xff7a3d, boss: 'z' },
 ];

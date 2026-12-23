@@ -1,9 +1,11 @@
-// The Iron Chancel (trench), the Salt Column (dune), the Pyre Guard (pyre).
+// The Iron Chancel (trench), the Simoom Sabres (dune), the Pyre Guard (pyre).
 // Each army is a small hull kit: hull, turret, gun, spoil heap, helmet and an invented insignia. The twelve roles below are built from
 // whichever army is asked for, so a Lancer is always a needle gun and a Stoker always drags its fuel. Dull role paint marks the turret roof.
 import * as THREE from 'three';
-import { PI, TAU, sin, cos, abs, min, max, atan2, lerp, clamp, hash, mixHex, C, finish, prism, rect, ngon, box, sheet, sweep, latheX, cyl, ball, dome, ring, arcWall, Kit, trackFrame, chain } from './kit.js';
+import { PI, TAU, sin, cos, abs, min, max, atan2, lerp, clamp, hash, mixHex, C, finish, prism, rect, ngon, box, sheet, sweep, latheX, cyl, ball, dome, ring, lathe, arcWall, Kit, trackFrame, chain } from './kit.js';
 import { FOES } from './const.js';
+import { clean } from './bossmodels.js';
+import { SANDS, sabre, sabrePts, starPts } from './sands.js';
 
 // ---------------------------------------------------------------- small shapes
 // Flat paint: only the upward face of a polygon, for marks, stripes, gouges and seams
@@ -113,54 +115,66 @@ T.trench = {
   },
 };
 
-// THE SALT COLUMN: tall tracks run right round the hull, sponsons in the flanks, diamond turrets. A key in a ring.
+// THE SIMOOM SABRES: desert riders. Tall tracks under skirts of scale, a ribbed dome on the turret, curved blades along the fenders, a green pennon on the wind. Two sabres back to back round an eight-rayed star.
+const SCALE = [[-0.052, -0.02], [0.052, -0.02], [0.052, 0.045], [0.026, 0.07], [0, 0.092], [-0.026, 0.07], [-0.052, 0.045]];
+const tassel = (k, p, c = SANDS.madder, s = 1) => k.group(p, [0, 0, 0], () => { k.add(ball(0.014, 5, 3), C.brass, { ao: false }); k.add(new THREE.ConeGeometry(0.022, 0.075, 5, 1, true), c, { p: [0, -0.045, 0], ao: false }); }, s);
 T.dune = {
   key: 'dune', top: 0.33, ring: 0.33, lite: 0.22,
-  sign(k, q, p, r, s) { k.group(p, r, () => { paintOn(k, q.mark, ngon(1.15, 12), 0, 0, 0); paintOn(k, q.lite, ngon(0.86, 12), 0, 0.03, 0);
-    k.group([0, 0.06, 0], [0, 0.7, 0], () => { paintOn(k, q.mark, ngon(0.4, 8), -0.5, 0, 0); paintOn(k, q.lite, ngon(0.17, 6), -0.5, 0.03, 0); paintOn(k, q.mark, [[-0.15, -0.1], [0.95, -0.1], [0.95, 0.42], [0.75, 0.42], [0.75, 0.1], [0.58, 0.1], [0.58, 0.34], [0.4, 0.34], [0.4, 0.1], [-0.15, 0.1]], 0, 0, 0); }); }, s); },
-  helmet(k, q, p, r = [0, 0, 0]) { k.group(p, r, () => { k.add(dome(0.048, 8, 3), 0xc2ad82, { ao: false }); k.add(cyl(0.078, 0.066, 0.01, 9), 0x9c875f, { p: [0, -0.004, 0], ao: false }); k.add(box(0.02, 0.018, 0.07, { c: 0 }), C.bore, { p: [0.044, 0.008, 0], ao: false }); }); },
-  hull(h, q, { s = [1, 1, 1], deck = true, sponsons = true } = {}) {
+  sign(k, q, p, r, s) { k.group(p, r, () => { paintOn(k, q.mark, starPts(0.62, 8, 0.66), 0, 0, 0); paintOn(k, q.dark, starPts(0.3, 4, 0.5), 0, 0.03, 0); for (const e of [-1, 1]) k.group([-0.95, 0.02, e * 0.5], [0, 0, 0], () => paintOn(k, q.mark, sabrePts(2.1, 0.26, e * 0.42, 5), 0, 0, 0), [1, 1, 1]); }, s); },
+  helmet(k, q, p, r = [0, 0, 0]) { k.group(p, r, () => { // a round steel cap with a short spike, a brass brow and mail down the neck
+    k.add(lathe([[0.054, 0], [0.056, 0.022], [0.04, 0.052], [0.012, 0.07], [0.006, 0.1], [0, 0.102]], 8), 0xaeb4ac, { ao: false }); k.add(ring(0.054, 0.007, 9, 3), C.brass, { p: [0, 0.006, 0], ao: false }); k.add(arcWall(0.04, 0.056, 0.05, 1.7, 5, 0.004), 0x6b706a, { p: [0, -0.048, 0], r: [0, PI, 0], ao: false }); k.add(box(0.008, 0.045, 0.01, { c: 0 }), C.brass, { p: [0.057, -0.03, 0], ao: false }); }); },
+  hull(h, q, { s = [1, 1, 1], deck = true, sponsons = true, skirts = true } = {}) {
     const tr = { L: 0.92, H: 0.31, w: 0.11, z: 0.25 };
     h.group([0, 0, 0], [0, 0, 0], () => {
       h.add(prof([[-0.36, 0.08], [0.32, 0.06], [0.43, 0.2], [0.28, 0.335], [-0.3, 0.335], [-0.42, 0.24]], 0.37), q.paint, {});
       h.sides(e => {
-        h.group([0, 0, 0], [0, 0, 0], () => { h.add(prof([[-0.33, 0.03], [0.26, 0.02], [0.4, 0.2], [0.27, 0.285], [-0.27, 0.285], [-0.41, 0.13]], 0.02, { c: 0.008 }), q.lite, { p: [0, 0, 0.312] }); }, [1, 1, e]);
-        for (let i = 0; i < 6; i++) h.add(cyl(0.024, 0.024, 0.016, 6), q.dark, { p: [-0.3 + i * 0.11, 0.055, e * 0.318], r: [e * PI / 2, 0, 0] });
-        for (const x of [-0.2, 0.16]) h.add(box(0.05, 0.014, 0.17, { c: 0 }), q.dark, { p: [x, 0.325, e * 0.25], ao: false }); // straps over the run
-        if (sponsons) { h.add(prism([[-0.15, 0], [-0.1, 0.105], [0.07, 0.105], [0.14, 0]], 0.17, { c: 0.014, tz: 0.9 }), q.paint, { p: [0, 0.1, e * 0.315], s: [1, 1, e], ao: false }); bolts(h, [[-0.08, 0.272, e * 0.39], [0.06, 0.272, e * 0.39], [-0.01, 0.272, e * 0.39]]);
-          h.add(latheX([[0.08, 0.032], [0.13, 0.03], [0.135, 0.018], [0.27, 0.014], [0.275, 0.022], [0.3, 0.022], [0.3, 0]], 6), C.ironDark, { p: [0, 0.19, e * 0.375], ao: false }); }
+        h.group([0, 0, 0], [0, 0, 0], () => { h.add(prof([[-0.33, 0.03], [0.26, 0.02], [0.4, 0.2], [0.27, 0.285], [-0.27, 0.285], [-0.41, 0.13]], 0.02, { c: 0 }), q.dark, { p: [0, 0, 0.306] }); }, [1, 1, e]);
+        h.add(box(0.66, 0.016, 0.15, { c: 0.006 }), q.paint, { p: [-0.02, 0.325, e * 0.265], ao: false }); h.add(box(0.66, 0.02, 0.014, { c: 0 }), C.brass, { p: [-0.02, 0.33, e * 0.342], ao: false }); // fender and its brass edge
+        if (skirts) for (let j = 1; j >= 0; j--) for (let i = 0; i < 6; i++) { if (sponsons && j === 1 && (i === 2 || i === 3) || hash(i * 5 + j * 3 + e) < 0.1) continue; h.add(flat(SCALE), j ? q.paint : q.bone, { p: [-0.3 + i * 0.108 + j * 0.054, 0.3 - j * 0.075, e * (0.342 - j * 0.008)], r: [e * PI / 2, 0, 0], s: [1, 1, e], ao: false }); } // scale skirts, pale over green
+        if (sponsons) { h.add(prism([[-0.13, 0], [-0.1, 0.105], [0.07, 0.105], [0.11, 0]], 0.17, { c: 0.014, tz: 0.9 }), q.lite, { p: [0, 0.1, e * 0.315], s: [1, 1, e], ao: false });
+          h.add(latheX([[0.08, 0.032], [0.13, 0.03], [0.135, 0.018], [0.25, 0.014], [0.255, 0.024], [0.28, 0.024], [0.28, 0]], 6), C.brass, { p: [0, 0.19, e * 0.375], ao: false }); }
+        if (skirts) clean(h, () => sabre(h, [0.06, 0.349, e * 0.275], [0, 0, -0.03], { L: 0.45, w: 0.07, bend: e * 0.12 })); // a blade along each fender, sweeping out past the bow
       });
-      for (const [x, z, w] of [[-0.02, 0.1, 0.09], [0.2, -0.12, 0.07]]) paintOn(h, q.mark, [[x - w / 2 - 0.05, -0.075], [x + w / 2 - 0.05, -0.075], [x + w / 2 + 0.05, 0.075], [x - w / 2 + 0.05, 0.075]], 0, 0.3375, z); // old teal disruptive bars
-      h.add(prof([[0.28, 0.33], [0.32, 0.36], [0.44, 0.2], [0.41, 0.18]], 0.1, { c: 0.006 }), q.lite, {}); // prow keel plate
-      h.sides(e => lampAt(h, 0.36, 0.29, e * 0.12, 0.024)); gouge(h, 0.17, 0.338, 0.13, 0.03); gouge(h, -0.02, 0.273, 0.36, 0.022);
-      if (deck) { // sun canvas on poles, cans and a sand sheet
-        for (let i = 0; i < 3; i++) can(h, -0.44, 0.17, -0.11 + i * 0.1, [0x7c6a44, 0x4d5a46, 0x86683c][i]); h.add(box(0.03, 0.03, 0.36, { c: 0.006 }), C.ironDark, { p: [-0.45, 0.155, 0] });
-        grille(h, -0.29, 0.335, 0, 0.1, 0.24, 4);
+      h.add(prof([[0.28, 0.33], [0.32, 0.36], [0.44, 0.2], [0.41, 0.18]], 0.07, { c: 0.006 }), C.brass, {}); // prow
+      h.sides(e => lampAt(h, 0.36, 0.28, e * 0.12, 0.024)); gouge(h, 0.19, 0.338, 0.12, 0.026);
+      if (deck) { // a wooden lattice over the engine, a tent rolled up behind it, tassels off its ends
+        paintOn(h, C.bore, rect(0.14, 0.26), -0.3, 0.337, 0); for (let i = 0; i < 4; i++) for (const e of [-1, 1]) h.add(flat(rect(0.15, 0.014)), 0x8a6238, { p: [-0.3, 0.342 + (e > 0) * 0.004, -0.09 + i * 0.06], r: [0, e * 0.75, 0], ao: false });
+        roll(h, -0.44, 0.27, 0, 0.34, q.bone, 0.045); h.sides(e => { h.add(new THREE.CylinderGeometry(0.047, 0.047, 0.05, 7, 1, true), q.cloth, { p: [-0.44, 0.27, e * 0.05], r: [PI / 2, 0, 0], ao: false }); tassel(h, [-0.45, 0.27, e * 0.19]); });
       }
-      h.group([0.02, 0.35, -0.25], [0, 0.03, 0.02], () => { h.add(box(0.34, 0.012, 0.09, { c: 0.004 }), 0xb9a988, { ao: false }); for (let i = 0; i < 5; i++) for (const z of [-0.02, 0.02]) paintOn(h, C.soot, ngon(0.013, 5), -0.13 + i * 0.065, 0.014, z); }); // pierced sand sheet lashed on the track guard
-      streak(h, 0.2, 0.34, -0.06, 0.14, 0.05, 0x7a4c2a); paintOn(h, 0xd8d0ba, [[-0.12, -0.03], [0.05, -0.06], [0.14, 0.02], [0.02, 0.05], [-0.1, 0.03]], 0.14, 0.339, 0.02); // salt crust
     }, s);
     return { L: tr.L * s[0], H: tr.H * s[1], w: tr.w * s[2], z: tr.z * s[2] };
   },
   turret(t, q, { y = 0.33, s = [1, 1, 1], gun = {}, man = false, open = true, bustle = true, mark = true } = {}) {
     t.group([0, y, 0], [0, 0, 0], () => {
       t.add(cyl(0.14, 0.14, 0.03, 10), C.soot, { ao: false });
-      const D = f => [[-0.3 * f, 0], [-0.13 * f, -0.185 * f], [0.1 * f, -0.175 * f], [0.23 * f, -0.06 * f], [0.23 * f, 0.06 * f], [0.1 * f, 0.175 * f], [-0.13 * f, 0.185 * f]];
-      t.add(prism(D(0.76), 0.07, { c: 0, tx: 1.31, tz: 1.31 }), q.paint, { p: [0, 0.025, 0], ao: false }); t.add(prism(D(1), 0.09, { c: 0.014, tx: 0.8, tz: 0.74 }), q.lite, { p: [0, 0.094, 0], ao: false });
-      hatch(t, q, -0.08, 0.182, 0.045, { man, open, a: 2.2 }); scope(t, q, 0.09, 0.18, -0.05); scope(t, q, 0.08, 0.18, 0.07);
-      paintOn(t, q.band, [[-0.03, -0.13], [0.03, -0.128], [0.03, 0.128], [-0.03, 0.13]], 0.025, 0.186, 0);
-      if (mark) this.sign(t, q, [-0.1, 0.187, -0.065], [0, 0, 0], 0.05);
-      if (bustle) { roll(t, -0.24, 0.13, 0.115, 0.2, q.cloth, 0.038, -0.72 + PI); roll(t, -0.24, 0.13, -0.115, 0.2, 0x7a6a4a, 0.032, 0.72); can(t, -0.33, 0.06, 0, 0x4d5a46, PI / 2 * 0); }
-      t.add(box(0.08, 0.1, 0.13, { c: 0.014 }), q.paint, { p: [0.21, 0.045, 0], ao: false }); gouge(t, 0.13, 0.187, 0, 0.02);
-      this.helmet(t, q, [0.0, 0.11, 0.2], [1.15, 0, 0]);
+      t.add(prism([[-0.2, -0.11], [-0.1, -0.19], [0.09, -0.175], [0.21, -0.07], [0.21, 0.07], [0.09, 0.175], [-0.1, 0.19], [-0.2, 0.11]], 0.1, { c: 0.012, tx: 0.9, tz: 0.88 }), q.lite, { p: [0, 0.025, 0], ao: false });
+      if (mark) { // the ribbed dome, sitting in a collar of the role's own colour
+        t.add(ring(0.158, 0.021, 12, 3), q.band, { p: [-0.045, 0.128, 0], ao: false });
+        clean(t, () => t.add(sheet(16, 4, (u, v) => { const a = u * TAU, P = [[0.15, 0.01], [0.15, 0.06], [0.11, 0.108], [0.05, 0.142], [0, 0.166]][Math.round(v * 4)], r = P[0] * (1 + 0.07 * cos(a * 8)); return [cos(a) * r, P[1], sin(a) * r]; }, () => [0, 0.03, 0]), q.paint, { p: [-0.045, 0.13, 0], tip: q.bone, ao: false }));
+        t.add(lathe([[0.016, 0], [0.022, 0.014], [0.008, 0.03], [0.013, 0.04], [0, 0.09]], 6), C.brass, { p: [-0.045, 0.288, 0], ao: false });
+      } else { t.add(cyl(0.13, 0.12, 0.05, 10), q.dark, { p: [-0.03, 0.12, 0], ao: false }); t.add(ring(0.14, 0.014, 12, 3), q.band, { p: [-0.03, 0.13, 0], ao: false }); }
+      paintOn(t, q.band, [[-0.03, -0.1], [0.03, -0.085], [0.03, 0.085], [-0.03, 0.1]], 0.145, 0.128, 0); scope(t, q, 0.13, 0.12, -0.11);
+      if (bustle) { t.add(box(0.11, 0.075, 0.24, { c: 0.012 }), q.paint, { p: [-0.255, 0.03, 0], ao: false }); hatch(t, q, -0.255, 0.105, 0.045, { man, open, r: 0.05, a: 2.6 }); roll(t, -0.335, 0.07, 0, 0.24, q.cloth, 0.034); this.helmet(t, q, [-0.25, 0.115, -0.08], [0, 0.3, 0]); }
+      t.add(box(0.08, 0.1, 0.13, { c: 0.014 }), q.bone, { p: [0.2, 0.04, 0], ao: false }); this.sign(t, q, [0.2, 0.146, 0], [0, 0, 0], 0.032);
     }, s);
     return gun === null ? [0.3, y + 0.095 * s[1], 0] : barrel(t, q, { y: y + 0.095 * s[1], L: 0.7, r: 0.026, x: 0.24 * s[0], ...gun });
   },
-  mound(h, q) { // salt drift with ribs in it
-    heap(h, 0x9b8c6c, 0xd9cfb4, 0.15, 5);
-    for (let i = 0; i < 5; i++) { const x = -0.3 + i * 0.1; h.add(sweep([[x, 0.02, 0.53], [x - 0.03, 0.15, 0.565], [x + 0.01, 0.24, 0.48], [x + 0.03, 0.22, 0.39]], 0.022, 0.008, { seg: 4, steps: 6 }), 0xe0d6bc, { ao: false }); }
-    h.group([0.42, 0.13, -0.36], [0, 0.7, 0.1], () => { h.add(ball(0.06, 7, 5), 0xe0d6bc, { s: [1.3, 0.75, 0.9], ao: false }); h.add(box(0.1, 0.03, 0.05), 0xd2c6a8, { p: [0.08, -0.03, 0], ao: false }); h.sides(e => paintOn(h, C.bore, ngon(0.016, 5), 0.045, 0.045, e * 0.024, [0, 0, -0.5])); });
-    h.add(box(0.36, 0.014, 0.1, { c: 0.004 }), 0xb9a988, { p: [-0.42, 0.12, -0.28], r: [0.1, 0.7, 0.25], ao: false });
+  mound(h, q) { // a ring of fallen mud brick with the drift over it, two blades standing in it
+    heap(h, 0x9b7c4c, 0xd9bd8a, 0.13, 5);
+    for (let i = 0; i < 11; i++) { const a = i / 11 * TAU + 0.2, R = 0.49 + (i % 2) * 0.03; if (i % 5 === 3) continue; h.add(box(0.13, 0.07, 0.09, { c: 0.012 }), i % 3 ? 0xb99462 : 0xd2b482, { p: [cos(a) * R, 0.085, sin(a) * R], r: [(hash(i) - 0.5) * 0.4, -a + PI / 2, (hash(i + 4) - 0.5) * 0.3], ao: false }); }
+    h.sides(e => { sabre(h, [-0.34, 0.1, e * 0.44], [e * 0.5 + PI / 2 * e, 0, 1.05], { L: 0.36, w: 0.055, bend: 0.09, hilt: false }); });
+    for (let i = 0; i < 3; i++) h.add(prism(starPts(0.05, 4, 0.75, i), 0.02, { c: 0.004 }), SANDS.glaze, { p: [0.45 - i * 0.12, 0.135, 0.33 + i * 0.05], r: [0.4, i, -0.4], ao: false });
+  },
+  /* what every rider carries: a swallow-tailed pennon. It flies with the desert's wind, whichever way the hull turns */
+  dress(k, bp, q) {
+    if (k === 'j') return bp; const P = { a: [-0.3, 0.2, 0.26], c: [-0.36, 0.28, 0.14], d: [-0.02, 0.28, -0.26], g: [-0.2, 0.28, 0.2], h: [-0.36, 0.22, 0.16], i: [-0.44, 0.28, 0.2], l: [-0.16, 0.3, 0.24], k: [-0.46, 0.3, 0.24] }[k] || [-0.36, 0.3, 0.24], top = 0.88, L = 0.56, H = 0.31, f = new Kit(q.glow, [q.cloth, q.bone]);
+    bp.hull.add(cyl(0.011, 0.008, top + 0.03 - P[1], 5), C.brass, { p: P, ao: false }); bp.hull.add(lathe([[0.012, 0], [0.024, 0.02], [0.008, 0.045], [0, 0.085]], 6), SANDS.steel, { p: [P[0], top + 0.02, P[2]], ao: false });
+    const at = (u, v, e = 0) => { const w = 0.03 * sin(u * 6.5) * u, n = u * (1 - abs(2 * v - 1)) * 0.3 * u; return [u * L - n * L, -v * H * 0.42 + w + e - u * 0.05, v * H * 0.95 + w * 0.5 + e * 0.5]; }; // leaning back, so that it is seen from above
+    const strip = (c, v0, v1, e) => f.add(sheet(5, 2, (u, v) => at(u, lerp(v0, v1, v), e), () => [0.2, -9, -9]), c, { g: 0.42 }), mark = (c, pts, e) => f.add(flat(pts), c, { g: 0.5, r: [0.42, 0, 0], p: [0, e, 0] });
+    strip(q.cloth, 0, 1, 0); strip(q.bone, 0, 0.13, 0.004); strip(q.bone, 0.87, 1, 0.004); f.add(sheet(5, 2, (u, v) => at(u, v, -0.004), () => [0.2, 9, 9]), q.cloth, { g: 0.42 });
+    mark(q.bone, starPts(0.085, 8, 0.56).map(([x, z]) => [L * 0.34 + x, H * 0.5 + z]), 0.016); // only the star: sabres this small read as letters
+    bp.extra = { ...bp.extra, pennon: { kit: f, p: [P[0], top, P[2]], noShadow: true } }; const old = bp.anim;
+    bp.anim = c => { old?.(c); const m = c.x.pennon, g = min(1, abs(c.v) * 0.5); m.rotation.set(sin(c.t * 5.3 + c.seed) * 0.07, 0.1 + sin(c.t * 2.3 + c.seed) * (0.2 - g * 0.08) - (c.body.parent ? c.body.parent.rotation.y : 0), sin(c.t * 3.7 + c.seed) * 0.06, 'YXZ'); m.scale.x = 1 + sin(c.t * 7 + c.seed) * 0.03; }; return bp;
   },
 };
 
@@ -214,10 +228,10 @@ const heap = (h, lo, hi, H, n) => h.add(sheet(22, 5, (u, v) => { const a = u * T
 
 // ---------------------------------------------------------------- roles
 const start = (F, glow, biome) => {
-  const f = F.key, mud = { trench: 0xb4bda2, dune: 0xf4d9a0, pyre: 0x6a5a52 }[f], paint = mixHex(biome.paint, mud, { trench: 0.42, dune: 0.5, pyre: 0.25 }[f]);
-  const q = { F, glow, paint, lite: f === 'pyre' ? 0xa04c33 : mixHex(biome.paint, mud, 0.8), dark: mixHex(biome.trim, 0x8a8070, 0.12), mark: mixHex(biome.mark, 0xe8dcc0, f === 'dune' ? 0.05 : 0.25), band: mixHex(glow, paint, 0.3), oxide: 0xa04c33,
-    cloth: { trench: 0x7e7866, dune: 0xe2cfa4, pyre: 0x4a3c34 }[f], coat: { trench: 0x5c6254, dune: 0x9a8258, pyre: 0x5a3a2e }[f] };
-  const own = [paint, q.lite, q.band, q.mark]; return { q, h: new Kit(glow, own), t: new Kit(glow, own) };
+  const f = F.key, mud = { trench: 0xb4bda2, dune: 0x8fa878, pyre: 0x6a5a52 }[f], paint = mixHex(biome.paint, mud, { trench: 0.42, dune: 0.12, pyre: 0.25 }[f]);
+  const q = { F, glow, paint, lite: f === 'pyre' ? 0xa04c33 : mixHex(biome.paint, mud, f === 'dune' ? 0.55 : 0.8), dark: mixHex(biome.trim, 0x8a8070, 0.12), mark: mixHex(biome.mark, 0xe8dcc0, f === 'dune' ? 0.05 : 0.25), band: mixHex(glow, paint, 0.3), oxide: 0xa04c33, bone: SANDS.bone,
+    cloth: { trench: 0x7e7866, dune: SANDS.green, pyre: 0x4a3c34 }[f], coat: { trench: 0x5c6254, dune: 0xd8ccb0, pyre: 0x5a3a2e }[f] };
+  const own = [paint, q.lite, q.band, q.mark, ...(f === 'dune' ? [q.bone, SANDS.steel, C.brass, q.cloth] : [])]; return { q, h: new Kit(glow, own), t: new Kit(glow, own) };
 };
 const rock = (c, k = 0.012) => { c.body.rotation.z = clamp(c.accel * k, -0.05, 0.05); };
 
@@ -263,12 +277,13 @@ const ROLES = {
     return { hull: h, turret: t, tracks: tr, muzzle: [0.65, Y, 0], anim(c) { rock(c); c.inner.scale.setScalar(1 + c.tele * 0.03 * (1 + sin(c.t * 30) * 0.3)); } };
   },
   f(F, { q, h, t }) { // Bulwark: the plate's angular width is exactly the arc that turns shells
-    const tr = F.hull(h, q, { s: [0.8, 1, 0.92], sponsons: false }), half = FOES.f.shield, R0 = 0.43, R1 = 0.52, f = F.key, main = { trench: q.lite, dune: q.lite, pyre: mixHex(q.oxide, q.lite, 0.45) }[f], alt = { trench: 0x8a6248, dune: 0x7d8a78, pyre: 0x6a5f58 }[f];
+    const tr = F.hull(h, q, { s: [0.8, 1, 0.92], sponsons: false }), half = FOES.f.shield, R0 = 0.43, R1 = 0.52, f = F.key, main = { trench: q.lite, dune: q.lite, pyre: mixHex(q.oxide, q.lite, 0.45) }[f], alt = { trench: 0x8a6248, dune: SANDS.bone, pyre: 0x6a5f58 }[f];
     const door = hits => { const k = new Kit(q.glow, [main, q.band, q.mark]), N = 7, w = half / N, gone = { 3: [], 2: [5], 1: [1, 4, 5] }[hits], low = { 3: {}, 2: { 4: 0.36, 6: 0.42 }, 1: { 0: 0.38, 2: 0.3, 3: 0.4, 6: 0.28 } }[hits];
       for (let i = 0; i < N; i++) { const a = lerp(-half, half, (i + 0.5) / N), out = gone.includes(i), H = out ? (hits === 2 ? 0.24 : 0.14) : low[i] ?? 0.47 + (f === 'dune' ? (i % 2) * 0.05 : f === 'pyre' ? 0.02 : (i === 3) * 0.05);
         k.add(arcWall(R0, R1, H, w * (hits === 3 ? 0.98 : 0.92), 2, 0.026), i % 3 === 1 ? alt : main, { p: [0, 0.03, 0], r: [0, -a, 0] });
         if (out || low[i]) k.light(box(0.07, 0.01, 0.045, { c: 0 }), { p: [cos(a) * 0.475, H + 0.028, sin(a) * 0.475], r: [0, -a, 0], c: 0xb85a2a, g: 0.4 }); // torn edge, still hot
         else { if (f !== 'pyre') bolts(k, [-0.5, 0.5].map(e => [cos(a + e * w) * 0.475, H + 0.03, sin(a + e * w) * 0.475]), 0.017); else if (i < N - 1) { const b = a + w; weld(k, [[cos(b) * R1, 0.1, sin(b) * R1], [cos(b) * (R1 + 0.006), 0.3, sin(b) * (R1 + 0.006)], [cos(b) * 0.475, H + 0.03, sin(b) * 0.475]]); } }
+        if (f === 'dune' && !out && !low[i] && i % 3 === 0) k.add(prism(starPts(i === 3 ? 0.085 : 0.06, 8, 0.66), 0.022, { c: 0.006 }), C.brass, { p: [cos(a) * R1, 0.24, sin(a) * R1], r: [0, -a, -PI / 2], ao: false }); // star bosses
         if (i % 2 && !out) k.group([cos(a) * (R1 + 0.005), 0.2, sin(a) * (R1 + 0.005)], [0, -a, 0], () => gouge(k, 0, 0, 0, 0.03, [0, 0, -PI / 2])); }
       const spans = { 3: [[-1, 1]], 2: [[-1, 0.4], [0.72, 1]], 1: [[-1, -0.72], [-0.42, 0.14], [0.72, 1]] }[hits];
       for (const [u, v] of spans) { for (const y of [0.09, 0.34]) k.add(arcWall(R1 - 0.015, R1 + 0.026, 0.05, half * (v - u) / 2, 5, 0.012), q.dark, { p: [0, y, 0], r: [0, -half * (u + v) / 2, 0] }); }
@@ -283,7 +298,7 @@ const ROLES = {
       anim(c) { c.body.rotation.z = -min(1, abs(c.v)) * 0.012; for (let i = 1; i < 4; i++) c.x['plate' + i].visible = c.plate === i; } };
   },
   g(F, { q, h, t }) { // Augur: gun platform jacked up on four outriggers, a great ranging lens and a long rangefinder tube
-    const n = { trench: 4, dune: 6, pyre: 12 }[F.key];
+    const n = { trench: 4, dune: 8, pyre: 12 }[F.key];
     for (let i = 0; i < 4; i++) { const a = PI / 4 + i * PI / 2;
       h.group([0, 0, 0], [0, -a, 0], () => { h.add(prof([[0.1, 0.12], [0.5, 0.06], [0.55, 0.1], [0.5, 0.14], [0.1, 0.24]], 0.085), i % 2 ? q.paint : q.lite, { ao: false }); h.add(cyl(0.1, 0.075, 0.035, 8), q.dark, { p: [0.51, 0, 0], ao: false }); h.add(cyl(0.022, 0.022, 0.2, 6), C.ironPale, { p: [0.51, 0.02, 0], ao: false }); h.add(box(0.012, 0.014, 0.09, { c: 0 }), C.ironDark, { p: [0.51, 0.215, 0], r: [0, i, 0], ao: false }); }); }
     h.add(prism(ngon(0.31, n, n === 4 ? PI / 4 : 0), 0.18, { c: 0.02, tx: 0.86, tz: 0.86 }), q.paint, { p: [0, 0.12, 0], ao: false }); h.add(cyl(0.2, 0.18, F.ring - 0.28, 10), q.dark, { p: [0, 0.29, 0], ao: false });
@@ -297,13 +312,13 @@ const ROLES = {
     return { hull: h, turret: t, muzzle: m, anim(c) { c.inner.rotation.z = sin(c.t * 0.8 + c.seed) * 0.01 - c.tele * 0.02; } };
   },
   h(F, { q, h, t }) { // Shade: a light hull under a torn shroud, two slits looking out
-    const tr = F.hull(h, q, { s: [0.8, 0.86, 0.78], deck: false, skirts: false, sponsons: false }), Y = F.ring * 0.86, k = new Kit(q.glow), f = F.key, cl = { trench: 0x5e6064, dune: 0xa08c70, pyre: 0x33292a }[f], hi = { trench: 0xa9a9a4, dune: 0xe6d4b0, pyre: 0x6e5148 }[f];
+    const tr = F.hull(h, q, { s: [0.8, 0.86, 0.78], deck: false, skirts: false, sponsons: false }), Y = F.ring * 0.86, k = new Kit(q.glow), f = F.key, cl = { trench: 0x5e6064, dune: 0x2b5a40, pyre: 0x33292a }[f], hi = { trench: 0xa9a9a4, dune: 0x5c8a68, pyre: 0x6e5148 }[f];
     // cloth height over the hull: flat on the deck, falling in folds to a torn hem
     const at = (a, d) => { const b = 0.8 / max(abs(cos(a)), abs(sin(a)), 0.8), R = b * (1 + 0.3 * (b - 0.8)), fold = 1 + 0.055 * sin(a * 11 + 1) * d * d, r = d * R * fold, y = (Y + 0.012) * (d < 0.68 ? 1 - 0.05 * d : lerp(0.966, 0.13, ((d - 0.68) / 0.32) ** 1.25)); return [cos(a) * r * (cos(a) < 0 ? 0.6 : 0.53), y, sin(a) * r * 0.45]; };
     k.add(sheet(32, 6, (u, v) => { const a = u * TAU, i = Math.round(u * 32) % 32, p = at(a, [1, 0.88, 0.76, 0.68, 0.4, 0.2, 0][Math.round(v * 6)]); if (v < 0.01) p[1] += (i % 3 === 1 ? 0.07 : 0) * hash(i) + (i % 9 === 4 ? 0.12 : 0) - 0.02; return p; }, () => [0, 0, 0]), cl, { tip: hi, ao: false });
     const over = (z0, x0) => [1, 0.86, 0.72, 0.5].map(d => { const p = at(atan2(z0, x0), d); return [p[0], p[1] + 0.012, p[2]]; });
     k.sides(e => { for (const x of [-0.75, 0.7]) k.add(sweep(over(e, x), 0.008, 0.008, { seg: 4, steps: 6 }), 0x8a7452, { ao: false }); });
-    if (f === 'dune') for (const x of [-0.36, -0.24, 0.24, 0.33]) paintOn(k, q.mark, rect(0.045, 0.36), x, Y + 0.004, 0, [0, 0.05, 0]); // awning stripes
+    if (f === 'dune') for (const x of [-0.36, -0.24, 0.24, 0.33]) paintOn(k, q.bone, rect(0.045, 0.36), x, Y + 0.004, 0, [0, 0.05, 0]); // awning stripes
     if (f === 'trench') for (let i = 0; i < 9; i++) paintOn(k, i % 2 ? 0x4b5140 : 0x807a62, ngon(0.05, 5, i), -0.38 + (i % 5) * 0.19, Y + 0.004 + i * 0.0005, (i % 3 - 1) * 0.14); // rags knotted in the net
     if (f === 'pyre') for (let i = 0; i < 5; i++) { paintOn(k, q.oxide, [[-0.05, -0.04], [0.05, -0.05], [0.06, 0.04], [-0.04, 0.05]], [-0.36, 0.3, -0.3, 0.26, -0.4][i], Y + 0.004, [-0.13, 0.12, 0.14, -0.14, 0][i], [0, i, 0]); k.light(flat(ngon(0.012, 5)), { p: [0.3 - i * 0.16, Y + 0.008, 0.17 * (i % 2 ? 1 : -1)], c: 0x9c4a22, g: 0.5 }); } // hide patched and singed
     const hood = sheet(16, 6, (u, v) => { const a = u * TAU, r = cos(v * PI / 2) ** 0.55 * (1 + 0.05 * sin(a * 6) * (1 - v)); return [cos(a) * r * 0.21 - 0.07 * v * v, sin(v * PI / 2) * 0.2 * (1 - 0.18 * (cos(a) < 0)), sin(a) * r * 0.17]; }, () => [0, 0.05, 0]);
@@ -329,7 +344,7 @@ const ROLES = {
     const f = F.key, tr = { L: f === 'dune' ? 0.44 : 0.4, H: f === 'dune' ? 0.19 : 0.14, w: 0.07, z: 0.14 }; trackFrame(h, { ...tr, wheels: 3 });
     h.add(box(0.32, 0.09, 0.2, { c: 0.012 }), q.paint, { p: [0, 0.07, 0] });
     if (f === 'trench') { h.add(prof([[-0.16, 0.14], [0.13, 0.14], [0.2, 0.17], [0.1, 0.25], [-0.16, 0.25]], 0.2), q.lite, { ao: false }); h.sides(e => h.add(box(0.36, 0.014, 0.08, { c: 0.004 }), q.paint, { p: [0, 0.155, e * 0.14], ao: false })); }
-    else if (f === 'dune') { h.add(cyl(0.095, 0.095, 0.3, 9), q.lite, { p: [-0.15, 0.2, 0], r: [0, 0, -PI / 2], ao: false }); for (const x of [-0.08, 0.08]) h.add(new THREE.CylinderGeometry(0.102, 0.102, 0.022, 9, 1, true), q.dark, { p: [x, 0.2, 0], r: [0, 0, PI / 2], ao: false }); }
+    else if (f === 'dune') { h.add(cyl(0.095, 0.095, 0.3, 9), q.bone, { p: [-0.15, 0.2, 0], r: [0, 0, -PI / 2], ao: false }); for (const x of [-0.08, 0.08]) h.add(new THREE.CylinderGeometry(0.102, 0.102, 0.022, 9, 1, true), q.dark, { p: [x, 0.2, 0], r: [0, 0, PI / 2], ao: false }); }
     else { h.add(casting(0.19, 0.13, 0.12, 0.27, 0.8, 0.7, 12), q.lite, { ao: false }); weld(h, [[-0.02, 0.2, -0.14], [0, 0.275, 0], [-0.02, 0.2, 0.14]]); }
     h.light(box(0.2, 0.012, 0.022, { c: 0 }), { p: [-0.02, f === 'trench' ? 0.25 : f === 'dune' ? 0.29 : 0.272, 0], g: 1.2 }); h.light(dome(0.036, 7, 3), { p: [0.03, f === 'trench' ? 0.25 : 0.275, 0], g: 1.35 }); h.sides(e => { h.light(ball(0.018, 5, 4), { p: [0.19, 0.16, e * 0.05], g: 1.2 }); h.add(sweep([[0.15, 0.13, e * 0.06], [0.23, 0.14, e * 0.07], [0.28, 0.12, e * 0.04]], 0.014, 0.008, { seg: 4, steps: 3 }), C.ironPale, { ao: false }); });
     h.add(cyl(0.05, 0.05, 0.07, 8), C.wood, { p: [-0.2, 0.2, -0.035], r: [PI / 2, 0, 0], ao: false }); cable(h, [[-0.22, 0.22, 0], [-0.3, 0.12, 0.03], [-0.34, 0.02, -0.03]]); paintOn(h, q.band, rect(0.05, 0.13), -0.1, f === 'trench' ? 0.254 : 0.3, 0);
@@ -367,5 +382,5 @@ const ROLES = {
 };
 const ngonDisc = r => flat(ngon(r, 7));
 
-const army = F => Object.fromEntries(Object.entries(ROLES).map(([k, f]) => [k, (glow, biome) => f(F, start(F, glow, biome))]));
+const army = F => Object.fromEntries(Object.entries(ROLES).map(([k, f]) => [k, (glow, biome) => { const o = start(F, glow, biome), bp = f(F, o); return F.dress ? F.dress(k, bp, o.q) : bp; }]));
 export const ARMIES_A = { trench: army(T.trench), dune: army(T.dune), pyre: army(T.pyre) };
