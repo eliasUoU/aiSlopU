@@ -164,7 +164,7 @@ async function openWeb(code, isHost, cb, opts) {
 
   function peerFor(id) {
     let f = far.get(id);
-    if (!f) { if (far.size >= MAX_PLAYERS + 4) return null; far.set(id, f = { id, pc: null, state: null, lobby: null, heard: 0, ice: [], sid: '' }); }
+    if (!f) { if (far.size >= MAX_PLAYERS + 4) return null; far.set(id, f = { id, pc: null, state: null, lobby: null, heard: 0, deaf: -1e9, ice: [], sid: '' }); }
     return f;
   }
   function useChannel(f, pc, ch) {
@@ -212,7 +212,7 @@ async function openWeb(code, isHost, cb, opts) {
     for (const f of far.values()) {
       if (f.state?.readyState === 'open' && f.state.bufferedAmount < 16384) try { f.state.send(text); } catch { /* closing */ }
       if (important && f.lobby?.readyState === 'open') try { f.lobby.send(text); } catch { /* closing */ }
-      if (!direct(f)) relay.push(f.id);
+      if (!direct(f) || now() - f.deaf < QUIET_MS) relay.push(f.id);
     }
     if (relay.length) tell({ t: 'doc', to: relay, d: doc });
   };
@@ -233,7 +233,7 @@ async function openWeb(code, isHost, cb, opts) {
         if (m.t === 'left') { const f = far.get(m.from); if (f && (m.bye || !direct(f))) { shut(f); if (isHost) far.delete(m.from); cb.left(m.from); } return; }
         const f = peerFor(m.from); if (!f) return;
         if (m.t === 'sig') signal(f, m.d);
-        else if (m.t === 'doc' && isObj(m.d) && data.length <= MAX_BYTES + 200) cb.doc(m.from, m.d);
+        else if (m.t === 'doc' && isObj(m.d) && data.length <= MAX_BYTES + 200) { f.deaf = now(); cb.doc(m.from, m.d); }   // the other side relays, so it does not hear us directly
       };
       sock.onclose = e => {
         clearTimeout(to);

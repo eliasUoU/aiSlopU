@@ -273,7 +273,8 @@ function enterPhase(r, p, seconds) {
 function tickPhase(dt) {          // solo and host only
   const r = run;
   r.left -= dt;
-  if (r.phase === 'card' && r.left <= 0) enterPhase(r, 'count', COUNT_S);
+  if (r.phase === 'card') { r.left -= lag; lag = 0; }      // the seconds spent on building the arena count as reading time
+  if (r.phase === 'card' && r.left <= 0 && (!R.busy || document.hidden || r.left < -SLOW_S)) enterPhase(r, 'count', COUNT_S);
   else if (r.phase === 'count') { showCount(r); if (r.left <= 0) enterPhase(r, 'play', 0); }
   else if (r.phase === 'play' && r.g.over) { r.phase = 'over'; r.left = OVER_S; onOver(r, r.g.over); }
   else if (r.phase === 'over' && r.left <= 0) settle(r);
@@ -891,11 +892,11 @@ function frame(dt) {
     A.music(run.below ? belowScore(run, foes) : scoreFor(MISSIONS[run.m - 1]), mood);
   }
 }
-let prevT = performance.now(), broken = 0;
+let prevT = performance.now(), broken = 0, lag = 0;        // lag: what a slow frame took beyond the longest step
 function loop(now) {
   requestAnimationFrame(loop);
   if (window.__gt.hold) return;
-  const dt = Math.min(0.1, Math.max(0, (now - prevT) / 1000)); prevT = now;
+  const took = Math.max(0, (now - prevT) / 1000), dt = Math.min(0.1, took); lag = Math.min(3, took) - dt; prevT = now;
   try { frame(dt); } catch (e) { if (broken++ < 5) console.error(e); }
 }
 // A hidden tab gets no frames, but a host must keep the room alive and a guest its place: a worker's timer is not throttled.
