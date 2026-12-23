@@ -306,3 +306,11 @@ button.picked { width: 100%; min-height: 48px; } button.picked:hover { backgroun
   .facts3 b { font-size: 25px; } .end.below .carried { max-height: 20vh; } .row.two-line { padding-bottom: 5px; }
 }
 .hud:not([hidden]):is([data-screen=map] *, [data-screen=pause] *) .h-thing { visibility: hidden; }
+
+/* ---------- at the cursor ---------- */
+.c-gun, .c-tip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; } .c-gun[hidden], .c-tip[hidden] { display: none; }
+.c-gun i { position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(#ffb454 var(--full), rgb(15 13 12 / .72) 0); -webkit-mask: radial-gradient(circle, transparent 16.5px, #000 17.5px 21.5px, transparent 22.5px); mask: radial-gradient(circle, transparent 16.5px, #000 17.5px 21.5px, transparent 22.5px); }
+.c-gun.dry i { background: repeating-conic-gradient(#e0563c 0 20deg, rgb(15 13 12 / .72) 20deg 40deg); }
+.c-gun b { position: absolute; left: 0; top: 25px; transform: translateX(-50%); font-size: 17px; line-height: 1; color: #ffe2b0; text-shadow: 0 0 3px #000, 0 1px 3px #000, 0 0 6px #000; font-variant-numeric: tabular-nums; }
+.c-tip { width: max-content; max-width: min(290px, 70vw); padding: 9px 12px 10px; background: rgb(15 11 8 / .95); border: 1px solid var(--rc); border-left-width: 4px; box-shadow: 0 6px 22px rgb(0 0 0 / .6); color: #e9dcc0; font-size: 16px; line-height: 1.32; }
+.c-tip b { color: var(--rc); font-size: 18px; } .c-tip small { margin-left: 8px; color: #b3a68c; } .c-tip p { margin: 3px 0 0; } .c-tip .bad { color: #f09a80; } .c-tip .cost { color: #f1cf86; }

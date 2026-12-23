@@ -15,6 +15,7 @@ function h(tag, props, ...kids) {
     if (k === 'class') el.className = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'style') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else if (k === 'tip') el.tip = v;
     else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v);
   }
   el.append(...kids.flat(9).filter(x => x != null && x !== false)); // strings become text nodes, never markup
@@ -183,7 +184,7 @@ export function createUI(root, handlers = {}) {
     return [...l.p.map((id, at) => ['p', id, l.pg[at] || 1, grade('p', id, l)]), ...r.sort((a, b) => b[3] - a[3] || a[1] - b[1])];
   }
   const LISTS = { w: GUNS, p: PASSIVES, r: ITEMS };
-  const sign = ([kind, id, n, g], cls = '') => h('span', { class: `sign g${g} ${cls}`, style: { '--rc': RARITY[g].css }, title: `${LISTS[kind][id].name}, ${RARITY[g].name.toLowerCase()}` }, icon(LISTS[kind][id].key), n > 1 && h('b', {}, String(n)), h('span', { class: 'sr' }, LISTS[kind][id].name));
+  const sign = ([kind, id, n, g], cls = '') => h('span', { tip: { name: LISTS[kind][id].name, grade: g, text: LISTS[kind][id].text, bad: LISTS[kind][id].bad },  class: `sign g${g} ${cls}`, style: { '--rc': RARITY[g].css } }, icon(LISTS[kind][id].key), n > 1 && h('b', {}, String(n)), h('span', { class: 'sr' }, LISTS[kind][id].name));
   const mateLine = p => h('li', {}, seal(p.slot), h('span', { class: 'nm' }, p.name || LIVERY[p.slot].name), h('span', { class: 'has' }, `${(CLASSES[p.load.cls] || CLASSES[0]).name}, ${(GUNS[p.load.w] || GUNS[0]).name}`), h('span', { class: 'signs' }, goods(p.load).map(g => sign(g))));
   const entry = (kind, id, n, g) => { const q = LISTS[kind][id]; return h('li', { class: 'entry' }, sign([kind, id, 1, g]), h('span', {}, h('b', {}, q.name + (n > 1 ? ' ×' + n : '')), h('small', {}, ' ' + RARITY[g].name), h('span', { class: 'what' }, q.text, q.bad && h('em', {}, ' ' + q.bad)))); };
   function carried(load, crew) {
@@ -650,6 +651,35 @@ export function createUI(root, handlers = {}) {
   };
   const pauseB = h('button', { type: 'button', class: 'h-pause', tabIndex: -1, 'aria-label': 'Pause', onclick: () => { pauseB.blur(); requestPause(); } }, svg('0 0 20 20', '<path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z"/>'));
   hudEl.append(h('div', { class: 'h-left' }, H.mission, H.lives, B.purse, h('div', { class: 'h-own' }, H.shells, H.mines, H.armor, h('div', { class: 'h-work' }, H.skill, H.arms), H.items)), h('div', { class: 'h-right' }, pauseB, B.mapB, H.foes, H.mates, H.ping), H.boss, B.card, H.out);
+  // ---------- at the cursor: the wait for the next shot, and what the pointer rests on. The hud lets the pointer through, so signs are found by where they are.
+  const ringEl = h('div', { class: 'c-gun', hidden: true, 'aria-hidden': 'true' }, h('i'), h('b')), tipEl = h('div', { class: 'c-tip', hidden: true, role: 'tooltip' }); let mouse = null, tipOf = null, lookAt = 0;
+  root.append(ringEl, tipEl);
+  addEventListener('pointermove', e => { mouse = e.pointerType === 'touch' ? null : { x: e.clientX, y: e.clientY }; }, true); document.documentElement.addEventListener('pointerleave', () => { mouse = null; });
+  function tip(t) {
+    const key = t ? [t.name, t.price, t.bad].join('|') : null;
+    if (key !== tipOf) { tipOf = key; tipEl.hidden = !t; if (t) { tipEl.style.setProperty('--rc', t.grade >= 0 ? RARITY[t.grade].css : '#d8d2c2'); tipEl.replaceChildren(h('b', {}, t.name), t.grade >= 0 ? h('small', {}, RARITY[t.grade].name) : '', h('p', {}, t.text), t.bad ? h('p', { class: 'bad' }, t.bad) : '', t.price > 0 ? h('p', { class: 'cost' }, `Costs ${t.price} scrap`) : ''); } }
+    if (!t || !mouse) return;
+    const w = tipEl.offsetWidth, k = tipEl.offsetHeight;
+    tipEl.style.transform = `translate(${Math.round(mouse.x + 26 + w > innerWidth ? mouse.x - w - 22 : mouse.x + 26)}px, ${Math.round(Math.max(4, Math.min(innerHeight - k - 4, mouse.y + 14)))}px)`;
+  }
+  let signTip = null;
+  function underMouse() {                          // ten looks a second are plenty
+    const t = performance.now(); if (t - lookAt < 100) return signTip; lookAt = t; signTip = null;
+    if (mouse) for (const el of root.querySelectorAll('.sign')) if (el.tip) { const b = el.getBoundingClientRect(); if (b.width && mouse.x >= b.left - 3 && mouse.x <= b.right + 3 && mouse.y >= b.top - 3 && mouse.y <= b.bottom + 3) { signTip = el.tip; break; } }
+    return signTip;
+  }
+  let inPlay = false;
+  function cursor(c) {
+    inPlay = !!c; const g = c?.gun, dry = g && g.shells < 1, wait = g && g.left > 0.03 && g.full >= 0.12;
+    if (ringEl.hidden !== !(dry || wait)) ringEl.hidden = !(dry || wait);
+    if (dry || wait) {
+      ringEl.style.transform = `translate(${c.x}px, ${c.y}px)`; ringEl.classList.toggle('dry', !!dry && !wait);
+      ringEl.style.setProperty('--full', (wait ? Math.round(360 * (1 - g.left / g.full)) : 360) + 'deg');
+      const say = wait && g.full >= 0.7 ? g.left.toFixed(1) : ''; if (ringEl.lastChild.textContent !== say) ringEl.lastChild.textContent = say;
+    }
+    if (c) tip(underMouse() || c.thing);
+  }
+  (function still() { requestAnimationFrame(still); if (!inPlay) tip(underMouse()); })();                                     // pause, cards and menus
   const was = {};
   const changed = (k, v) => was[k] === v ? false : (was[k] = v, true);
   function pips(el, key, make, n, max, word) {
@@ -721,6 +751,6 @@ export function createUI(root, handlers = {}) {
   }
   function recordPair(i) { if (PAIRS[i] && !found.pairs.has(PAIRS[i].key)) { found.pairs.add(PAIRS[i].key); saveFound(); } }
 
-  return { show, hud, record, recordPair, toast, countdown, banner, meet, hasMet: k => met.has(k),
+  return { show, hud, cursor, get mouse() { return mouse; }, record, recordPair, toast, countdown, banner, meet, hasMet: k => met.has(k),
     get settings() { return { ...settings }; }, get name() { return playerName; }, get screen() { return current && current.name; } };
 }

@@ -1,7 +1,7 @@
 // GRAVETREAD arms: what every gun, passive arm and ability sounds like. Synthesised by the recipes below, nothing recorded.
 // ARMS[key] = { fire, travel?, bounce?, hit?, load?, loop? } for GUNS, { work, ready } for PASSIVES, and procession, ram, slip, burrow, pair.
 // A cue is { name, takes, vol, send, at?, grain? }: name is the baked sound (foley.js), at = seconds after the event.
-import { SR, op, ring, hiss, sheet, steel, loose, noiseBody as body, stone, rip, blast, fall, swell, seam, shelve } from './foley.js';
+import { SR, op, ring, hiss, sheet, steel, loose, noiseBody as body, stone, rip, blast, cannon, fall, swell, seam, shelve } from './foley.js';
 import { GUNS, PASSIVES } from './items.js';
 
 const TAU = Math.PI * 2;
@@ -39,10 +39,9 @@ function voices(d, at, dur, r, freqs, rise, env, [f1, f2]) {
 
 // ------------------------------------------------------------------ the recipes: [takes, seconds, loudness, fill(d, rnd, take)]
 const R = {
-  // Mourner: iron, heavy, dry. A door slammed under water and the breech falling to.
-  'mourner.fire': [4, 0.55, 0.148, (d, r, i) => { const m = [1, 0.95, 1.05, 0.98][i];
-    snap(d, 0, r, 700, 1.4, 0.004); body(d, 0, r, { f: 86 * m, a: 2.1, tau: 0.075 }); thump(d, 0, 150 * m, 47 * m, 0.7, 0.07, 3); hiss(d, 0, 0.2, r, { type: 'lp', f: t => 1900 * Math.exp(-t * 24) + 200, q: 0.8, a: fall(2.6, 0.032) }); hiss(d, 0, 0.12, r, { f: 760, q: 1, a: fall(1.3, 0.018, 0.0006) });
-    steel(d, 0.002, r, { f: 104 * m, a: 0.75, n: 40, tau: 0.075, top: 1500, aspect: 1.7, curve: 3 }); body(d, 0.125 + i * 0.006, r, { f: 125, a: 0.35, tau: 0.02 }); steel(d, 0.125 + i * 0.006, r, { f: 260 * m, a: 0.2, n: 18, tau: 0.03, top: 1700 }); }],
+  // Mourner: a tank gun. The blast, the push in the chest, the roll of it over the field, and the barrel sliding home.
+  'mourner.fire': [4, 1.35, 0.185, (d, r, i) => { const m = [1, 0.95, 1.05, 0.98][i];
+    cannon(d, 0, r, { size: 0.95 / m, a: 1.5 }); steel(d, 0.004, r, { f: 104 * m, a: 0.35, n: 30, tau: 0.07, top: 1500, aspect: 1.7, curve: 3 }); body(d, 0.15 + i * 0.006, r, { f: 120, a: 0.4, tau: 0.025 }); steel(d, 0.15 + i * 0.006, r, { f: 230 * m, a: 0.16, n: 18, tau: 0.035, top: 1700 }); }],
   // the breech thrown open, and the case on the floor: only in your own hull
   'mourner.load': [4, 0.75, 0.06, (d, r, i) => { const m = [1, 0.94, 1.06, 0.98][i]; steel(d, 0, r, { f: 240 * m, a: 0.8, n: 24, tau: 0.04, top: 2200, curve: 2 }); body(d, 0, r, { f: 130, a: 0.6, tau: 0.02 }); rip(d, 0.02, 0.06, r, { rate: () => 190, bands: [[900, 5, 0.6], [1500, 5, 0.4]], a: swell(0.5, 0.04, 0.06) }); brass(d, 0.13, r, 880 * m, 0.6); body(d, 0.47, r, { f: 118, a: 0.9, tau: 0.025 }); steel(d, 0.47, r, { f: 205 * m, a: 0.8, n: 26, tau: 0.05, top: 1900, curve: 2 }); }],
   // Nail: a riveter. Hammer on pin, no body at all, and a spit of compressed air.
@@ -153,6 +152,13 @@ const R = {
   'grade_weight': [2, 0.4, 0.1, (d, r, i) => thump(d, 0, 96 + i * 8, 41, 1, 0.09, 1.3)],
   'grade_glimmer': [4, 0.5, 0.035, (d, r, i) => { steel(d, 0.012, r, { f: [420, 370, 470, 395][i], a: 0.7, n: 34, tau: 0.09, top: 4600, aspect: 1.6 }); for (let k = 0; k < 3; k++) link(d, 0.05 + k * 0.045 + r() * 0.015, r, 1500 + r() * 700, 0.3, 0.012); }],
 };
+/** Powder behind the other guns: [size, share, seconds, loudness, options]. Each keeps its own voice on top of it; the hose and the wicks burn no charge. */
+const POWDER = {
+  nail: [0.22, 0.16, 0.3, 0.165, { tail: 0.3 }], scatter: [0.5, 0.9, 1, 0.18, { crack: 2.4, tail: 0.5 }], skipper: [0.45, 0.28, 0.85, 0.16, { tail: 0.5 }], censer: [1.3, 0.55, 1.6, 0.17, { crack: 0.3 }], psalm: [0.7, 0.16, 1.2, 0.16, { tail: 0.6 }],
+  vigil: [2.4, 1.9, 2.8, 0.2, { tail: 1.3, crack: 1.4 }], mortar: [1.7, 0.6, 1.8, 0.18, { crack: 0.1, tail: 0.6 }], splitbell: [0.9, 0.35, 1.5, 0.145], gaff: [0.6, 0.2, 1, 0.155, { tail: 0.4 }],
+};
+for (const [k, [size, a, sec, lu, o]] of Object.entries(POWDER)) { const c = R[k + '.fire'], own = c[3]; R[k + '.fire'] = [c[0], Math.max(c[1], sec), lu, (d, r, i) => { cannon(d, 0, r, { size: size * [1, 1.07, 0.94, 1.03][i], a, ...o }); own(d, r, i); }]; }
+
 for (const [name, [n, sec, lu, fill]] of Object.entries(R)) shelve(name, [n, sec, { lu }, fill]);
 
 // ------------------------------------------------------------------ the Long Below: doors, things on the floor, the cart and the way down

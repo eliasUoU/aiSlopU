@@ -10,7 +10,7 @@ import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { createVoices } from './voices.js';
 import { createUI } from './ui.js';
-import { createInput } from './input.js';
+import { createInput, currentDevice } from './input.js';
 import { createNet, cleanName, inviteLink, joinCodeFromHash, onJoinHash } from './net.js';
 
 // Inside claude.ai the page runs in a frame and cannot see its own public address, so invites use this one.
@@ -835,6 +835,23 @@ function startAttract() {
 }
 
 // ---------- frame loop ----------
+/** What belongs at the cursor: the wait for the next shot (and for a shell, when all are in the air), and the thing under the pointer. */
+const gunWait = { left: 0, full: 0 };
+function atCursor(v, me, st, aimAt) {
+  const pad = currentDevice() === 'pad', p = pad ? null : U.mouse, by = p ?? (me && st && pad ? R.project(aimAt?.x ?? me.x + Math.cos(me.ta) * 2.2, aimAt?.y ?? me.y + Math.sin(me.ta) * 2.2, 0.45) : null);
+  if (!by) return null;
+  let gun = null, thing = null;
+  if (st) {
+    const left = Math.max(0, guest && !st.lob && !st.flame ? guest.cd : me.cd);
+    if (left > gunWait.left + 0.02) gunWait.full = left; gunWait.left = left;
+    gun = { left, full: Math.max(gunWait.full, 0.01), shells: st.flame ? 1 : Math.max(0, st.shells + me.spare - me.shellsOut) };
+  }
+  if (p && run.below && v.things) {
+    let best = 38; for (const q of v.things) { const s = R.project(q.x, q.y, 0.5), d = Math.hypot(s.x - p.x, s.y - p.y); if (d < best) { best = d; thing = q; } }
+    if (thing) { const i = D.thingInfo(thing, me, v.bank ?? run.below, null); thing = { name: i.name, grade: i.rarity, text: i.text, bad: [i.itemBad, i.deal && i.deal.text + ' ' + (i.deal.bad ?? '')].filter(Boolean).join(' '), price: i.price }; }
+  }
+  return { x: by.x, y: by.y, gun, thing };
+}
 let hudBoss = null;
 function drawHud(v, slot) {
   const r = run, ps = v.tanks.filter(t => t.slot >= 0), me = ps.find(t => t.slot === slot), foes = v.tanks.filter(t => t.slot < 0 && t.alive), boss = foes.find(t => FOES[t.k].boss);
@@ -884,6 +901,7 @@ function frame(dt) {
   if (run.below) belowCues(v);
   R.frame({ tanks: v.tanks, shells: v.shells, mines: v.mines, embers: v.embers, t: v.t, mySlot: slot, aimLine: line, aimAt, attract: false, things: v.things, doors: v.doors, shaft: v.shaft }, paused && !run.coop ? 0 : dt);
   drawHud(v, slot);
+  U.cursor(playing && !paused && U.screen === 'hud' ? atCursor(v, me, alive ? statsOf(me) : null, aimAt) : null);
   if (playing && !paused) A.engine(alive ? Math.min(1, Math.hypot(input.mx, input.my)) : -1);
   if (playing && performance.now() - moodAt > 700) {   // the score leans in as danger grows
     moodAt = performance.now();

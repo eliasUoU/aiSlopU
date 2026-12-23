@@ -1,5 +1,5 @@
 import { SONGS } from './songs.js';
-import { steel, noiseBody, foley, VARIANTS, warm, bakeOne, shelve, has, Sketch } from './foley.js';
+import { steel, noiseBody, cannon, foley, VARIANTS, warm, bakeOne, shelve, has, Sketch } from './foley.js';
 import { WALLS, GROUND, MENU, SPOILS, steelOf } from './steel.js';
 import { ARMS, BELOW, SKILLS, soundsOf, gunArms, passiveArms } from './arms.js';
 import { ITEMS, GUNS as GUN_LIST, PASSIVES } from './items.js';
@@ -728,12 +728,14 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
   // ---------------- the guns of the armies as single buffers: (sketch, rnd, army), two takes each
   const FX = {};
   /** A foe's gun: the kind's own weight and breech under the army's report. */
-  const foeGun = k => [2, 'kvyzuw'.includes(k) ? 1.7 : 1.2, (v, r, b) => {
+  const foeGun = k => [2, 'kvyzuw'.includes(k) ? 2 : 1.3, (v, r, b) => {
+    const big = 'kvyzuw'.includes(k);
     const [f0, f1, len, nz] = GUNS[k], [shot, sl, ap, al, an] = ARMY[b], d = (1 + (r() - 0.5) * 0.08) * ap, l = len * al, low = Math.max(48, Math.sqrt(f0 * f1)) * d;
     noiseBody(v.d, 0, r, { f: low, a: 0.34, tau: l * 0.17 }); v.tone(Math.min(170, f0) * d, Math.max(26, f1 * d), l, 0.22, { fall: l * 0.45 });
     v.noise('lowpass', nz * an, 160, 0.8, l * 0.7, 0.4); v.noise('highpass', 900, 900, 0.7, 0.03, 0.3);
     steel(v.d, 0.003, r, { f: low * 1.5, a: 0.2, n: 30, tau: 0.07 + l * 0.12, top: 1500, aspect: 1.7, curve: 2 });      // barrel and breech
     v.play(shot, sl * (k === 'j' || k === 'l' ? 0.5 : 1), { rate: Math.pow(f0 / 142, 0.3) });
+    if (k !== 'j') cannon(v.d, 0, r, { size: big ? 1.4 : 0.7, a: big ? 0.62 : 0.5, crack: 0.8, tail: 0.8 });
     if (k === 'c') v.noise('bandpass', 3000 * d, 900, 3, 0.3, 0.34, { at: 0.004 });      // the bolt tears the air
     if (k === 'g') steel(v.d, 0.05, r, { f: 340 * d, a: 0.16, n: 18, tau: 0.07, top: 2600, aspect: 2.6 });
     if (k === 'h') v.noise('bandpass', 900, 380, 1.5, 0.4, 0.2, { at: 0.02, attack: 0.08 });
@@ -746,7 +748,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
   const fx = id => { const b = biome, name = `fx_${id}_${b}`; if (!has(name)) { const [n, sec, draw] = FX[id]; shelve(name, [n, sec, { raw: 1 }, (d, r) => draw(new Sketch(d, r), r, b)]); } return name; };
 
   // ---------------- the crew's own arms: sounds from arms.js, one baked buffer each
-  const PARTNER = 0.62, ARM_VOICES = 12;                 // the others' shots stand a little behind yours
+  const PARTNER = 0.57, ARM_VOICES = 12;                 // the others' shots stand a little behind yours
   const tanks = new Map(), hoses = new Map();            // tank id -> its last gun voice; tank id -> a burning hose
   const slotOf = ev => { const m = /^p([0-3])$/.exec(ev.id); return Number.isInteger(ev.slot) && ev.slot >= 0 ? ev.slot : m ? +m[1] : -1; };
   const isCrew = ev => ev.k === 'p' || typeof ev.k === 'number' || slotOf(ev) >= 0;

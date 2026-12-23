@@ -83,6 +83,23 @@ export function blast(d, at, r, { f0 = 92, f1 = 26, tau = 0.32, a = 1, top = 150
   op(() => { for (let i = Math.floor(at * SR), j = 0; i < n; i++, j++) { const t = j / SR; ph += TAU * (f1 + (f0 - f1) * Math.exp(-t * 11)) / SR; d[i] += a * Math.tanh(1.7 * Math.sin(ph)) * Math.min(1, t / 0.004) * Math.exp(-t / tau); } });
   hiss(d, at, tau * 4, r, { type: 'lp', f: t => 90 + top * Math.exp(-t / (tau * 0.45)), q: 0.8, a: fall(a * 1.5, tau * 0.75) });
 }
+/**
+ * A big gun or a charge: a steep pressure front, a chest-deep push without a note, the roar behind it rolling off, and the shot coming back from the walls.
+ * size 1 is a tank gun; larger is lower and longer. Everything is driven together into saturation, as a loud thing is in the ear.
+ */
+export function cannon(d, at, r, { size = 1, a = 1, crack = 1, tail = 1, drive = 1.5 } = {}) {
+  const n = Math.min(d.length - Math.floor(at * SR), Math.floor((0.35 + 1.25 * size * tail) * SR)); if (n < 1) return; const x = new Float32Array(n), z = Math.sqrt(size), dur = n / SR; let ph = 0, slow = 0;
+  hiss(x, 0, 0.08, r, { type: 'hp', f: 1100 / z, q: 0.7, a: fall(1.7 * crack, 0.006 * z, 0.0001) });                              // the front
+  hiss(x, 0, 0.5 * z, r, { type: 'lp', f: t => 320 / z + 4600 / z * Math.exp(-t * 20 / z), q: 0.6, a: fall(7, 0.055 * z, 0.0004) });    // muzzle blast
+  hiss(x, 0, 0.4 * z, r, { f: t => 210 / z + 420 / z * Math.exp(-t * 14), q: 0.7, a: fall(5, 0.07 * z, 0.001) });                         // what small speakers can still give of its weight
+  op(() => { for (let i = 0; i < n; i++) {                                                                                        // the push: a falling sub, its pitch shaken so that it never becomes a drum
+    const t = i / SR; slow += 0.02 * ((r() * 2 - 1) - slow); ph += TAU * (34 + 78 * Math.exp(-t * 19)) / z * (1 + 1.6 * slow) / SR;
+    x[i] += 1.15 * Math.tanh(2.4 * Math.sin(ph)) * Math.min(1, t / 0.0025) * Math.exp(-t / (0.12 * z));
+  } });
+  hiss(x, 0.02, dur, r, { type: 'lp', f: t => 170 / z + 900 / z * Math.exp(-t * 4.2 / z), q: 0.6, a: fall(2.6 * tail, 0.24 * z, 0.03) });     // the roar
+  for (const [t, g, f] of [[0.085, 0.7, 1100], [0.17, 0.45, 760], [0.31, 0.28, 480]]) hiss(x, t * z, 0.3, r, { type: 'lp', f, q: 0.6, a: fall(g * tail * 1.9, 0.045 * z, 0.008) });
+  op(() => { const i0 = Math.floor(at * SR); for (let i = 0; i < n; i++) d[i0 + i] += a * 1.6 * Math.tanh(drive * x[i] / 1.6); });
+}
 /** The same small vocabulary as a live Voice in audio.js (tone, noise, metal, play), written into a buffer instead of a graph. */
 export class Sketch {
   constructor(d, r) { this.d = d; this.r = r; }
@@ -250,6 +267,7 @@ const SHELF = {
 function gusts(d, r, f, a) { const p = r() * 6; hiss(d, 0, d.length / SR, r, { f: t => f * (1 + 0.35 * Math.sin(t * 0.9 + p) + 0.15 * Math.sin(t * 2.3)), q: 3.2, a: t => a * (0.55 + 0.3 * Math.sin(t * 0.9 + p) + 0.15 * Math.sin(t * 1.7 + 1)) }); }
 
 const LOOPS = /^(drive|tracks|air_)|_loop$/, done = new Map(), queue = [];
+{ const own = SHELF.cook[3]; SHELF.cook = [SHELF.cook[0], 2.4, { lu: 0.2 }, (d, r, i) => { cannon(d, 0, r, { size: 1.8, a: 1.6, crack: 0.35, tail: 1.1, drive: 1.6 }); own(d, r, i); }]; }      // a hull going up has its ammunition in it
 export const VARIANTS = Object.fromEntries(Object.entries(SHELF).map(([k, v]) => [k, v[0]]));
 /** Adds a sound from another module: [variants, seconds, level, fill]. A level given as { lu } is loudness (what the ear gets in its loudest tenth of a second), { raw } a plain factor, a number the peak. */
 export function shelve(name, entry) { SHELF[name] = entry; VARIANTS[name] = entry[0]; }
