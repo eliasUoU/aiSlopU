@@ -157,7 +157,7 @@ export function createShots(X) {
     const q = 1 - max(0, b.t) / CROW_S, out = min(1, q / .36), back = max(0, (q - .58) / .42), dx = b.x - b.x0, dy = b.y - b.y0, l = hypot(dx, dy) || 1, u = back > 0 ? 1 - back : out, e = u * u * (3 - 2 * u), bow = sin(e * PI) * min(1.6, l * .2) * b.side * (back > 0 ? -1 : 1);
     const x = b.x0 + dx * e - dy / l * bow, y = b.y0 + dy * e + dx / l * bow, h = PERCH[1] + sin(min(1, e * 1.02) * PI) * min(2.2, .6 + l * .16) + e * .45 + (out === 1 && !back ? .12 * sin(time * 30) : 0);
     let ax = x - (b.px ?? x), ay = y - (b.py ?? y); if (hypot(ax, ay) < .004) { ax = cos(b.dir || 0); ay = sin(b.dir || 0); } b.dir = atan2(ay, ax); b.px = x; b.py = y;
-    glyphs.add(G.DOT, x, .03, y, .3, D.black, 0, .5, .45); parts.now(K.CROW, x, h, y, cos(b.dir) * HALF, 0, sin(b.dir) * HALF, .5, D.tin, .75, 1, .5 + .49 * sin(time * 32 + b.side));
+    glyphs.add(G.DOT, x, .03, y, .16, D.black, 0, .5, .45); parts.now(K.CROW, x, h, y, cos(b.dir) * HALF * .5, 0, sin(b.dir) * HALF * .5, .26, D.tin, .75, 1, .5 + .49 * sin(time * 32 + b.side));
     if (out < 1 || back) { if (chance(dt, 26)) parts.add(K.SMOKE, x, h, y, 0, 0, 0, .35, .06, .02, D.tin, .3, .35); }
     if (out === 1 && !b.pecked) { b.pecked = true; feathers(b.x, .7, b.y, 6); sparks(b.x, .55, b.y, 14, 3, C.hot, null, PI, 2); flash(b.x, .55, b.y, .35, C.hot, 2); if (b.foe) jams.set(b.foe, 2 - CROW_S * .36); }
     if (b.t <= 0) b.px = b.py = undefined;

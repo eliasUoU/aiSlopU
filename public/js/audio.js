@@ -764,7 +764,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     const v = voice('arm' + c.name + slot, (o.prio ?? 5) + (own ? 0.5 : 0), own ? pan * 0.7 : pan, c.vol * (own ? 1 : PARTNER) / Math.sqrt(1 + 0.6 * near), c.send * (own ? 1 : 1.3), o.gap ?? 0.04);
     if (!v) return null;
     v.arm = true; v.own = own;
-    if (o.alone) { const last = tanks.get(slot); if (last && last.end > t && !last.stolen) last.hush(0.05); tanks.set(slot, v); }
+    if (o.alone) { const last = tanks.get(slot); if (last && last.end > t && !last.stolen) last.hush(0.16); tanks.set(slot, v); }       // the roar of the last shot runs into the next
     v.play(c.name, 1, { at: o.at, rate: (o.rate || 1) * (0.985 + rnd() * 0.03), dur: o.dur });
     return v;
   }
@@ -792,7 +792,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     const w = Number.isInteger(ev.w) && gunArms(ev.w) ? ev.w : 0, A = gunArms(w), slot = slotOf(ev), own = slot < 0 || slot === me;
     if (A === ARMS.ashhose) return hose(ev, pan);
     if (A === ARMS.mortar && again('mortar' + Math.round(num(ev.x, 0)) + ',' + Math.round(num(ev.y, 0)), 0.12)) return;
-    const v = arm(ev, pan, A.fire, { alone: true });
+    const v = arm(ev, pan, A.fire, { alone: true }); if (v && own) duck(0.22, 0.12);
     gild(v, gradeOf(ev));
     if (v && own && A.load && voices.size < 9) arm(ev, pan, A.load, { at: A.load.at, gap: A.load.gap, prio: 3 });
   }

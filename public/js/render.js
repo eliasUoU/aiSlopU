@@ -824,7 +824,7 @@ export function createRenderer(canvas, opts = {}) {
       if (e.small) { fx.glyph(fx.G_TAR, m.x, .022, m.y, .42, white, .3, m.id % 9, .8); fx.glyph(fx.G_POOL, m.x, .2, m.y, .12, fx.C.ember, .8 + .5 * sin(time * 13 + m.id)); continue; } // tar: no red, it spares the crew
       const b = m.hot ? .6 + .5 * sin(time * 30) : m.armed ? .32 + .16 * sin(time * 5) : .15; fx.glyph(fx.G_POOL, m.x, .022, m.y, m.hot ? 1.1 : .62, fx.C.red, b); }
     for (const [id, e] of mines) if (e.seen !== stamp) dropSmall(mines, id, e);
-    if (hand && !(hand.under > .5)) { const st = statsOf(hand); if (st.lob && v.aimAt) fx.aimBomb(hand, v.aimAt.x, v.aimAt.y, st.lob, !(hand.cd > 0) && !(hand.stun > 0)); else if (st.flame && v.aimLine) fx.aimFire(hand, st.flame, st.arc, !(hand.stun > 0)); }
+    if (hand && !(hand.under > .5)) { const st = statsOf(hand); if (st.lob && v.aimAt) fx.aimBomb(hand, v.aimAt.x, v.aimAt.y, st.lob * .45, !(hand.cd > 0) && !(hand.stun > 0)); else if (st.flame && v.aimLine) fx.aimFire(hand, st.flame, st.arc, !(hand.stun > 0)); }
   }
   /** What had burst, for the look of the blast: a Censer's pot or a small tar charge. The snapshot may already be without it, the scene is not yet. */
   function burstOf(x, y) { for (const e of shells.values()) if (e.w === 4 && hypot(e.m.root.position.x - x, e.m.root.position.z - y) < .9) return 'pot'; for (const e of mines.values()) if (e.small && hypot(e.m.root.position.x - x, e.m.root.position.z - y) < .3) return 'tar'; return undefined; }

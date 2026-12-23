@@ -755,11 +755,12 @@ function reward(g, p, banked, t) {
  * Explosion. dmg 2 (mines, Mites) hurts every tank in reach, 1 (bursting shells, bombs) only the other side. Breaks crates,
  * lights mines. Bosses shrug off their own. wide = extra reach against crates.
  */
-export function blast(g, x, y, r = BLAST_R, owner = '', dmg = 2, { extra = 0, wide = 0, banked = false } = {}) {
+export function blast(g, x, y, r = BLAST_R, owner = '', dmg = 2, { extra = 0, wide = 0, banked = false, shot = false } = {}) {
   g.events.push({ e: 'boom', x, y, r });
   const mild = dmg === 1; let hits = 0;
   for (const t of g.tanks) {
     if (!t.alive || Math.hypot(t.x - x, t.y - y) > r + (mild ? t.r - 0.2 : t.r > TANK_R ? t.r - TANK_R : 0)) continue;
+    if (shot && Math.hypot(t.x - x, t.y - y) > t.r + 0.1 * r) continue;   // the mortar's bomb has to come down on the hull; crates and mines feel the whole blast
     if (t.id === owner && FOES[t.k]?.boss) continue;
     if (mild && owner && isP(t.id) === isP(owner)) continue;
     if (hurt(g, t, dmg + (t.maxHp > 1 ? extra : 0), owner, banked)) hits++;

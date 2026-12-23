@@ -19,7 +19,7 @@ export const GUNS = [
   { key: 'psalm',    name: 'Twin Psalm',    rarity: 1, text: 'Two barrels, two shells side by side.' },
   { key: 'vigil',    name: 'Long Vigil',    rarity: 2, text: 'A long rifle. Its bolt goes through every foe in line. Very slow to load.' },
   { key: 'ashhose',  name: 'Ash Hose',      rarity: 1, text: 'A short breath of fire while you hold the trigger.' },
-  { key: 'mortar',   name: 'Grave Mortar',  rarity: 2, text: 'Lobs a bomb over walls to where you aim.' },
+  { key: 'mortar',   name: 'Grave Mortar',  rarity: 2, text: 'Lobs a bomb over walls to where you aim. Only a direct hit harms a hull.' },
   { key: 'splitbell',name: 'Splitbell',     rarity: 2, text: 'On its first bounce the shell breaks into three.' },
   { key: 'gaff',     name: 'Gaff',          rarity: 1, text: 'A barbed harpoon. Drags light foes to you and stuns heavy ones.' },
   { key: 'wicks',    name: 'Swarm of Wicks',rarity: 3, text: 'Three slow candles that seek the nearest foe.' },

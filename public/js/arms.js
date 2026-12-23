@@ -40,8 +40,8 @@ function voices(d, at, dur, r, freqs, rise, env, [f1, f2]) {
 // ------------------------------------------------------------------ the recipes: [takes, seconds, loudness, fill(d, rnd, take)]
 const R = {
   // Mourner: a tank gun. The blast, the push in the chest, the roll of it over the field, and the barrel sliding home.
-  'mourner.fire': [4, 1.35, 0.185, (d, r, i) => { const m = [1, 0.95, 1.05, 0.98][i];
-    cannon(d, 0, r, { size: 0.95 / m, a: 1.5 }); steel(d, 0.004, r, { f: 104 * m, a: 0.35, n: 30, tau: 0.07, top: 1500, aspect: 1.7, curve: 3 }); body(d, 0.15 + i * 0.006, r, { f: 120, a: 0.4, tau: 0.025 }); steel(d, 0.15 + i * 0.006, r, { f: 230 * m, a: 0.16, n: 18, tau: 0.035, top: 1700 }); }],
+  'mourner.fire': [4, 2.1, 0.23, (d, r, i) => { const m = [1, 0.95, 1.05, 0.98][i];
+    cannon(d, 0, r, { size: 1.6 / m, a: 2, crack: 2.4, tail: 1.15, drive: 1.9 }); steel(d, 0.004, r, { f: 104 * m, a: 0.35, n: 30, tau: 0.07, top: 1500, aspect: 1.7, curve: 3 }); body(d, 0.15 + i * 0.006, r, { f: 120, a: 0.4, tau: 0.025 }); steel(d, 0.15 + i * 0.006, r, { f: 230 * m, a: 0.16, n: 18, tau: 0.035, top: 1700 }); }],
   // the breech thrown open, and the case on the floor: only in your own hull
   'mourner.load': [4, 0.75, 0.06, (d, r, i) => { const m = [1, 0.94, 1.06, 0.98][i]; steel(d, 0, r, { f: 240 * m, a: 0.8, n: 24, tau: 0.04, top: 2200, curve: 2 }); body(d, 0, r, { f: 130, a: 0.6, tau: 0.02 }); rip(d, 0.02, 0.06, r, { rate: () => 190, bands: [[900, 5, 0.6], [1500, 5, 0.4]], a: swell(0.5, 0.04, 0.06) }); brass(d, 0.13, r, 880 * m, 0.6); body(d, 0.47, r, { f: 118, a: 0.9, tau: 0.025 }); steel(d, 0.47, r, { f: 205 * m, a: 0.8, n: 26, tau: 0.05, top: 1900, curve: 2 }); }],
   // Nail: a riveter. Hammer on pin, no body at all, and a spit of compressed air.
@@ -154,8 +154,8 @@ const R = {
 };
 /** Powder behind the other guns: [size, share, seconds, loudness, options]. Each keeps its own voice on top of it; the hose and the wicks burn no charge. */
 const POWDER = {
-  nail: [0.22, 0.16, 0.3, 0.165, { tail: 0.3 }], scatter: [0.5, 0.9, 1, 0.18, { crack: 2.4, tail: 0.5 }], skipper: [0.45, 0.28, 0.85, 0.16, { tail: 0.5 }], censer: [1.3, 0.55, 1.6, 0.17, { crack: 0.3 }], psalm: [0.7, 0.16, 1.2, 0.16, { tail: 0.6 }],
-  vigil: [2.4, 1.9, 2.8, 0.2, { tail: 1.3, crack: 1.4 }], mortar: [1.7, 0.6, 1.8, 0.18, { crack: 0.1, tail: 0.6 }], splitbell: [0.9, 0.35, 1.5, 0.145], gaff: [0.6, 0.2, 1, 0.155, { tail: 0.4 }],
+  nail: [0.22, 0.16, 0.3, 0.165, { tail: 0.3 }], scatter: [0.7, 0.8, 1.3, 0.2, { crack: 2.2, tail: 0.7 }], skipper: [0.8, 0.3, 1, 0.175, { tail: 0.5 }], censer: [1.3, 0.55, 1.6, 0.17, { crack: 0.3 }], psalm: [1.1, 0.2, 1.4, 0.17, { tail: 0.6 }],
+  vigil: [3, 1.1, 3.2, 0.23, { tail: 1.3, crack: 1.4 }], mortar: [2.2, 0.9, 2.2, 0.2, { crack: 0.1, tail: 0.6 }], splitbell: [0.9, 0.35, 1.5, 0.145], gaff: [1, 0.25, 1.2, 0.17, { tail: 0.4 }],
 };
 for (const [k, [size, a, sec, lu, o]] of Object.entries(POWDER)) { const c = R[k + '.fire'], own = c[3]; R[k + '.fire'] = [c[0], Math.max(c[1], sec), lu, (d, r, i) => { cannon(d, 0, r, { size: size * [1, 1.07, 0.94, 1.03][i], a, ...o }); own(d, r, i); }]; }
 
