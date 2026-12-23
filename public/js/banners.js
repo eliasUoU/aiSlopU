@@ -2,6 +2,7 @@
 // Everything here is made up: own layouts, own emblems, own strokes. No real flag, symbol, rune or star; keep it so (dev/CONTRACT.md, UPDATE 5).
 import * as THREE from 'three';
 import { rng } from './props.js';
+import { drawWaves } from './shore.js';
 
 const { sin, cos, min, max, abs, floor, hypot, PI } = Math, TAU = PI * 2;
 const pathOf = (g, p, close = true) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath(); };
@@ -43,9 +44,9 @@ const FIELD = {
     const red = '#74271f', pale = '#c3c4b6', sl = '#3c4a53', s = hang ? w : h * 1.15, b = hang ? h * .07 : h * .13, f = hang ? h * .8 : h * .76; g.fillStyle = red; g.fillRect(0, 0, w, h); g.fillStyle = sl; g.fillRect(0, 0, w, b); g.fillStyle = pale; g.fillRect(0, b, w, s * .025);
     const n = hang ? 13 : 21, u = w / n, base = f + s * .17; for (let i = 0; i < n; i++) { const x = (i + .5) * u, k = .06 + ((i * 7) % 5) * .038 + ((i * 3) % 4) * .022, t = base - s * k, l = ((i * 5) % 3 - 1) * u * .35; poly(g, [[x - u * .5, base + 2], [x + l, t], [x + u * .5, base + 2]], pale); if (i % 4 === 1) ink(g, [[x + l, t + s * .01], [x + l * 1.6, t - s * .07]], s * .011, pale); } g.fillStyle = pale; g.fillRect(0, base, w, h); g.fillStyle = '#74271f'; for (let i = 0; i < 4; i++) g.fillRect(w * (.06 + i * .25), base + s * (.03 + (i % 2) * .025), w * .15, s * .012); g.fillStyle = sl; g.fillRect(0, h - s * .06, w, s * .06);
     badge(g, 'rime', w * (hang ? .5 : .34), hang ? h * .42 : h * .4, s * (hang ? .29 : .2), pale, red); },
-  tide(g, w, h, hang) { // two waters under a rust hoist: verdigris over deep green, parted by three running waves
-    const a = '#4d7168', b = '#1c3533', rust = '#84472a', pale = '#c2bb97', y0 = h * (hang ? .6 : .66), s = min(w, h); g.fillStyle = a; g.fillRect(0, 0, w, h); const wave = (y, A) => { const p = []; for (let i = 0; i <= 60; i++) p.push([i / 60 * w, y + A * (abs(sin(i / 60 * PI * (hang ? 2.5 : 4))) * 2 - 1)]); return p; };
-    poly(g, [...wave(y0, s * .05), [w, h], [0, h]], b); for (let i = 0; i < 3; i++) ink(g, wave(y0 + s * .15 * i, s * .05), s * .035, i ? '#7d8a74' : pale);
+  tide(g, w, h, hang) { // two waters under a rust hoist: verdigris over indigo, a running wave between them, the lower one in rows of arcs
+    const a = '#4d7168', b = '#20304a', rust = '#84472a', pale = '#c2bb97', y0 = h * (hang ? .6 : .66), s = min(w, h); g.fillStyle = a; g.fillRect(0, 0, w, h); const wave = (y, A) => { const p = []; for (let i = 0; i <= 60; i++) p.push([i / 60 * w, y + A * (abs(sin(i / 60 * PI * (hang ? 2.5 : 4))) * 2 - 1)]); return p; };
+    poly(g, [...wave(y0, s * .05), [w, h], [0, h]], b); drawWaves(g, 0, y0 + s * .1, w, h, s * (hang ? .125 : .11), '#8f9c94', b); ink(g, wave(y0, s * .05), s * .035, pale);
     g.fillStyle = rust; if (hang) { g.fillRect(0, 0, w * .11, h); g.fillRect(w * .89, 0, w * .11, h); } else g.fillRect(0, 0, w * .13, h); g.fillStyle = pale; for (let i = 0; i < (hang ? 13 : 7); i++) { const y = (i + .5) * h / (hang ? 13 : 7); disc(g, hang ? w * .055 : w * .065, y, s * .02, pale); if (hang) disc(g, w * .945, y, s * .02, pale); }
     badge(g, 'tide', w * (hang ? .5 : .56), h * (hang ? .33 : .36), s * (hang ? .31 : .29), pale, a); },
   dune(g, w, h, hang) { // bleached ochre inside a stepped teal border, like a carpet

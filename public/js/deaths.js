@@ -6,11 +6,35 @@ import { FOES, LIVERY, BIOMES, GRID_W, GRID_H } from './const.js';
 import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, hash, mixHex, C, box, prism, ball, dome, sweep, cyl, lathe, Kit, ironMaterial } from './kit.js';
 import { makeWreck } from './models.js';
 import { rotAt } from './props.js';
+import { createCrew, wearOf } from './crew.js';
 
 const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 export const STYLES = ['toss', 'hatch', 'burn', 'split', 'through'];
 let gore = true;
 export const setGore = b => { gore = !!b; };
+
+/* ---------- what becomes of the crew ----------
+   One draw decides the whole death. audio.js has already taken a line out of its bag, if one is to be heard, and the line's mood leans on the draw: three times in four the picture fits the words.
+   moods: the lines it fits; w: how often it comes up; people: figures it needs from the pool (crew.js). 'blast' is one of the STYLES above, and nobody gets out. */
+export const SCENES = {
+  rush:    { w: 3, people: 1, moods: ['any', 'nodie'] },          // the lid flies, one to three climb out and run
+  torch:   { w: 1.6, people: 1, moods: ['fire', 'scream'] },      // a man on fire
+  furnace: { w: 1.6, people: 0, moods: ['fire', 'mother', 'air', 'scream'] }, // the hull burns from inside; hands at the hatch
+  stuck:   { w: 1.6, people: 0, moods: ['hatch', 'nodie'] },      // the lid jumps, but does not open; then the shells go
+  choke:   { w: 1.4, people: 1, moods: ['cough', 'air'] },        // on hands and knees out of thick smoke
+  drag:    { w: 1.4, people: 1, moods: ['leg', 'groan', 'mother'] },
+  blind:   { w: 1, people: 1, moods: ['blind', 'scream'] },
+  fetch:   { w: 1.4, people: 2, moods: ['any', 'leg'] },          // one is away, stops, and goes back for the other
+  blast:   { w: 2, people: 0, moods: [] },
+};
+const NAMES = Object.keys(SCENES), BLOODLESS = ['rush', 'rush', 'blast'], LEAN = .7;
+export const fits = (scene, mood) => !!SCENES[scene] && SCENES[scene].moods.includes(mood);
+/** The scene for a death. mood: the tag of the line being spoken, or null in silence. friend: your own side, who are spared the worst. room: free figures. */
+export function castScene(seed, { mood = null, blood = true, friend = false, room = 8 } = {}) {
+  const r = n => hash(seed * 7.7 + n * 4.3 + 91), pick = l => { let sum = 0; for (const n of l) sum += SCENES[n].w; let x = r(2) * sum; for (const n of l) if ((x -= SCENES[n].w) <= 0) return n; return l[l.length - 1]; };
+  const can = l => l.filter(n => SCENES[n].people <= room), all = can(friend ? ['rush', 'fetch'] : blood ? NAMES : BLOODLESS);
+  if (!all.length) return 'blast'; const fit = mood ? all.filter(n => fits(n, mood)) : all; return pick(fit.length && r(1) < LEAN ? fit : all);
+}
 
 /* ---------- the crew: long coats, scarves, plain round helmets. Nobody in particular. ---------- */
 const COATS = { trench: 0x7e8272, rime: 0xaeaca0, tide: 0x6c8088, dune: 0xa68c60, pyre: 0x8e6a52 };
@@ -72,10 +96,11 @@ function tear(geo) {
 /* ---------- one scene ----------
    o.seed picks the variant; o.style forces one. o.ta = turret yaw relative to the hull. o.fx = the effects facade (none: only the solid parts move).
    o.open(x, y) says whether a spot of floor is free, so nothing comes to rest inside a wall. */
-export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta = 0, fx = null, open = null, low = false, style = null } = {}) {
+export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta = 0, fx = null, open = null, low = false, style = null, crew: pool = null, mood = null, scene = null, away = null, sound = null } = {}) {
   if (k === 'j' || FOES[k]?.small) return null;
   const boss = !!FOES[k]?.boss, root = makeWreck(k, { cls, faction, whole: boss }), skin = rust(root, faction), u = root.userData, blood = gore, rn = n => hash(seed * 13.7 + n * 3.1);
-  const kind = boss ? 'boss' : STYLES.includes(style) ? style : u.turret ? STYLES[Math.floor(rn(0) * 5) % 5] : ['burn', 'split', 'through'][Math.floor(rn(0) * 3) % 3];
+  const friend = k === 'p', act = !pool || k === 'h' ? 'blast' : SCENES[scene] ? scene : castScene(seed, { mood, blood, friend, room: pool.room }), staged = act !== 'blast' && !boss, calm = !blood || friend;
+  const kind = boss ? 'boss' : staged ? 'crew' : STYLES.includes(style) ? style : u.turret ? STYLES[Math.floor(rn(0) * 5) % 5] : ['burn', 'split', 'through'][Math.floor(rn(0) * 3) % 3];
   const slot = typeof livery === 'number' ? livery : max(0, LIVERY.indexOf(livery)), coat = k === 'p' ? mixHex(LIVERY[slot & 3].main, 0x7a7266, .5) : COATS[faction] || COATS.trench;
   crewMat ||= ironMaterial({ roughness: .95, metalness: 0 }); crewMat.userData.uRim.value = .25;
   const S = crewParts(coat, k === 'p' ? 'p' + slot : faction), hull = u.hull, tur = u.turret, R = boss ? 1.9 : 1, top0 = min(u.top, boss ? 1.1 : .5);
@@ -83,8 +108,8 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
   const figure = g => { const m = add(g); m.scale.setScalar(SZ); return m; };
   const SZ = boss ? 1.2 : 1.3, man = (pose, legs) => blood ? { up: figure(S[pose]), lo: legs ? figure(S.lower) : null, px: 0, pz: 0, py: 0, dir: 0 } : null;
   let half = null; if (kind === 'split') { const g = tear(hull.geometry); hull.geometry = g[0]; half = new THREE.Mesh(g[1], hull.material); half.castShadow = half.receiveShadow = true; root.add(half); }
-  const falls = kind === 'through' || kind === 'split', crew = man(falls || boss ? 'sprawl' : 'brace', falls || boss), mate = boss ? man('sprawl', true) : null;
-  const drop = blood && !boss ? figure(kind === 'toss' && rn(1) < .5 ? S.boot : S.helmet) : null, hatch = !low && !boss && kind !== 'toss' && kind !== 'split' ? add(lid(), hull.material) : null;
+  const falls = kind === 'through' || kind === 'split', crew = staged ? null : man(falls || boss ? 'sprawl' : 'brace', falls || boss), mate = boss ? man('sprawl', true) : null;
+  const drop = blood && !boss && !staged ? figure(kind === 'toss' && rn(1) < .5 ? S.boot : S.helmet) : null, hatch = !low && !boss && kind !== 'toss' && kind !== 'split' ? add(lid(), hull.material) : null;
   const fly = { on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, w: 0, rest: .07 }, hf = { on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, w: 0, rest: .012 };
   let t = 0, prev = 0, started = false, X = 0, Y = 0, ca = 1, sa = 0, scale = 1, puff = 0, flick = 0, ooze = 0, dir = 0, dist = 0, landed = false, side = 1, base = 0, topY = top0;
   const px = (x, z) => X + scale * (x * ca - z * sa), py = (x, z) => Y + scale * (x * sa + z * ca), yaw = d => Math.atan2(sa, ca) + d;
@@ -103,7 +128,7 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
     started = true; X = root.position.x; Y = root.position.z; ca = cos(root.rotation.y); sa = -sin(root.rotation.y); scale = root.scale.x; side = rn(2) < .5 ? 1 : -1;
     const want = kind === 'toss' ? ta + PI + (rn(3) - .5) * 2 : side * PI / 2 + (rn(3) - .5) * 1.1; dist = boss ? 1.25 : kind === 'toss' ? .78 : .6;
     let d = pick(want, dist); if (d === null) { d = want; dist *= .45; } dir = d; if (tur) tur.rotation.set(0, -ta, 0);
-    if (!fx) return; const c = boss ? .8 : kind === 'toss' ? .95 : kind === 'split' ? .9 : kind === 'hatch' ? .62 : .42; fx.explosion(X, Y, c, fx.C.ember, boss ? 0 : 1);
+    if (pool) people(); if (!fx) return; const c = staged ? BLAST[act] : boss ? .8 : kind === 'toss' ? .95 : kind === 'split' ? .9 : kind === 'hatch' ? .62 : .42; fx.explosion(X, Y, c, fx.C.ember, boss ? 0 : 1);
     if (kind === 'toss') { fan(dir + PI, .85, 14, .3); fan(dir + PI / 2, .7, 8, .3); } else if (kind === 'split') { fan(dir, 1.35, 26, .25); fan(dir + PI, .8, 10, .25); }
     else if (kind === 'through') { fx.sparks(px(cos(dir) * .4, sin(dir) * .4), .4, py(cos(dir) * .4, sin(dir) * .4), 22, 7, fx.C.hot, yaw(dir), .35, 1.4); fan(dir, 1, 16, .35); }
     else if (kind === 'hatch') { fan(dir, .8, 14); fan(dir + 2.3, .65, 8, .28); }
@@ -113,7 +138,33 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
     const f = ss(s0, s1, t), jolt = max(0, 1 - t * 5) * .06; hull.scale.y = lerp(1, flat, f); hull.position.y = jolt - .012 * f; hull.rotation.x = u.tilt[0] * f + sin(t * 46) * jolt * .6; hull.rotation.z = u.tilt[1] * f;
     if (tur && kind !== 'toss') { tur.position.y = u.mid - (u.mid - .02) * (1 - flat) * f - .1 * f * (boss ? 1.6 : 1) + jolt * 1.6; tur.scale.set(1, lerp(1, .74, f), 1); tur.rotation.x = u.lean[0] * f; tur.rotation.z = u.lean[1] * f; topY = tur.position.y + (top0 - u.mid) * tur.scale.y; } else topY = kind === 'toss' ? .3 * hull.scale.y : top0 * hull.scale.y;
   }
+  /* who gets out, and when. The roles are played by crew.js; from here on the hull only burns behind them. */
+  function people() {
+    const wear = wearOf(faction, friend ? slot : -1), a = yaw(dir), send = (role, wait, o) => pool.spawn(X, Y, topY * scale, { role, wait, dir: a, away, wear, calm, owner: root, ...o }), many = low ? 1 : 1 + Math.floor(rn(7) * 2.6), fate = i => calm ? (rn(9 + i) < .3 ? 1 : 0) : Math.floor(rn(9 + i) * 2.99);
+    if (boss) { const n = low ? 2 : 4, hurt = !blood ? 'run' : fits('torch', mood) ? 'torch' : fits('choke', mood) ? 'choke' : fits('blind', mood) ? 'blind' : fits('drag', mood) ? 'drag' : rn(8) < .5 ? 'torch' : 'choke'; for (let i = 0; i < n; i++) { const d = yaw(dir + .7 + i * 1.7); send(i === 1 ? hurt : 'run', .5 + i * .45, { dir: d, fate: fate(i), reach: 1.35 }); } return; }
+    if (act === 'rush') for (let i = 0; i < many; i++) send('run', .28 + i * .42, { fate: fate(i), dir: a + i * .8 * side });
+    else if (act === 'torch') { send('torch', .26); if (!low && rn(7) < .4) send('run', .95, { fate: 0, dir: a + 2.2 * side }); }
+    else if (act === 'furnace') { if (blood) send('hands', .35); }
+    else if (act === 'choke') { send('choke', .4); if (!low && rn(7) < .35) send('choke', 1.5, { dir: a + 1.3 * side }); }
+    else if (act === 'drag') send('drag', .34);
+    else if (act === 'blind') send('blind', .32);
+    else if (act === 'fetch') { const first = send('back', .24), mate = first && send('mate', .85, { dir: a + .5 * side }); if (mate) { first.mate = mate; mate.mate = first; } }
+  }
   const play = {
+    crew() { // the hull behind the people: hit, open or jammed, and on fire as the scene asks
+      const blow = act === 'stuck' ? 2.35 : -1, jam = act === 'stuck' && t < blow, h = topY; settle(.15, .9, jam ? .8 : .5);
+      if (jam) { // somebody is hammering at it from below
+        const b = t > .4 ? max(0, sin(t * 10.5)) * (sin(t * 2.6 + 1) > -.55 ? 1 : .15) : 0; if (hatch) { hatch.visible = true; hatch.position.set(.02 * b, topY + .015 + .06 * b, 0); hatch.rotation.set(.22 * b * side, 0, .12 * b); } if (tur) tur.position.y += .008 * b;
+        if (fx && b > .5 && flick <= 0) { const q = rn(floor(t * 5)) * TAU; fx.fume(px(cos(q) * .13, sin(q) * .13), h * scale, py(cos(q) * .13, sin(q) * .13), .25, .5); if (t > 1.3) fx.jet(px(cos(q) * .1, sin(q) * .1), h * scale, py(cos(q) * .1, sin(q) * .1), yaw(q), .28, .8); }
+        if (fx) for (let i = 0; i < 5; i++) if (at(.6 + i * .3)) { fx.sparks(X, h * scale + .05, Y, 3, 1.2, fx.C.hot); sound?.('thump', X, Y); }
+        return; }
+      if (act === 'stuck') { if (at(blow)) { if (hatch) toss(hf, 0, topY, 0, dir + 1, 1.3, 5.2, 16); if (fx) { fx.explosion(X, Y, 1.05, fx.C.ember, 1); fx.debris(X, Y, 14, fx.C.iron, 5, .2); fx.decals.scorch(X, Y, 1, 0, .9); fx.shake(.42); } sound?.('cook', X, Y); fan(dir, 1, 14, .4); fan(dir + 2.4, .8, 10, .3); }
+        const s = t - blow, f = min(1, s / .5); if (tur) { tur.position.y += .9 * f * (1 - f); tur.rotation.y = -ta + .7 * side * f; tur.rotation.z += .28 * f; tur.position.x = .12 * f; } hull.rotation.x += .5 * f * (1 - f) * side; if (hatch) place(hatch, hf, 0); if (s < .9) jets(blow + .9, 0, topY, 0, 1.6); return; }
+      if (at(.1) && hatch) toss(hf, 0, topY, 0, dir + 2.4, .8, 3.4, 11); if (hatch) place(hatch, hf, 0); if (at(.22)) sound?.('lid', X, Y);
+      if (act === 'furnace') { jets(3.9, 0, h, 0, 1.15); if (fx && t < 3.4 && flick <= 0) { const i = floor(t * 9) % 3, q = i * TAU / 3 + seed; fx.jet(px(cos(q) * .33, sin(q) * .33), .22 * scale, py(cos(q) * .33, sin(q) * .33), yaw(q), .42 * (1 - t / 4.4), 1.6); } if (fx) for (let i = 0; i < 4; i++) if (at(.5 + i * .85)) fx.lights.flash(X, 1.1, Y, fx.C.ember, 26 - i * 4, .9, 5); }
+      else if (act === 'torch') { jets(2.2, 0, h, 0, .85); if (at(.3) && fx) fx.lights.flash(X, 1, Y, fx.C.ember, 20, 1.2, 4.5); }
+      else if (act === 'choke') { if (fx && t < 3.6 && puff2 <= 0) { puff2 = low ? .16 : .08; const q = rn(floor(t * 30)) * TAU, r = .15 + .3 * rn(floor(t * 30) + .5); fx.fume(px(cos(q) * r, sin(q) * r), h * scale * .8, py(cos(q) * r, sin(q) * r), 1.5, 1); fx.smoke(X, .12, Y, 1, .9, .5, 1.6, fx.C.char, .5, .15); } }
+      else jets(.6, 0, h, 0, .55); },
     toss() {
       settle(.05, .5, .44); const T = .78, f = min(1, t / T), h = tur.position; // the magazine goes; the turret takes the short way out
       const lie = u.lie, r = dist * f; if (t < T) { h.set(cos(dir) * r, lerp(u.mid, lie, f) + 4 * 1.25 * f * (1 - f), sin(dir) * r); tur.rotation.set(side * f * (PI * .92 + TAU), -ta + f * 1.4, f * .5); }
@@ -158,30 +209,34 @@ export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta
   function bail(m, t0, d) { if (!m || t < t0) return; const f = clamp((t - t0) / .55, 0, 1), s = ss(t0 + .6, t0 + 1, t), r = lerp(.35, 1.2, f) + .14 * s, y = lerp(top0 * .8, .055, f * f) + .5 * f * (1 - f); pose(m, cos(d) * r, y, sin(d) * r, d, lerp(.1, PI / 2, f), .25 * f * (1 - f) * 4, lerp(-.2, PI / 2, f)); if (at(t0 + .55) && fx) fx.thud(px(m.px, m.pz), py(m.px, m.pz), .2); }
   function helm(m, when, d) { if (!drop) return; if (t < when) { if (m.up.visible) wear(m); return; } if (at(when)) { fly.rest = .055; wear(m); const p = drop.position; toss(fly, p.x, p.y, p.z, d, .75, 1.3, 7); } place(drop, fly, PI * .86); }
   function place(m, f, lie) { m.visible = f.on; if (!f.on) return; m.position.set(f.x, f.y, f.z); if (f.w) m.rotation.set(m.rotation.x + f.w * prevDt, m.rotation.y + f.w * .3 * prevDt, 0); else m.rotation.x += (lie - m.rotation.x % TAU) * min(1, prevDt * 14); }
-  let prevDt = 0;
+  let prevDt = 0, puff2 = 0; const heat = !staged ? 1 : { furnace: 1.9, torch: 1.5, stuck: 1.3, choke: .5 }[act] || (mood === 'fire' ? 1.4 : .85);
   function jets(dur, x, h, z, k) { if (fx && t < dur && flick <= 0) fx.jet(px(x, z), h * scale, py(x, z), null, k * (1 - .5 * t / dur), 3.4 * k); }
 
-  const END = boss ? 4 : 2.35, OUT = boss ? 15 : 10;
-  return { root, kind, motion: boss ? 3.5 : 1.6,
+  const END = boss ? 4 : staged ? 4.6 : 2.35, OUT = boss ? 15 : 10;
+  return { root, kind, act, mood, motion: boss ? 3.5 : 1.6,
     update(dt) {
-      if (!started) begin(); prev = t; prevDt = dt; t += dt; if (t < 7) skin.cool(t); flick -= dt; ooze -= dt; puff -= dt;
+      if (!started) begin(); prev = t; prevDt = dt; t += dt; if (t < 7) skin.cool(t); puff2 -= dt; flick -= dt; ooze -= dt; puff -= dt;
       if (prev <= END) { step(fly, dt); step(hf, dt); play[kind](); }
       if (fx) { // a fire in the belly that burns down, and a column that thins
-        const f = 1 - t / OUT, hx = kind === 'split' ? .02 : 0, x = px(hx, 0), y = py(hx, 0), h = max(.12, topY * .8) * scale;
-        if (flick <= 0) { if (f > .25) fx.fire(x, h, y, R * (f - .15)); if (f > .3) fx.coal(x, h * .5, y, .34 * f * (.7 + .3 * sin(t * 17 + seed)), R); flick = low ? .09 : .05; }
+        const cold = staged && act === 'stuck' && t < 2.35 ? .35 : 1, f = 1 - t / OUT, hx = kind === 'split' ? .02 : 0, x = px(hx, 0), y = py(hx, 0), h = max(.12, topY * .8) * scale;
+        if (flick <= 0) { if (f > .25) fx.fire(x, h, y, R * heat * cold * (f - .15)); if (f > .3) fx.coal(x, h * .5, y, .34 * min(1.5, heat) * cold * f * (.7 + .3 * sin(t * 17 + seed)), R); flick = low ? .09 : .05; }
         if (puff <= 0) { fx.fume(x, h, y, max(0, f) * R, f); puff = lerp(.42, .11, max(0, f)) * (low ? 1.7 : 1); }
       }
       if (ooze <= 0) ooze = .09; return t < OUT; },
-    dispose() { root.removeFromParent(); skin.done(); } };
+    dispose() { pool?.leave(root); root.removeFromParent(); skin.done(); } };
 }
+const BLAST = { rush: .5, torch: .62, furnace: .85, stuck: .45, choke: .42, drag: .6, blind: .6, fetch: .5 }, floor = Math.floor;
 const _v = new THREE.Vector3();
 
 /* ---------- what stays on the floor: at most `cap` hulks; the oldest sinks away ---------- */
 export function createRemains(scene, cap = 10) {
-  const list = [];
+  const list = [], crew = createCrew(scene); let again = null, fresh = 0;
   const bury = i => { const e = list[i]; e.d ? e.d.dispose() : (e.root.removeFromParent(), e.skin.done()); list.splice(i, 1); };
-  return { list,
+  return { list, crew,
+    /** build(mood) -> [root, d, key]: a hull has just died. If its line is only known a moment later (the last foe never goes without words), recast() plays it anew before a frame was shown. */
+    stage(build, mood) { again = build; fresh = 0; this.add(...build(mood)); },
+    recast(mood) { const e = list[list.length - 1]; if (!again || !e?.d || fresh || !mood || e.d.mood === mood) return; bury(list.length - 1); this.add(...again(mood)); again = null; },
     add(root, d, key) { scene.add(root); list.push({ root, d, skin: d ? null : rust(root, key), age: 0, live: !!d, sink: 0 }); let n = 0; for (const e of list) if (!e.sink) n++; for (let i = 0; n > cap && i < list.length; i++) if (!list[i].sink) { list[i].sink = 1e-4; n--; } },
-    update(dt) { for (let i = list.length; i--;) { const e = list[i]; if (e.live) e.live = e.d.update(dt); if (e.skin && e.age < 7) e.skin.cool(e.age += dt); if (e.sink) { e.sink += dt / 1.4; if (e.sink >= 1) bury(i); else e.root.position.y = -.45 * e.sink * e.sink; } } },
-    clear() { while (list.length) bury(list.length - 1); } };
+    update(dt, tanks, fx) { fresh = 1; crew.update(dt, tanks, fx); for (let i = list.length; i--;) { const e = list[i]; if (e.live) e.live = e.d.update(dt); if (e.skin && e.age < 7) e.skin.cool(e.age += dt); if (e.sink) { e.sink += dt / 1.4; if (e.sink >= 1) bury(i); else e.root.position.y = -.45 * e.sink * e.sink; } } },
+    clear() { while (list.length) bury(list.length - 1); crew.clear(); again = null; } };
 }

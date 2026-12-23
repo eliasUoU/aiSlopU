@@ -79,8 +79,9 @@ export function createShots(X) {
   /** What every living shell shows each frame besides its model. big: loaded by the Tally Bones, it will burst. */
   function shell(s, e) {
     const foe = s.k !== 'p', v = hypot(s.vx, s.vy) || 1, ux = s.vx / v, uy = s.vy / v;
-    if (foe) { glyphs.add(G.DOT, s.x, .028, s.y, .34, D.red, 0, .5, .4); glyphs.add(G.POOL, s.x, .03, s.y, .62, D.red, .6 + .15 * flick(23, e.seed)); xray.add(G.DOT, s.x, .45, s.y, .1, D.red, .8); return; }
+    if (foe) { glyphs.add(G.DOT, s.x, .028, s.y, .34, D.red, 0, .5, .4); glyphs.add(G.POOL, s.x, .03, s.y, .62, D.red, .6 + .15 * flick(23, e.seed)); xray.add(G.DOT, s.x, .45, s.y, .1, D.red, .8); lights.hold(s.id, s.x, .6, s.y, D.red, 4.5, 3); return; }
     const w = s.w | 0, r = [.55, .4, .32, .55, .95, .42, .5, .5, .5, .62, .45, .5][w] || .5; glyphs.add(G.DOT, s.x, .028, s.y, r * .8, e.c, 0, .5, X.under()); glyphs.add(G.POOL, s.x, .03, s.y, r, w === GUN.censer ? C.ember : e.c, .55); if (w === GUN.censer) glyphs.add(G.POOL, s.x, .031, s.y, .5, e.c, .6); xray.add(G.DOT, s.x, .45, s.y, .1, e.c, .8);
+    if (w !== GUN.gaff) lights.hold(s.id, s.x, .6, s.y, w === GUN.censer ? C.ember : e.c, s.big || w === GUN.censer || w === GUN.vigil ? 8 : 4, 3.2);
     if (w === GUN.gaff) { const o = pose(s.owner); if (o) { const mx = o.x + cos(o.ta) * .6, my = o.y + sin(o.ta) * .6; if (hypot(mx - s.x, my - s.y) > .5) line(K.CHAIN, mx, .5, my, s.x - ux * .5, .45, s.y - uy * .5, .06, D.chain, .8, 1); } }
     if (w === GUN.wicks) { const f = flick(19, e.seed); tongue(s.x + ux * .08, .56, s.y + uy * .08, -ux * .55, .9, -uy * .55, .085, .34 + .08 * f, D.gold, 1.6, 0, (e.seed + time * .9) % 1); }
     if (s.big || s.burst && w !== GUN.censer) { for (let i = 0; i < 2; i++) { const q = time * 9 + i * PI; parts.now(K.GLOW, s.x + cos(q) * .24, .47, s.y + sin(q) * .24, 0, 0, 0, .085, C.hot, 2.2); } tongue(s.x - ux * .1, .46, s.y - uy * .1, -ux, .1, -uy, .15, .85 + .15 * flick(21, e.seed), C.flame, 1.3, 0, (e.seed + time * 1.3) % 1); }
@@ -103,10 +104,10 @@ export function createShots(X) {
       case GUN.ashhose: break;
       default: flash(x, h, y, .42, C.hot, 2.6, .09); cone(6, 5, .4, c); puff(3, .22, .4);
     }
-    if (L) lights.flash(x, .8, y, w === GUN.censer ? C.ember : c, L, L > 20 ? .2 : .14, 4.5 + L * .06); if (me) shake(.08);
+    if (L) lights.flash(x + ca * .25, .95, y + sa * .25, w === GUN.censer ? C.ember : D.gold, L * 2.1, L > 20 ? .24 : .17, 5 + L * .07); if (me) shake(.08);
   }
   function foeMuzzle(ev) { const { x, y } = ev, a = fin(ev.a), boss = FOES[ev.k]?.boss, k = boss ? 1.5 : 1, fast = (FOES[ev.k]?.shellSpeed || 0) >= 9;
-    flash(x, .47, y, .4 * k, C.hot, 2.4, .09); sparks(x, .46, y, 8 * k | 0, 5, D.red, a, .4, 1); smoke(x, .45, y, 4 * k | 0, .6, .26 * k, .9, D.soot, .5, .5); if (fast) bar(x, .47, y, x + cos(a) * .9, .47, y + sin(a) * .9, .06, .1, D.red, 2); lights.flash(x, .8, y, D.red, 11 * k, .14, 4.5); }
+    flash(x, .47, y, .4 * k, C.hot, 2.4, .09); sparks(x, .46, y, 8 * k | 0, 5, D.red, a, .4, 1); smoke(x, .45, y, 4 * k | 0, .6, .26 * k, .9, D.soot, .5, .5); if (fast) bar(x, .47, y, x + cos(a) * .9, .47, y + sin(a) * .9, .06, .1, D.red, 2); lights.flash(x + cos(a) * .25, .95, y + sin(a) * .25, D.yolk, 20 * k, .16, 5); }
   function bounce(ev, slot) {
     const { x, y } = ev, c = ev.k === 'p' ? livery(slot) : D.red;
     if (ev.w === GUN.splitbell && ev.k === 'p') { flash(x, .5, y, .7, D.gold, 2.6, .14); cracks(x, y, 5, .7, D.gold, 1.5, .3); for (let i = 0; i < 11; i++) { const a = random() * TAU, v = rnd(1.5, 4.5); shards.add(x, .5, y, cos(a) * v, rnd(2, 4.5), sin(a) * v, rnd(.1, .2), .03, rnd(.07, .15), i & 1 ? D.bronze : C.rust, rnd(1, 2)); } sparks(x, .5, y, 16, 4.5, D.gold, null, PI, 2.4); ring(x, y, .4, .1, 1.1, .35, D.bronze, 1.2); lights.flash(x, .8, y, D.gold, 16, .2, 5); return; }

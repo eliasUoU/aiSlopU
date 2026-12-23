@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { GUNS, PASSIVES, ITEMS, RARITY } from './items.js';
 import { looseArrays } from './gear.js';
-import { PI, TAU, sin, cos, min, max, hash, C, prism, ngon, box, lathe, cyl, ball, Kit, ironMaterial } from './kit.js';
+import { PI, TAU, sin, cos, min, max, hash, C, prism, ngon, box, lathe, cyl, ball, Kit, ironMaterial, lineMat, lineFor } from './kit.js';
+import { OUT, PREMUL } from './fx.js';
 
 const WAX = 0xe6d9b4, STEEL = 0xb9b4a6, BONE = 0xd8caa0, OAK = 0x6b4527, PALE = 0x8a7a5c, CLOTH = 0x4a1c16, STONE = 0x6e685c, DARK = 0x15120f, GOLD = 0xd9a83a, SOOT = 0x2a2522;
 const LISTS = { w: GUNS, p: PASSIVES, r: ITEMS }, GLOW = 0xffb060;
@@ -32,7 +33,7 @@ const BASES = {
   plinth: [.5, k => { k.add(prism(ngon(.42, 8, PI / 8), .08, { c: .02 }), STONE); k.add(lathe([[.28, 0], [.24, .06], [.22, .24], [.3, .32], [0, .32]], 8), 0x857c6c, { p: [0, .08, 0] }); k.add(prism(ngon(.36, 8, PI / 8), .06, { c: .018 }), 0x9a907c, { p: [0, .38, 0] }); for (let i = 0; i < 4; i++) bx(k, .05, .05, .02, C.brass, cos(i * PI / 2 + PI / 4) * .23, .2, sin(i * PI / 2 + PI / 4) * .23, [0, -i * PI / 2 + PI / 4, 0]); }],
   chest: [.36, k => { const o = 0x5c3f26; bx(k, .76, .26, .05, o, 0, 0, .22); bx(k, .76, .26, .05, o, 0, 0, -.22); for (const s of [-1, 1]) { bx(k, .05, .26, .42, o, s * .355, 0, 0); bx(k, .05, .28, .52, C.iron, s * .22, 0, 0); } bx(k, .7, .2, .4, DARK, 0, .01, 0); k.add(ball(.16, 7, 5), 0x8a7a5c, { p: [-.15, .16, 0], s: [1.2, .5, 1] }); k.add(ball(.16, 7, 5), 0x7a6a4c, { p: [.16, .15, .02], s: [1.2, .5, 1] }); // straw, and the lid thrown back
     k.group([0, .27, -.25], [-1.95, 0, 0], q => { bx(q, .78, .05, .46, o, 0, 0, .23); for (const s of [-1, 1]) bx(q, .05, .065, .47, C.iron, s * .22, 0, .23); }); bx(k, .12, .12, .03, C.brass, 0, .13, .245); }],
-  none: [.12, () => {}],
+  none: [.2, () => {}],
 };
 const SPIN = { scrap: .5, armor: .7, spare: .7, key: .9, life: .6 };
 const tag = (k, grade, [x, y, z]) => k.group([x, y, z], [-.6, 0, 0], q => { const c = RARITY[grade].color; q.add(cyl(.006, .006, .07, 4), C.brass, { p: [0, .055, 0] }); q.add(prism(ngon(.075, 4), .02, { c: .004 }), C.brass, { p: [0, 0, -.012], r: [PI / 2, 0, 0] }); q.add(prism(ngon(.056, 4), .02, { c: .004 }), c, { p: [0, 0, -.002], r: [PI / 2, 0, 0], g: .45 }); }, 1.35);
@@ -41,18 +42,24 @@ export function createPickups(scene) {
   const mat = ironMaterial({ roughness: .6 }), faint = ironMaterial(); mat.color.setScalar(1.45); mat.userData.uRim.value = 1.1; faint.color.setScalar(.35); faint.userData.uGlow.value = .25;
   const models = new Map(), bases = new Map(), live = new Map(), going = []; let kind = '', boards = null, sign = '', stamp = 0, first = true;
   const root = new THREE.Group(); scene.add(root);
+  /* What may be taken wears a thin bright outline in the colour of its rarity (bone for plain finds) and stands in a shaft of the same light. Foes and mines wear neither:
+     a foe's outline is black, a mine is low, red and without a shaft. All shafts are one draw. */
+  const TINT = [...RARITY.map(q => new THREE.Color(q.color).multiplyScalar(1.3)), new THREE.Color(0xf4e2b8).multiplyScalar(.8)], lines = TINT.map(c => lineMat(.03, c.clone().multiplyScalar(.8))), SHAFTS = 24;
+  const shaft = new THREE.InstancedMesh(new THREE.CylinderGeometry(.5, .4, 1.5, 18, 1, true).translate(0, .75, 0), new THREE.ShaderMaterial({ ...PREMUL, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying float vH, vF; varying vec3 vC; void main(){ vH = position.y / 1.5; vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); vF = abs(dot(normalize(normalMatrix * normal), normalize(p.xyz))); vC = instanceColor; gl_Position = projectionMatrix * p; }',
+    fragmentShader: `varying float vH, vF; varying vec3 vC; void main(){ float a = pow(1. - vH, 1.6) * (.25 + .75 * vF) * .34; gl_FragColor = vec4(vC * a, a * .35); ${OUT} }` }), SHAFTS); shaft.frustumCulled = false; shaft.renderOrder = 1; shaft.setColorAt(0, TINT[0]); shaft.count = 0; root.add(shaft); const SM = new THREE.Matrix4(), SC = new THREE.Color(); let shafts = 0;
   const geo = d => { const g = new THREE.BufferGeometry(); for (const [n, s] of [['position', 3], ['normal', 3], ['color', 3], ['glow', 1], ['uv', 2]]) g.setAttribute(n, new THREE.Float32BufferAttribute(d[n], s)); g.computeBoundingSphere(); return g; };
   function model(q) {
     const id = q.kind + (LISTS[q.kind] ? q.i : q.kind === 'scrap' ? (q.i > 5 ? 6 : q.i > 2 ? 3 : 1) : q.kind === 'spare' ? min(3, q.i) : ''); let g = models.get(id); if (g) return g;
     let d; if (LISTS[q.kind]) d = looseArrays(q.kind, q.i); if (!d) { const k = new PKit(); (FINDS[q.kind] || FINDS.scrap)(k, q.i || 1); d = k.d; }
     if (LISTS[q.kind]) { // bring it to the middle, and to a size that reads from above
-      const p = d.position, lo = [9, 9, 9], hi = [-9, -9, -9]; for (let i = 0; i < p.length; i++) { const a = i % 3; if (p[i] < lo[a]) lo[a] = p[i]; if (p[i] > hi[a]) hi[a] = p[i]; } const w = max(hi[0] - lo[0], hi[2] - lo[2]), h = hi[1] - lo[1], s = min(2, 1.08 / w, .9 / h);
+      const p = d.position, lo = [9, 9, 9], hi = [-9, -9, -9]; for (let i = 0; i < p.length; i++) { const a = i % 3; if (p[i] < lo[a]) lo[a] = p[i]; if (p[i] > hi[a]) hi[a] = p[i]; } const w = max(hi[0] - lo[0], hi[2] - lo[2]), h = hi[1] - lo[1], s = min(2.6, 1.4 / w, 1.12 / h);
       for (let i = 0; i < p.length; i += 3) { p[i] = (p[i] - (lo[0] + hi[0]) / 2) * s; p[i + 1] = (p[i + 1] - lo[1]) * s; p[i + 2] = (p[i + 2] - (lo[2] + hi[2]) / 2) * s; } }
     g = geo(d); models.set(id, g); return g;
   }
   function base(q, grade) {
     const type = q.deal ? 'altar' : q.price ? 'trestle' : !LISTS[q.kind] ? 'none' : kind === 'vault' || kind === 'boss' ? 'plinth' : q.grp ? 'chest' : 'none', id = type + (grade ?? ''); let b = bases.get(id); if (b) return b;
-    const k = new PKit(); BASES[type][1](k); if (grade !== null) type === 'none' ? (k.add(prism(ngon(.3, 9), .03, { c: .01 }), 0x4a4036), tag(k, grade, [0, .09, .32])) : tag(k, grade, { altar: [.27, .3, .3], trestle: [.33, .23, .27], plinth: [0, .4, .36], chest: [.2, .16, .27] }[type]);
+    const k = new PKit(); BASES[type][1](k); if (grade !== null) type === 'none' ? (k.add(prism(ngon(.52, 10), .05, { c: .02 }), 0x3a342e), k.add(prism([[-.46, -.24], [-.2, -.44], [.24, -.42], [.47, -.18], [.44, .22], [.2, .45], [-.24, .42], [-.45, .2]], .014, { c: .004 }), 0x17121a, { p: [0, .05, 0] }), k.add(new THREE.TorusGeometry(.43, .013, 3, 24).rotateX(PI / 2), RARITY[grade].color, { p: [0, .066, 0], g: .5 }), tag(k, grade, [0, .13, .47])) : tag(k, grade, { altar: [.27, .3, .3], trestle: [.33, .23, .27], plinth: [0, .4, .36], chest: [.2, .16, .27] }[type]);
     b = { h: BASES[type][0], type, geo: k.d.position.length ? geo(k.d) : null }; bases.set(id, b); return b;
   }
   const gradeOf = q => LISTS[q.kind] ? q.grade ?? LISTS[q.kind][q.i]?.rarity ?? 0 : null;
@@ -65,7 +72,7 @@ export function createPickups(scene) {
   const slots = 12, bg = new THREE.BufferGeometry(), bp = new Float32Array(slots * 12), bu = new Float32Array(slots * 8), bn = new Float32Array(slots * 12), bi = []; for (let i = 0; i < slots; i++) bi.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); bg.setAttribute('position', new THREE.BufferAttribute(bp, 3)); bg.setAttribute('normal', new THREE.BufferAttribute(bn, 3)); bg.setAttribute('uv', new THREE.BufferAttribute(bu, 2)); bg.setIndex(bi); bg.setDrawRange(0, 0);
   function hang(things) { const l = things.filter(q => q.price > 0).slice(0, slots), s = l.map(q => [q.id, q.price, q.x, q.y].join()).join('|'); if (s === sign) return; sign = s; if (l.length && !sheet) paint();
     if (!boards) { boards = new THREE.Mesh(bg, boardMat); boards.frustumCulled = false; root.add(boards); }
-    l.forEach((q, i) => { const w = .36, h = .5, y0 = .03, x = q.x - .1, z = q.y + .44, t = .22, n = min(79, q.price), u = n % 10 / 10, v = 1 - (Math.floor(n / 10) + 1) / 8; bp.set([x - w, y0, z + t, x + w, y0, z + t, x + w, y0 + h * .8, z, x - w, y0 + h * .8, z], i * 12); bu.set([u, v, u + .1, v, u + .1, v + .125, u, v + .125], i * 8); for (let k = 0; k < 4; k++) bn.set([0, .57, .82], i * 12 + k * 3); }); bg.setDrawRange(0, l.length * 6); for (const a of ['position', 'normal', 'uv']) bg.attributes[a].needsUpdate = true; boards.visible = l.length > 0; }
+    l.forEach((q, i) => { const w = .54, h = .75, y0 = .03, x = q.x - .08, z = q.y + .62, t = .33, n = min(79, q.price), u = n % 10 / 10, v = 1 - (Math.floor(n / 10) + 1) / 8; bp.set([x - w, y0, z + t, x + w, y0, z + t, x + w, y0 + h * .8, z, x - w, y0 + h * .8, z], i * 12); bu.set([u, v, u + .1, v, u + .1, v + .125, u, v + .125], i * 8); for (let k = 0; k < 4; k++) bn.set([0, .57, .82], i * 12 + k * 3); }); bg.setDrawRange(0, l.length * 6); for (const a of ['position', 'normal', 'uv']) bg.attributes[a].needsUpdate = true; boards.visible = l.length > 0; }
   const mesh = (g, m) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; };
   const drop = e => { root.remove(e.g); };
   return {
@@ -73,20 +80,22 @@ export function createPickups(scene) {
     /** A new room: nothing pops in or bursts, what lies there simply lies there. */
     room(k) { for (const e of live.values()) drop(e); live.clear(); for (const e of going) drop(e); going.length = 0; kind = k || ''; first = true; sign = ''; if (boards) { bg.setDrawRange(0, 0); boards.visible = false; } },
     /** Everything the kit ever draws, once, so that its programs link behind the first card. */
-    warm() { if (!sheet) paint(); const g = new THREE.Group(); g.add(new THREE.Mesh(bg, boardMat)); g.add(mesh(model({ kind: 'scrap', i: 1 }), mat)); g.visible = false; return g; },
-    sync(things, dt, t, fx) {
-      stamp++; for (const q of things || []) { let e = live.get(q.id); if (e && (e.kind !== q.kind || e.i !== q.i && q.kind !== 'scrap')) { drop(e); live.delete(q.id); e = null; }
-        if (!e) { const b = base(q, gradeOf(q)), g = new THREE.Group(), m = mesh(model(q), mat), s = b.geo ? mesh(b.geo, mat) : null; g.add(m); if (s) g.add(s); g.position.set(q.x, 0, q.y); root.add(g); e = { g, m, s, h: b.h, type: b.type, kind: q.kind, i: q.i, seen: 0, age: first ? 9 : 0, seed: hash(q.id * 3.1 + q.x) * 6, off: false }; live.set(q.id, e); }
-        e.seen = stamp; e.age += dt; e.x = q.x; e.y = q.y; e.price = q.price; e.g.position.set(q.x, 0, q.y); if (!!q.off !== e.off) { e.off = !!q.off; e.m.material = e.off ? faint : mat; if (e.s) e.s.material = e.off ? faint : mat; }
-        const pop = min(1, e.age / .25), loose = e.type === 'none' && !LISTS[q.kind], hold = q.hold || 0; e.m.position.y = e.h * (loose ? .5 : 1) + .03 * sin(t * 1.7 + e.seed) + .16 * hold; e.m.rotation.y = e.seed * (q.kind === 'w' ? .2 : 1) + t * (SPIN[q.kind] || .55) * (e.off ? 0 : 1); e.m.scale.setScalar(max(.01, pop * (2 - pop)) * (loose ? 1.45 : 1));
-        fx.glyph(fx.G_DOT, q.x, .019, q.y, loose ? .36 : .56, NONE, 0, .5, .5); if (!e.off && loose) fx.glyph(fx.G_POOL, q.x, .021, q.y, .62, LIT, .10 + .04 * sin(t * 2.2 + e.seed)); // a worn patch, a breath of light
-        if (hold > .02) fx.glyph(fx.G_HOLD, q.x, .03, q.y, .82, CHALK, 1, min(1, hold), 1); }
+    warm() { if (!sheet) paint(); const g = new THREE.Group(); g.add(new THREE.Mesh(bg, boardMat)); { const m = mesh(model({ kind: 'scrap', i: 1 }), mat); lineFor(m, lines[0]); g.add(m); } { const m = new THREE.InstancedMesh(shaft.geometry, shaft.material, 1); m.setColorAt(0, TINT[0]); g.add(m); } g.visible = false; return g; },
+    sync(things, dt, t, fx, tanks = []) {
+      stamp++; shafts = 0; for (const q of things || []) { let e = live.get(q.id); if (e && (e.kind !== q.kind || e.i !== q.i && q.kind !== 'scrap')) { drop(e); live.delete(q.id); e = null; }
+        if (!e) { const b = base(q, gradeOf(q)), g = new THREE.Group(), m = mesh(model(q), mat), s = b.geo ? mesh(b.geo, mat) : null; g.add(m); if (s) { s.scale.setScalar(b.type === 'none' ? 1 : 1.18); g.add(s); } const gr = gradeOf(q) ?? 4, line = lineFor(m, lines[gr]); m.renderOrder = 2; g.position.set(q.x, 0, q.y); root.add(g); e = { g, m, s, line, gr, near: 0, h: b.h * (b.type === 'none' ? 1 : 1.18), type: b.type, kind: q.kind, i: q.i, seen: 0, age: first ? 9 : 0, seed: hash(q.id * 3.1 + q.x) * 6, off: false }; live.set(q.id, e); }
+        e.seen = stamp; e.age += dt; e.x = q.x; e.y = q.y; e.price = q.price; e.g.position.set(q.x, 0, q.y); if (!!q.off !== e.off) { e.off = !!q.off; e.m.material = e.off ? faint : mat; e.line.visible = !e.off; if (e.s) e.s.material = e.off ? faint : mat; }
+        const pop = min(1, e.age / .25), loose = e.type === 'none' && !LISTS[q.kind], hold = q.hold || 0; let d = 9; for (const o of tanks) if (o.alive && o.slot >= 0) d = min(d, Math.hypot(o.x - q.x, o.y - q.y)); e.near += ((d < 1.9 ? 1 : 0) - e.near) * min(1, dt * 7); const beat = .5 + .5 * sin(t * 2.2 + e.seed), quick = .5 + .5 * sin(t * 7), glow = e.off ? 0 : (.72 + .28 * beat) * (1 - e.near) + (1 + .55 * quick) * e.near, C = TINT[e.gr]; e.m.position.y = e.h * (loose ? .5 : 1) + .045 * sin(t * 1.7 + e.seed) + .16 * hold; e.m.rotation.y = e.seed * (q.kind === 'w' ? .2 : 1) + t * (SPIN[q.kind] || .55) * (e.off ? 0 : 1); e.m.scale.setScalar(max(.01, pop * (2 - pop)) * (loose ? q.price ? 1.7 : 2 : q.price ? .84 : 1) * (1 + e.near * (.05 + .05 * quick)));
+        fx.glyph(fx.G_DOT, q.x, .019, q.y, loose ? .62 : .8, NONE, 0, .5, .62); if (glow) { fx.glyph(fx.G_POOL, q.x, .021, q.y, loose ? 1.0 : 1.45, C, (loose ? .4 : .46) * glow); // dark ground close by, light beyond it
+          if (shafts < SHAFTS) { const w = loose ? .62 : 1, a = pop * glow * (e.gr === 4 ? .8 : e.gr ? 1 : .75); shaft.setMatrixAt(shafts, SM.makeScale(w, loose ? .75 : 1, w).setPosition(q.x, e.h * .4, q.y)); shaft.setColorAt(shafts++, SC.copy(C).multiplyScalar(a)); } }
+        if (hold > .02) fx.glyph(fx.G_HOLD, q.x, .03, q.y, 1.0, CHALK, 1, min(1, hold), 1); }
+      shaft.count = shafts; shaft.visible = shafts > 0; if (shafts) { shaft.instanceMatrix.needsUpdate = true; shaft.instanceColor.needsUpdate = true; }
       for (const [id, e] of live) if (e.seen !== stamp) { live.delete(id); going.push(e); e.t = .22; if (fx) { fx.embers(e.x, e.h + .1, e.y, e.type === 'none' ? 6 : 14, .9, fx.C.hot); if (e.type !== 'none') fx.smoke(e.x, .15, e.y, 5, .7, .3, .8, fx.C.dust, .35, .3); } }
       for (let i = going.length - 1; i >= 0; i--) { const e = going[i]; e.t -= dt; const k = max(.01, e.t / .22); e.g.scale.setScalar(k); e.m.position.y += dt * 2.4; if (e.t <= 0) { drop(e); going.splice(i, 1); } }
       hang(things || []); first = false;
     },
     stats: () => ({ models: models.size, bases: bases.size }),
-    dispose() { scene.remove(root); for (const g of models.values()) g.dispose(); for (const b of bases.values()) b.geo?.dispose(); bg.dispose(); boardMat.dispose(); sheet?.dispose(); mat.dispose(); faint.dispose(); },
+    dispose() { scene.remove(root); for (const g of models.values()) g.dispose(); for (const b of bases.values()) b.geo?.dispose(); bg.dispose(); shaft.geometry.dispose(); shaft.material.dispose(); shaft.dispose(); for (const m of lines) m.dispose(); boardMat.dispose(); sheet?.dispose(); mat.dispose(); faint.dispose(); },
   };
 }
 const NONE = new THREE.Color(0), LIT = new THREE.Color(0xffc98a), CHALK = new THREE.Color(0xe8dcb8);

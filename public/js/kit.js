@@ -135,7 +135,7 @@ export class Kit {
       _p.fromBufferAttribute(P, i); const ly = _p.y; _p.applyMatrix4(_m); _n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
       _c.copy(base); if (end) _c.lerp(end, clamp((ly - lo) / (hi - lo || 1), 0, 1));
       if (!g) {
-        if (E && E.getX(i)) _c.setRGB(_c.r * 1.5 + 0.045, _c.g * 1.45 + 0.036, _c.b * 1.35 + 0.024);
+        if (E && E.getX(i)) _c.setRGB(_c.r * 1.8 + 0.085, _c.g * 1.75 + 0.074, _c.b * 1.62 + 0.056);
         if (ao) _c.multiplyScalar(lerp(0.38, 1, clamp(_p.y / 0.28, 0, 1)) * (_n.y < -0.3 ? 0.6 : 1));
       }
       d.position.push(_p.x, _p.y, _p.z); d.normal.push(_n.x, _n.y, _n.z); d.color.push(_c.r, _c.g, _c.b); d.glow.push(g);
@@ -185,16 +185,24 @@ export const dirtOf = (hex, k) => { mud.uMud.value.set(hex); mud.uMudK.value = k
 export function ironMaterial(opts = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: wornIron(), roughness: 0.7, metalness: 0.24, emissive: 0x000000, ...opts });
   m.userData.uGlow = { value: GLOW }; m.userData.uRim = { value: 0.5 }; m.userData.uRimC = { value: new THREE.Color(0.18, 0.13, 0.08) }; m.userData.uCloak = { value: 0 };
+  m.userData.uArmy = { value: [new THREE.Color(0), new THREE.Color(0), new THREE.Color(0)] }; m.userData.uArmyK = { value: 0 };
   m.onBeforeCompile = sh => {
-    sh.uniforms.uGlow = m.userData.uGlow; sh.uniforms.uRim = m.userData.uRim; sh.uniforms.uRimC = m.userData.uRimC; sh.uniforms.uCloak = m.userData.uCloak; Object.assign(sh.uniforms, mud);
+    sh.uniforms.uGlow = m.userData.uGlow; sh.uniforms.uRim = m.userData.uRim; sh.uniforms.uRimC = m.userData.uRimC; sh.uniforms.uCloak = m.userData.uCloak; sh.uniforms.uArmy = m.userData.uArmy; sh.uniforms.uArmyK = m.userData.uArmyK; Object.assign(sh.uniforms, mud);
     sh.vertexShader = 'attribute float glow; varying float vGlow; varying vec3 vObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vGlow = glow; vObj = position;');
-    sh.fragmentShader = `uniform float uGlow; uniform float uRim; uniform float uCloak; uniform vec3 uRimC,uMud; uniform float uMudK; varying float vGlow; varying vec3 vObj;
+    sh.fragmentShader = `uniform float uGlow; uniform float uRim; uniform float uCloak; uniform vec3 uRimC,uMud,uArmy[3]; uniform float uArmyK; uniform float uMudK; varying float vGlow; varying vec3 vObj;
      float gtH(vec3 p) { p = fract(p * vec3(.1031, .1130, .1370)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
      float gtN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.);
        return mix(mix(mix(gtH(i), gtH(i + e.yxx), f.x), mix(gtH(i + e.xyx), gtH(i + e.yyx), f.x), f.y), mix(mix(gtH(i + e.xxy), gtH(i + e.yxy), f.x), mix(gtH(i + e.xyy), gtH(i + e.yyy), f.x), f.y), f.z); }\n` + sh.fragmentShader
       // cloaking burns the hull away in patches: it stays opaque, so nothing inside it ever shows through
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n float burn = 1.0; if (uCloak > 0.004) { burn = gtN(vObj * 9.0) * 0.8 + 0.14 - uCloak; if (burn < 0.0) discard; }')
       .replace('#include <color_fragment>', `#include <color_fragment>\n diffuseColor.rgb *= 1.0 - 0.9 * min(vGlow, 1.0);
+       // army paint: the hull's own darks, middles and lights are pulled toward three colours picked against that army's ground (ARMY below). Strong role paint keeps its hue.
+       if (uArmyK > 0.) { float al = dot(vColor.rgb, vec3(.3, .55, .15)), hi = max(vColor.r, max(vColor.g, vColor.b)), sat = (hi - min(vColor.r, min(vColor.g, vColor.b))) / (hi + .01);
+         vec3 ap = mix(mix(uArmy[0], uArmy[1], smoothstep(.02, .14, al)), uArmy[2], smoothstep(.40, .95, al));
+         #ifdef USE_MAP
+           ap *= sampledDiffuseColor.rgb;
+         #endif
+         diffuseColor.rgb = mix(diffuseColor.rgb, ap, uArmyK * (1. - .75 * smoothstep(.62, .86, sat) * smoothstep(.06, .16, al)) * (1. - min(vGlow, 1.))); }
        // the worn sheet tells what the skin is: pale flecks are bare plate, its browns are scale, the rest is old paint. Mud climbs from the tracks in ragged tongues.
        float worn = 0., scale_ = 0., muddy = 0.;
        #ifdef USE_MAP
@@ -212,9 +220,34 @@ export function ironMaterial(opts = {}) {
   m.customProgramCacheKey = () => 'gravetread-iron';
   return m;
 }
+/* What each army is painted in, dark, middle and light: chosen to part it from the floor it fights on in brightness first, in hue second.
+   Bone on brown mud, tallow and moss on blue ice, red lead and cream on green water, petrol on pale sand, cold steel on slag. k: how far a hull goes there, b: the same for a boss, up: brightness of the whole hull, rim: strength of its rim light. */
+export const ARMY = {
+  trench: { c: [0x1c1814, 0xd2cba8, 0xfff8dc], k: 0.78, b: 0.45, up: 1.28 }, rime: { c: [0x10140e, 0xb85a1c, 0xf4e6c8], k: 0.78, b: 0.45, up: 1.15 }, tide: { c: [0x24120a, 0xe2641e, 0xffe2ae], k: 0.84, b: 0.55, up: 1.25 },
+  dune: { c: [0x080706, 0x0b2a30, 0x1f4c4c], k: 0.94, b: 0.7, rim: 0.45, up: 0.8 }, pyre: { c: [0x181412, 0xc6ced4, 0xf8fcff], k: 0.82, b: 0.45, up: 1.4 },
+};
+export const paintArmy = (m, a, boss) => { if (a?.rim) m.userData.uRim.value *= a.rim; m.color.setScalar(a && !boss ? a.up : 1); m.userData.uArmyK.value = a ? boss ? a.b : a.k : 0; if (a) a.c.forEach((h, i) => m.userData.uArmy.value[i].set(h)); };
+
+/* The dark contact line round a tank. The same shapes once more, pushed outward on the screen and drawn before every hull without writing depth: hulls cover all of it but the outside edge,
+   so no line ever shows inside a tank. */
+export const lineMat = (w, c) => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uW: { value: w }, uC: { value: new THREE.Color(c ?? 0x120f12) } },
+  vertexShader: 'uniform float uW; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); vec2 d = (normalMatrix * normal).xy; float l = length(d); gl_Position = projectionMatrix * p; gl_Position.xy += d / max(l, .25) * uW * vec2(projectionMatrix[0][0], projectionMatrix[1][1]); }',
+  fragmentShader: 'uniform vec3 uC; void main(){ gl_FragColor = vec4(uC, 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' });
+export const LINE = 1, HULL = 2; // renderOrder: the scene, then the lines, then the tanks
+const lines = [], lineGeos = new WeakMap(); export const LINE_W = 0.046;
+export const borrowLine = () => lines.pop() || lineMat(LINE_W), returnLine = m => { m.uniforms.uW.value = LINE_W; lines.push(m); };
+export function lineGeometry(geo) { // welds the corners, then leaves out every rivet and strap: only pieces longer than a tenth of a cell shape the outline
+  let g = lineGeos.get(geo); if (g) return g; const P = geo.attributes.position.array, N = geo.attributes.normal.array, n = P.length / 3, at = new Map(), id = new Int32Array(n), sum = [], up = [], lo = [], hi = [], q = v => Math.round(v * 500) + 2000;
+  const top = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  for (let i = 0; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], k = q(x) * 16777216 + q(y) * 4096 + q(z); let c = at.get(k); if (c === undefined) { at.set(k, c = up.length); up.push(c); sum.push([0, 0, 0]); lo.push([x, y, z]); hi.push([x, y, z]); } id[i] = c; for (let j = 0; j < 3; j++) sum[c][j] += N[i * 3 + j]; }
+  for (let i = 0; i < n; i += 3) for (let j = 1; j < 3; j++) { const a = top(id[i]), b = top(id[i + j]); if (a === b) continue; up[b] = a; for (let k = 0; k < 3; k++) { lo[a][k] = min(lo[a][k], lo[b][k]); hi[a][k] = max(hi[a][k], hi[b][k]); } }
+  const pos = [], nor = []; for (let i = 0; i < n; i += 3) { const a = top(id[i]); if (hypot(hi[a][0] - lo[a][0], hi[a][1] - lo[a][1], hi[a][2] - lo[a][2]) < 0.1) continue; for (let j = i; j < i + 3; j++) { const s = sum[id[j]], l = hypot(s[0], s[1], s[2]) || 1; pos.push(P[j * 3], P[j * 3 + 1], P[j * 3 + 2]); nor.push(s[0] / l, s[1] / l, s[2] / l); } }
+  g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); if (geo.boundingSphere) g.boundingSphere = geo.boundingSphere.clone(); lineGeos.set(geo, g); return g;
+}
+export function lineFor(mesh, mat) { const m = new THREE.Mesh(lineGeometry(mesh.geometry), mat); m.renderOrder = LINE; m.userData.outline = true; mesh.add(m); return m; }
 export const pools = { iron: [], cloth: [] };
 export const make = { iron: () => ironMaterial(), cloth: () => ironMaterial({ transparent: true, opacity: 0.72, roughness: 0.95, metalness: 0, depthWrite: false, map: null }) };
-export const borrow = kind => { const m = pools[kind].pop() || make[kind](); m.emissive.setRGB(0, 0, 0); m.userData.uGlow.value = GLOW; m.userData.uCloak.value = 0; return m; };
+export const borrow = kind => { const m = pools[kind].pop() || make[kind](); m.emissive.setRGB(0, 0, 0); m.userData.uGlow.value = GLOW; m.userData.uCloak.value = 0; m.userData.uArmyK.value = 0; m.color.setScalar(1); return m; };
 
 // ---------------------------------------------------------------- shared assemblies
 export const GLOW = 1.15; // resting ember strength; telegraphs climb well above it

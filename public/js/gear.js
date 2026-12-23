@@ -19,9 +19,11 @@ const SITES = [
 ];
 const WAX = 0xe6d9b4, STEEL = 0xb9b4a6, BLACK = 0x26232a, LEATHER = 0x6e4626, PAPER = 0xddcfa2, BONE = 0xd8caa0, GOLD = 0xd9a83a, SOIL = 0x4a3522, OAK = 0x6b4527, PEWTER = 0x8d9298, BRONZE = 0x9a6a34, RED = 0xa02c24, TAR = 0x15120f;
 
+// Gear is cleaner than the hull it hangs on: its lights and middles are a step brighter, its blacks stay black, so every part keeps an edge against the livery.
+const lifted = new Map(), lift = c => { let q = lifted.get(c); if (q === undefined) { const a = new THREE.Color(c), l = a.r * 0.3 + a.g * 0.55 + a.b * 0.15; lifted.set(c, q = l > 0.03 ? a.multiplyScalar(min(1.35, 0.95 / Math.max(a.r, a.g, a.b))).getHex() : c); } return q; };
 class GKit extends Kit { // hull parts keep the kit's ground shading, everything else is lit evenly
   constructor(glow, paint, ao) { super(glow, paint); this.ao = ao; }
-  add(geo, c, o = {}) { if (o.g > 0 && o.g <= 0.5 && TRIM.includes(c)) o = { ...o, g: o.g * 0.55 }; return super.add(geo, c, { ao: this.ao, ...o }); }
+  add(geo, c, o = {}) { if (!(o.g > 0) && !this.paint.includes(c)) c = lift(c); if (o.g > 0 && o.g <= 0.5 && TRIM.includes(c)) o = { ...o, g: o.g * 0.55 }; return super.add(geo, c, { ao: this.ao, ...o }); }
 }
 // ---------------------------------------------------------------- small shared shapes
 const bx = (k, w, h, d, c, x, y, z, r = [0, 0, 0], o) => k.add(box(w, h, d, { c: min(0.012, h * 0.3) }), c, { p: [x, y, z], r, ...o });
@@ -130,7 +132,7 @@ const lung = (c, s) => c.a >= 0 ? (c.a < 0.25 ? 1.5 - c.a * 4.6 : 0.35 + (c.a - 
 // ---------------------------------------------------------------- items. n = copies.
 const F = (S, i, s) => [0.36 - i * 0.18, S.ft, s * S.fz]; // fender place 0..4 from the front, side -1 left, 1 right
 const TP = (S, deg, out, y = S.tt) => [S.tx + cos(deg * PI / 180) * (S.tw + out), y, sin(deg * PI / 180) * (S.tw + out)];
-const on = (k, p, fn, s = 1, r = [0, 0, 0]) => k.group(p, r, fn, s);
+const on = (k, p, fn, s = 1.1, r = [0, 0, 0]) => k.group(p, r, fn, s);
 const items = {
   grease: (g, n) => { const { S } = g; // tallow on the hubs, pots of it dripping at the corners
     for (const s of [1, -1]) for (let i = 0; i < 4; i++) g.h.add(dome(0.05, 6, 2), 0xf0cf6a, { p: [-0.3 + i * 0.2, 0.1, s * (S.side + 0.005)], r: [s * PI / 2, 0, 0], g: 0.35 });
@@ -151,7 +153,7 @@ const items = {
   casing: g => g.muzzle(g.t, 0, k => { const L = g.axis[3], r = (g.w === 0 || g.w === 6 || g.w === 1 ? g.axis[4] * 0.8 : g.axis[4] * 0.72) + 0.022, a = -L * 0.52; for (const s of [1, -1]) k.add(box(0.16, r * 2.1, 0.03, { c: 0.006 }), 0x5a6068, { p: [a, -r, s * r - 0.0] }); k.add(box(0.16, 0.03, r * 2, { c: 0.006 }), 0x6c737c, { p: [a, r * 0.86, 0] }); for (const q of [-0.05, 0.05]) { bx(k, 0.026, 0.02, r * 2.2, g.trim, a + q, r + 0.012, 0, [0, 0, 0], { g: 0.3 }); for (const s of [1, -1]) k.add(cyl(0.016, 0.016, 0.02, 6), C.brass, { p: [a + q, r + 0.028, s * r * 0.7] }); } }), // boiler plate bolted round the barrel
   chill: (g, n) => { const { S } = g; for (const s of [1, -1]) on(g.h, [S.nose - 0.075, S.ft - 0.02, s * (S.fz - 0.06)], k => { for (let i = 0; i < 3 + n * 2; i++) { const a = i * 2.4, l = 0.09 + hash(i + 3) * 0.08 + n * 0.012; k.add(new THREE.ConeGeometry(0.024, l, 4), i % 3 ? 0xa8d8ee : 0xe4f6ff, { p: [cos(a) * 0.045, 0.02 + l * 0.25, sin(a) * 0.05], r: [sin(a) * 0.7, 0, -cos(a) * 0.7], g: 0.45 }); } for (let i = 0; i < 3; i++) k.add(new THREE.ConeGeometry(0.014, 0.12, 4), 0xc8ecff, { p: [0.05, -0.06, (i - 1) * 0.045], r: [PI, 0, 0], g: 0.4 }); }); if (n > 1) bx(g.h, 0.012, 0.03, S.fz, g.trim, S.nose - 0.03, S.ft - 0.05, 0, [0, 0, 0], { g: 0.4 }); }, // ice on the bow
   oath: g => { const p = TP(g.S, 158, 0.035, g.S.tt - 0.07); on(g.t, p, k => { hoop(k, 0.05, 0.014, GOLD, [0, 0.03, 0], [PI / 2, 0, 0], 12, { g: 0.3 }); hoop(k, 0.05, 0.012, g.trim, [-0.045, 0.03, 0.045], [PI / 2 - 0.4, 0, 0], 12, { g: 0.35 }); }); for (const s of [0, 1]) g.part('t', [p[0] - 0.03, p[1] + 0.03, p[2] + s * 0.03], k => k.add(prism([[0, -0.03], [-0.16, -0.045], [-0.125, 0], [-0.165, 0.03], [0, 0.03]], 0.01, { c: 0 }), BLACK), (o, c) => { o.ry = -0.3 + s * 0.45 + sin(c.t * 5 + s) * 0.22; o.rz = 0.2 + sin(c.t * 6.3 + s * 2) * 0.12; }); }, // two rings and mourning ribbons
-  share: g => { on(g.h, [0.26, g.S.ft - 0.1, g.S.side + 0.018], k => { for (const x of [-0.055, 0.055]) { k.add(lathe([[0, 0], [0.04, 0], [0.052, 0.07], [0.04, 0.14], [0, 0.14]], 8), 0x8a4a2a, { p: [x, 0, 0] }); for (const y of [0.03, 0.11]) hoop(k, 0.05, 0.01, g.trim, [x, y, 0], [PI / 2, 0, 0], 8, { g: 0.25 }); k.add(cyl(0.02, 0.02, 0.012, 6), TAR, { p: [x, 0.14, 0] }); } }); }, // two powder kegs
+  share: g => { on(g.h, [0.26, g.S.ft - 0.1, g.S.side + 0.018], k => { for (const x of [-0.055, 0.055]) { k.add(lathe([[0, 0], [0.04, 0], [0.052, 0.07], [0.04, 0.14], [0, 0.14]], 8), 0x8a4a2a, { p: [x, 0, 0] }); for (const y of [0.03, 0.11]) hoop(k, 0.05, 0.01, g.trim, [x, y, 0], [PI / 2, 0, 0], 8, { g: 0.25 }); k.add(cyl(0.02, 0.02, 0.012, 6), TAR, { p: [x, 0.14, 0] }); } }, 1.04); }, // two powder kegs
   gears: (g, n) => { const p = TP(g.S, -88, 0.025, g.S.tt + 0.005); [[0, 0, 0.1, 10], [0.135, 0.012, 0.062, 7], [-0.125, 0.02, 0.055, 6]].slice(0, n).forEach(([dx, dz, r, t], i) => g.part('t', [p[0] + dx, p[1] + (i ? 0.012 : 0), p[2] + dz], k => { gearWheel(k, r, 0.032, t, i % 2 ? STEEL : C.brass, g.trim); }, (o, c) => { o.ry = (i ? -1 : 1) * (c.t * 1.1 + c.wind) * 10 / t; })); g.t.add(cyl(0.02, 0.02, 0.1, 5), C.ironDark, { p: [p[0], p[1] - 0.09, p[2]] }); }, // clockwork at the breech, jumps with each shot
   spurs: (g, n) => { const { S } = g; for (const s of [1, -1]) for (const e of [1, -1]) { for (let i = 0; i < 2 + n; i++) { const a = lerp(0.15, 1.35, i / (1 + n)); g.h.group([e * 0.375, 0.13 + (i % 2) * 0.05, s * (S.side - 0.045)], [0, -Math.atan2(s * sin(a), e * cos(a)), 0], k => k.add(prism([[0.02, -0.03], [0.115, 0], [0.02, 0.03]], 0.045, { c: 0.01 }), 0xcfc8b6, { r: [0, 0, 0.25], ao: false })); }
     g.h.add(cyl(0.05, 0.045, 0.1, 8), g.trim, { p: [e * 0.375, 0.13, s * (S.side - 0.035)], g: 0.25 }); } }, // iron claws fanned out at the four corners of the tracks
@@ -251,7 +253,7 @@ export function createGear(model, k = 'p') {
   const slot = model.slot, now = { cls: -1, w: -1, p: [], pg: [], relics: [], pairs: [] };
   let still = [], moving = [], dead = false; const acts = PASSIVES.map(() => -1), was = PASSIVES.map(() => 1), pa = {};
   const c = { t: 0, dt: 0, tank: null, v: 0, shot: 0, wind: 0, on: 0, q: 1, a: -1, seed: hash(slot * 7.7 + 3), s: null, pa }; let cd = 0, first = true;
-  const mesh = (geo, at, shadow) => { const m = new THREE.Mesh(geo, model.mat); m.castShadow = shadow; m.receiveShadow = true; (at === 'h' ? model.body : model.inner).add(m); model.meshes.push(m); return m; };
+  const mesh = (geo, at, shadow) => { const m = new THREE.Mesh(geo, model.mat); m.castShadow = shadow; m.receiveShadow = true; m.renderOrder = 2; (at === 'h' ? model.body : model.inner).add(m); model.meshes.push(m); return m; };
   const strip = () => { for (const m of [...still, ...moving.map(q => q.mesh)]) { m.removeFromParent(); m.geometry.boundingSphere = null; m.geometry.dispose(); const i = model.meshes.indexOf(m); if (i >= 0) model.meshes.splice(i, 1); } still = []; moving = []; };
   const eq = (a, b) => { const n = b ? b.length : 0; if (a.length !== n) return false; for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false; return true; };
   function build() {

@@ -7,6 +7,7 @@ import { foeOf } from './levels.js';
 import { GRID_W as W, GRID_H as H, FOES, LIVERY } from './const.js';
 import { Geo, M, SIDES, wares, PROP, TOPS, bag, bone, deadHull, fieldGun, litterBase, litterTop, mulM, palette, pointedArch, profile, put, rng, rod, skull, wheel, wreckRun } from './props.js';
 import { Cloth, SHEET, bakeBanners, bakeSeal, clothMaterial, paintRites } from './banners.js';
+import { basin, drownedGate, petals, quay, watchHouse, wavesAt, yardWall } from './shore.js';
 import { createGear } from './gear.js';
 import { createPickups } from './pickups.js';
 import { DOOR_AT, DOOR_SIDES, FRAME, cellsOf, crack, createDoors, plug, pourDoor, sideOf } from './doors.js';
@@ -36,6 +37,9 @@ const col = h => new THREE.Color(h), s2 = r => (r() - .5) * 1.6;
     if ( nl > 0. ) { float sh = 1.;
       #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
         if ( receiveShadow ) sh = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, 1., vDirectionalShadowCoord[ 0 ] );
+        #ifdef GT_HULL
+          sh = .34 + .66 * sh; // a hull in the shade of a wall must still stand out from the ground
+        #endif
       #endif
       vec3 k = directionalLights[ 0 ].color * ( nl * sh ); gD += k; GT_SPEC( L, k ) }
     #if NUM_DIR_LIGHTS > 1
@@ -81,7 +85,7 @@ export const THEMES = {
   // the sea in the yard: green-black water, soaked timber, rust
   tide: { mud: 0x2a3830, ground: 2, floor: [.062, .082, .076], floorVar: [.090, .092, .070], moss: [.020, .062, .036], mossAmt: .62, wet: .46, crack: .4, rust: [.128, .058, .024], plates: .05, dirt: 0, planks: 0,
     wall: 0x5a6a65, top: 0x82928a, accent: 0x9aa690, iron: 0x343f3e, rustC: 0x7a4526, cloth: 0x3d5a50, moon: 0xc2e6dc, moonK: 2.7, sun: [4, 18, -9], fill: 0x3f8c8c, fillK: .9, envTop: 0x5f9a96, envMid: 0x16302e, envLow: 0x0c2422, envK: .95,
-    fog: 0x06110f, mist: 0x3e605a, flame: 0xffbe60, pit: 1, pitA: 0x01090a, pitB: 0x1c5a56, pitY: -.5, ember: 0, emberCol: 0x000000, proximity: 0x2a7a72, proxK: .06, brick: .42, out: .8,
+    fog: 0x06110f, mist: 0x3e605a, flame: 0xffbe60, pit: 1, pitA: 0x01070d, pitB: 0x1d4c66, pitY: -.5, ember: 0, emberCol: 0x000000, proximity: 0x2a7a72, proxK: .06, brick: .42, out: .8,
     weather: { n: 150, v: [2.6, .25, .5], len: .05, w: .013, c: 0xbfe0d8, k: .20, cover: .2, sway: .4 }, dust: 0xa6d8c8, dustHot: 0xffc070, dustK: .5, dustMode: 1, lift: [.008, .030, .030], tint: [.92, 1.03, 1.0], sat: .95, grime: 1, pipes: .12, under: .15 },
   // salt flats under a low white sun: bone, ochre, faded glaze
   dune: { mud: 0xa8845a, ground: 3, floor: [.225, .182, .122], floorVar: [.270, .205, .125], moss: [.255, .172, .088], mossAmt: 1, wet: 2, crack: .7, rust: [.20, .11, .05], plates: 0, dirt: .06, planks: 0,
@@ -95,6 +99,9 @@ export const THEMES = {
     weather: { n: 170, v: [.8, -.9, .4], len: .02, w: .024, c: 0x9a9088, k: .50, cover: .7, sway: .9 }, dust: 0x8a7a70, dustHot: 0xff7a30, dustK: .7, dustMode: 2, lift: [.024, .010, .005], tint: [1.06, .97, .88], sat: 1, grime: 1, pipes: .12, under: .1 },
 };
 for (const k in THEMES) THEMES[k].key = k;
+/* The key light of each biome: where it stands as seen from the middle of the floor (x right, y up, z towards the player), and what is left of the open sky where it does
+   not reach (haze: the glow round the moon, dome: the sky itself). Its strength follows from that in applyTheme(): a lit floor stays as bright as th.moonK made it with th.sun. */
+const KEYS = { trench: { at: [-10, 10.5, -9], haze: .3, dome: .8 }, rime: { at: [-13, 9.5, -8], haze: .25, dome: .74 }, tide: { at: [-8, 10.5, -10], haze: .25, dome: .74 }, dune: { at: [-14, 9.5, -7], haze: .22, dome: .8 }, pyre: { at: [11, 11.5, -8], haze: .5, dome: 1, gain: 1.3 } };
 THEMES.ossuary = THEMES.trench; THEMES.cistern = THEMES.tide; // older names
 
 /* ================= noise + texture baking ================= */
@@ -270,6 +277,7 @@ function* bakeFloor(tiles, th, ppc, seed, aniso, sheet, { plain = false, loose =
         const rx = min(ex, abs((u * 4 % 1) - .5) / 4), ry = min(ey, abs((v * 4 % 1) - .5) / 4), rv = ex < .11 || ey < .11 ? 1 - sstep(.022, .034, hypot(ex < .11 ? ex - .065 : rx, ey < .11 ? ey - .065 : ry)) : 0; rs = 1; sd = .32 + rv * .45; lum *= .78 + rv * .35; b = 1; gl = .42 + n1 * .3;
       } else if (K === 2) { const st = sstep(.52, .66, smp(noiseA, u * 60 + 9, v * 60)); b *= .4; sd = -.1 + st * .5; lum *= .52 + st * .5; gl = .95; } else if (K === 3) { const q = (s.al ? v : u) * 5 % 1, e = min(q, 1 - q), gr = smp(noiseB, s.al ? u * 14 : u * 150, s.al ? v * 150 : v * 14); j *= sstep(.02, .09, e); sd = .15 + gr * .2; lum *= .5 + gr * .55; b = 1; gl = .8; }
       else if (K === 4) { const row = floor(v * 4), q = (u * 3 + (row & 1) * .5) % 1, p = v * 4 % 1; j *= sstep(.03, .13, min(q, 1 - q, p, 1 - p) + (n2 - .5) * .1); }
+      if (gk === 2 && !bd && !K && s.ch > .45) { const q = max(0, wavesAt(u * 4, v * 4)) * sstep(.04, .1, d) * sstep(.25, .5, n1 + s.ch * .3); sd -= q * .5; lum *= 1 - q * .42; } // old paving cut with waves
       const cr = line[i4] / 255 * (K === 1 || bd ? 0 : 1), sg = line[i4 + 1] / 255 * sstep(.36, .56, lo2) * (K === 1 ? .2 : bd ? 0 : 1);
       hh = j * .6 + b * .38 + sd + (bd ? 0 : (uu - s.x0) * s.tx + (vv - s.y0) * s.ty) + n1 * .5 + n2 * .26 - cr * .75 - sg * .6;
       wet = sstep(th.wet, th.wet + .1, lo * .8 + a * .12 + p * .25 + (1 - j) * .1 - hh * .06 + .03);
@@ -352,8 +360,15 @@ export function createRenderer(canvas, opts = {}) {
   noiseA ||= makeNoise(11); noiseB ||= makeNoise(29); noiseC ||= bakeCells();
   const tex = { mason: bakeMasonry(aniso), slab: bakeSlab(aniso), grain: bakeGrain(aniso), grime: bakeGrime(aniso), cloud: bakeCloud(aniso) };
   const moon = new THREE.DirectionalLight(0xffffff, 3); moon.castShadow = true; moon.position.set(2, 20, -8); moon.target.position.set(W / 2, 0, H / 2);
-  { const c = moon.shadow.camera; c.left = -16; c.right = 16; c.top = 13; c.bottom = -13; c.near = 2; c.far = 48; moon.shadow.bias = -.0006; moon.shadow.normalBias = .035; moon.shadow.intensity = .93; }
-  const fill = new THREE.DirectionalLight(0xffffff, .6); fill.position.set(15, 12, 30); fill.target.position.set(W / 2, 0, H / 2); scene.add(moon, moon.target, fill, fill.target);
+  moon.shadow.normalBias = .035; moon.shadow.intensity = .95; const cast = { x: 0, z: 0 }; // cast: which way shadows fall, for the soft patches under hulls
+  /** The moon's own camera: as wide as the floor needs from this angle, as deep as whatever may throw a shadow on it. It never moves during a fight, so no edge ever crawls. */
+  function aimMoon(at) {
+    const c = moon.shadow.camera, d = new THREE.Vector3(...at).normalize(), t = moon.target.position, m = new THREE.Matrix4().lookAt(d, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)).invert(), v = new THREE.Vector3(), b = [9e9, -9e9, 9e9, -9e9, 9e9, -9e9], D = 34;
+    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) { v.set(x ? W / 2 + 1.1 : -W / 2 - 1.1, y ? 1.3 : -.2, z ? H / 2 + 1 : -H / 2 - 1.5).applyMatrix4(m); b[0] = min(b[0], v.x); b[1] = max(b[1], v.x); b[2] = min(b[2], v.y); b[3] = max(b[3], v.y);
+      v.set(x ? W / 2 + 7 : -W / 2 - 7, y ? 4.5 : -1, z ? H / 2 + 3 : -H / 2 - 7).applyMatrix4(m); b[4] = min(b[4], v.z); b[5] = max(b[5], v.z); }
+    moon.position.copy(t).addScaledVector(d, D); [c.left, c.right, c.bottom, c.top] = b; c.near = max(.5, D - b[5]); c.far = D - b[4]; c.updateProjectionMatrix(); moon.shadow.bias = -.026 / (c.far - c.near); cast.x = -d.x / d.y; cast.z = -d.z / d.y;
+  }
+  const fill = new THREE.DirectionalLight(0xffffff, .6); fill.position.set(14, 6.5, 32); fill.target.position.set(W / 2, 0, H / 2); scene.add(moon, moon.target, fill, fill.target);
   const mats = {
     mason: new THREE.MeshStandardMaterial({ ...tex.mason, vertexColors: true, metalness: 0 }), slab: new THREE.MeshStandardMaterial({ ...tex.slab, vertexColors: true, metalness: 0 }),
     detail: new THREE.MeshStandardMaterial({ ...tex.grain, vertexColors: true, roughness: .72, metalness: .08 }), iron: new THREE.MeshStandardMaterial({ map: tex.slab.map, vertexColors: true, roughness: .45, metalness: .5 }),
@@ -377,12 +392,13 @@ export function createRenderer(canvas, opts = {}) {
   const depthOnly = new THREE.ShaderMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, vertexShader: 'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'void main(){ gl_FragColor=vec4(0.); }' });
   for (const k of ['mason', 'slab', 'soft']) mats[k].normalScale.set(1.5, 1.5); // light from one side has to find the joints and the dents
   weather(mats.mason, 0); weather(mats.slab, 0); weather(mats.iron, 1);
-  /* Walls, border and crates stand still, and they are nearly all there is to draw from the moon's side. Their shadows are kept in a map of their own and laid under those of
+  /* still.only: nothing but the still things throw shadows, drawn once and then left alone; hulls make do with the soft patch under them ('low', and 'high' when frames are slow).
+     Walls, border and crates stand still, and they are nearly all there is to draw from the moon's side. Their shadows are kept in a map of their own and laid under those of
      the hulls each frame; they are drawn again only when something among them has moved. The still ones are on layer 1 as well, and `still` names their roots. */
-  const smap = renderer.shadowMap, still = { roots: [], map: null, stale: true, eye: new THREE.Camera() }; still.eye.layers.set(1);
+  const smap = renderer.shadowMap, still = { roots: [], map: null, stale: true, eye: new THREE.Camera(), only: false }; still.eye.layers.set(1);
   { const draw = smap.render, wipe = renderer.clear;
     smap.render = (lights, s, cam) => {
-      if (s !== scene || !lights.length || !smap.autoUpdate && !smap.needsUpdate) return draw.call(smap, lights, s, cam); const sh = moon.shadow, live = sh.map, p = renderer.properties;
+      if (s !== scene || !lights.length || !smap.autoUpdate && !smap.needsUpdate) return draw.call(smap, lights, s, cam); if (still.only) return draw.call(smap, lights, s, still.eye); const sh = moon.shadow, live = sh.map, p = renderer.properties;
       if (still.stale || !still.map) { const need = smap.needsUpdate; smap.needsUpdate = true; sh.map = still.map; draw.call(smap, lights, s, still.eye); still.map = sh.map; sh.map = live; smap.needsUpdate = need; still.stale = false; }
       const seen = still.roots.map(r => r.visible), n = sh.mapSize.x, gl = renderer.getContext(); still.roots.forEach(r => { r.visible = false; });
       renderer.clear = () => { const from = p.get(still.map).__webglFramebuffer, to = p.get(sh.map).__webglFramebuffer, S = renderer.state; S.bindFramebuffer(gl.READ_FRAMEBUFFER, from); S.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to); gl.blitFramebuffer(0, 0, n, n, 0, 0, n, n, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST); S.bindFramebuffer(gl.FRAMEBUFFER, to); };
@@ -512,6 +528,8 @@ export function createRenderer(canvas, opts = {}) {
     const faces = (x, y, solid, inset, f) => { for (const [nx, nz] of SIDES) if (!solid(x + nx, y + nz)) f(x + .5 + nx * (.5 - inset), y + .5 + nz * (.5 - inset), nx ? PI / 2 : 0, nx, nz); };
     const snowCap = (x, y, solid, y0, h, w = .16) => { const s = vary(c.dress, .05); soft.sweep(solid, x, y, [[.03, y0], [-.015, y0 + .06], [.02, y0 + h * .6], [w, y0 + h]], s); soft.top(solid, x, y, w, y0 + h, s); };
     const icicles = (x, y, h) => { for (let i = 0; i < 4; i++) if (r() < .6) soft.lathe([[.026, 0], [.018, -.08], [0, -.16 - r() * .2]], 5, M(x + .1 + i * .25 + r() * .1, h, y + .985), col(0xa8c4d8)); };
+    // the harbour: a wall under tiles unless a flag lies on it, it is walled up or the yard has patched it with a ship
+    const isTiled = (x, y) => T(x, y) === '#' && !covered.has(y * W + x) && !patchy(x, y, 4, .24);
     const WALL = {
       trench(x, y) {
         if (patchy(x, y, 3, .34)) { const cc = vary(cw, .08), tc = vary(ct, .11); mas.sweep(isW, x, y, [[0, 0], [0, .12], [.035, .16], [.07, .17], [.07, .8]], cc); slab.sweep(isW, x, y, [[.07, .8], [.015, .81], [0, .84], [0, .93], [.07, 1]], tc); slab.top(isW, x, y, .07, 1, tc); if (front(x, y)) { niche(x, y, slab, tc); if (r() < .3) skull(det, M(x + .5, .16, y + .93), 1.1, bn, dark); } return 1; }
@@ -523,6 +541,7 @@ export function createRenderer(canvas, opts = {}) {
         det.sweep(isW, x, y, [[.09, 0], [.09, .82]], dark); faces(x, y, isW, .1, (cx, cz, a, nx, nz) => { for (let i = 0; i < 3; i++) { const L = .52 + (i & 1) * .03, ax = nx ? 0 : 1, az = nx ? 1 : 0, w = vary(c.wood, .2).multiplyScalar(1.15); rod(det, null, [cx - ax * L, .14 + i * .27, cz - az * L], [cx + ax * L, .14 + i * .27, cz + az * L], .135, w, 7); for (const s of [-1, 1]) det.lathe([[.1, 0], [0, .004]], 7, M(cx + ax * s * (L + .001), .14 + i * .27, cz + az * s * (L + .001), az * s * PI / 2, 0, -ax * s * PI / 2), col(0xa08a68)); } });
         snowCap(x, y, isW, .76, .24); if (front(x, y)) icicles(x, y, .8); return 1; },
       tide(x, y) {
+        if (isTiled(x, y)) { yardWall(G, isW, isTiled, x, y, front(x, y)); return 0; }
         if (patchy(x, y, 4, .42)) { const pc = vary(patchy(x, y, 4, .2) ? c.paint : c.rust, .1); iron.sweep(isW, x, y, [[0, 0], [0, .14], [.03, .16], [.03, .84], [0, .86], [0, .95], [.05, .98]], pc); iron.top(isW, x, y, .05, .98, vary(c.metal, .12).multiplyScalar(1.5)); faces(x, y, isW, .02, (cx, cz, a) => { for (const s of [-.33, 0, .33]) iron.box(.05, .7, .03, mulM(M(cx, .5, cz, 0, a, 0), M(s, 0, 0)), vary(pc)); for (const h of [.27, .75]) for (let i = 0; i < 5; i++) iron.box(.03, .03, .05, mulM(M(cx, h, cz, 0, a, 0), M(-.42 + i * .21, 0, 0)), c.metal); }); if (r() < .4) iron.lathe([[.1, 0], [.12, .04], [.1, .08], [.06, .08]], 9, M(x + .5, .98, y + .5), c.rust); return .99; }
         const cc = vary(cw, .08), wetc = col(0x2f4430); mas.sweep(isW, x, y, [[0, 0], [0, .3], [.02, .34], [.02, .82]], [wetc, wetc.clone().lerp(cc, .5), cc]); slab.sweep(isW, x, y, [[.02, .82], [-.0, .84], [0, .95], [.04, 1]], vary(ct, .1)); const wood = patchy(x, y, 2, .4);
         if (wood) { const z = alongZ(x, y); slab.top(isW, x, y, .04, .96, dark); for (let i = 0; i < 4; i++) det.box(1, .06, .215, z ? M(x + .13 + i * .247, .99, y + .5, 0, PI / 2 + (r() - .5) * .03, 0) : M(x + .5, .99, y + .13 + i * .247, 0, (r() - .5) * .03, 0), vary(col(0x7a705a), .2), .01, i + 1); } else slab.top(isW, x, y, .04, 1, vary(ct, .1));
@@ -542,14 +561,14 @@ export function createRenderer(canvas, opts = {}) {
     const TALL = {
       trench(x, y) { const cc = vary(cw, .06).multiplyScalar(1.1), tc = vary(ct, .06).multiplyScalar(1.1); mas.sweep(isH, x, y, [[0, 0], [0, .16], [.05, .22], [.08, .23], [.08, 1.1]], cc); slab.top(isH, x, y, .08, 1.1, cc); for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) { const h = .12 + r() * (r() < .5 ? .5 : .28); mas.box(.44, h, .44, M(x + .27 + i * .46, 1.1 + h / 2, y + .27 + k * .46, 0, (r() - .5) * .1, 0), vary(cc, .08), .05); } if (!isH(x, y + 1)) { niche(x, y, slab, tc, .23); for (let k = -1; k < 2; k++) iron.box(.018, .6, .02, M(x + .5 + k * .11, .45, y + .94), cr); } for (const s of [0, 1]) if (!isH(x + s * 2 - 1, y) && !isH(x, y + 1)) slab.box(.16, 1.22, .16, M(x + .09 + s * .82, .6, y + .91), tc, .03); if (r() < .5) rod(det, null, [x + .1, 1.0, y + .98], [x + .9, 1.45, y + .3], .05, c.wood, 5); },
       rime(x, y) { const cc = vary(col(0x7c848a), .05); slab.sweep(isH, x, y, [[0, 0], [0, .12], [.05, .2], [.05, .8], [.0, .84], [0, 1.2]], cc); slab.top(isH, x, y, .0, 1.2, cc); if (!isH(x, y + 1)) { slit(x, y, .36, .5, .7, .952); iron.box(.8, .05, .1, M(x + .5, .73, y + .96), cr, .01); if (!isH(x + 1, y) && r() < .5) rod(iron, null, [x + .5, .6, y + .7], [x + .5, .56, y + 1.0], .05, ci, 7); icicles(x, y, 1.18); } snowCap(x, y, isH, 1.18, .3, .3); },
-      tide(x, y) { const pc = vary(c.paint, .08).multiplyScalar(1.25); iron.sweep(isH, x, y, [[0, 0], [0, .12], [.04, .14], [.04, 1.3], [0, 1.33], [0, 1.42], [.06, 1.46]], [c.dress, c.dress, pc, c.rust, c.rust, c.rust]); iron.top(isH, x, y, .06, 1.46, vary(c.metal).multiplyScalar(1.6)); faces(x, y, isH, .03, (cx, cz, a) => { const m = M(cx, 0, cz, 0, a, 0); for (const s of [-.42, .42]) iron.box(.07, 1.2, .05, mulM(m, M(s, .72, 0)), pc); for (const h of [.4, 1.18]) iron.box(1, .05, .05, mulM(m, M(0, h, 0)), c.rust); }); if (!isH(x, y + 1)) { iron.lathe([[.17, 0], [.2, .03], [.14, .05], [.13, .02]], 11, M(x + .5, .78, y + .95, PI / 2, 0, 0), c.rust); det.lathe([[.13, 0], [0, .001]], 11, M(x + .5, .78, y + .972, PI / 2, 0, 0), dark); } iron.lathe([[.24, 0], [.24, .05], [.2, .1], [0, .12]], 10, M(x + .5, 1.46, y + .5), c.rust); wheel(G, M(x + .5, 1.62, y + .5), .16, 4, c.metal, .03); },
+      tide(x, y) { watchHouse(G, isH, x, y, !isH(x, y + 1)); },
       dune(x, y) { const cc = vary(cw, .05).multiplyScalar(1.06), tc = vary(ct, .06); mas.sweep(isH, x, y, [[.02, 0], [.03, .95], [0, .98], [0, 1.06], [.06, 1.1], [.08, 1.34], [.2, 1.46]], [cc, tc, tc, tc, cc, tc]); mas.top(isH, x, y, .2, 1.46, tc); soft.sweep(isH, x, y, [[0, 0], [.01, .08], [.05, .3]], c.dress); faces(x, y, isH, .0, (cx, cz, a) => { for (let i = 0; i < 4; i++) slab.box(.14, .1, .02, mulM(M(cx, 1.22, cz, 0, a, 0), M(-.36 + i * .24, 0, -.06)), vary(i & 1 ? col(0x3a7a74) : col(0x2c5c5a), .2), .006); }); if (!isH(x, y + 1)) niche(x, y, mas, tc, .22); if (!isH(x - 1, y) && !isH(x + 1, y)) mas.lathe([[.34, 0], [.32, .14], [.2, .26], [.12, .28]], 9, M(x + .5, 1.44, y + .5), tc); else if (r() < .4) rod(det, null, [x + .5, 1.3, y + .9], [x + .5, 1.42, y + .1], .05, c.wood, 6); },
       pyre(x, y) { const cc = vary(cw, .08), ic = vary(ci, .1).multiplyScalar(1.4); mas.sweep(isH, x, y, [[0, 0], [0, .14], [.05, .18], [.05, 1.24]], cc); for (const h of [.72, 1.2]) iron.sweep(isH, x, y, [[.05, h], [.01, h + .01], [.01, h + .12], [.05, h + .13]], ic); iron.sweep(isH, x, y, [[.05, 1.3], [.0, 1.32], [0, 1.4], [.2, 1.5]], ic); iron.top(isH, x, y, .2, 1.5, ic); if (!isH(x, y + 1)) { slit(x, y, .26, .16, .5, .955, hot(1.5), glow); pointedArch(iron, M(x + .5, 0, y + .96), .27, .44, .16, .07, .09, ic); for (let i = -1; i <= 1; i++) iron.box(.035, .4, .03, M(x + .5 + i * .14, .33, y + .975), ci); pools.push({ x: x + .5, y: .015, z: y + 1.25, s: 1.15, color: fc, k: .55 }); spots.push({ x: x + .5, y: .8, z: y + 1.5, color: th.flame, k: 10, d: 7, w: 2 }); } if (!isH(x - 1, y)) iron.lathe([[.2, 0], [.18, .3], [.24, .32], [.24, .42], [.16, .42], [.14, .2], [0, .2]], 10, M(x + .5, 1.48, y + .5), c.rust); },
     };
     const RIM = { trench: [c.dress, c.dress, c.wood], rime: [c.dress, c.dress, c.dress], tide: [ct, c.wood, c.wood], dune: [ct, ct, c.dress], pyre: [ci, c.metal, ci] }[key];
     // flags thrown over their own walls: long runs with an open face
     const flags = new Cloth(), covered = new Set(), DRAPE = { trench: 1.13, rime: 1.05, tide: 1.06, dune: 1.0, pyre: 1.03 }[key]; { const c = []; for (let y = 1; y < H - 1; y++) for (let x = 0; x < W - 2; x++) { let ok = true; for (let i = 0; i < 3; i++) ok = ok && T(x + i, y) === '#' && !isW(x + i, y + 1); if (ok) c.push([x, y]); } const got = []; for (let n = 0; n < 2 && c.length; n++) { for (let t = 0; t < 30; t++) { const q = c[floor(r() * c.length)]; if (got.some(g => hypot(g[0] - q[0], g[1] - q[1]) < 6)) continue; got.push(q); for (let i = 0; i < 3; i++) covered.add(q[1] * W + q[0] + i); const x0 = q[0] + .3 + r() * .2, sk = (r() - .5) * .22, ph = r() * 6; flags.add(n ? 'B' : 'C', (u, v) => { const s = v * 1.62, x = x0 + u * 2.25 + sk * v, k = s - .72; return k < 0 ? [x, DRAPE + .012 * sin(u * 13 + ph), q[1] + 1.03 + k] : [x, DRAPE - .015 - k, q[1] + 1.045 + .03 * min(1, k * 3) + .018 * sin(u * 15 + ph) * min(1, k * 2)]; }, { nx: 14, ny: 12, loose: (u, v) => v > .55 ? (v - .55) * .5 : 0 }); break; } } }
-    yield; let last = -9;
+    yield; let last = -9, sunk = 0;
     // rooms: the cart and the counter of the shop stand on its tall cells, the pillars of a shrine carry candles; a walled-up door is a wall that can be taken out of the meshes again
     const furnished = inRoom && mission.kind === 'shop' ? new Set() : null, builders = [mas, slab, soft, det, iron, glow], walled = new Map();
     for (let y = 0; y < H; y++) { yield; for (let x = 0; x < W; x++) { const t = T(x, y);
@@ -558,13 +577,13 @@ export function createRenderer(canvas, opts = {}) {
         if (covered.has(n)) ; else if (q < .06 && n - last > 4) { last = n; if (key === 'trench') { cluster(x + .5, top + .08, y + .5, 4, .17); } else lamp(x + .5, top, y + .5, .3); spots.push({ x: x + .5, y: 2.1, z: y + 1.5, color: th.flame, k: 10, d: 8, w: 1.4 }); }
         else if (q < .36) prop(x + .5, top + (key === 'trench' && top < 1 ? .1 : 0), y + .5, .95);
         if (front(x, y) && (key === 'tide' || key === 'pyre')) { if (r() < .12) facePlate(x + .5, y + .975, .3, .8); if (r() < th.pipes && isW(x + 1, y) && front(x + 1, y)) { pipe(x + .2, x + 1.2, .66, y + .96); iron.lathe([[.05, .1], [.05, .62]], 7, M(x + .2, 0, y + .96), vary(cr, .2)); } }
-      } else if (t === 'H') { if (furnished && y > 2 && y < H - 3) { if (!furnished.has(y * W + x)) { const two = T(x + 1, y) === 'H'; if (two) furnished.add(y * W + x + 1); wares(G, M(x + (two ? 1 : .5), 0, y + .5), furnished.kind = (furnished.kind || 0) + 1, { candle, lamp, prop, vary, dark, cloth, two }); } } else TALL[key](x, y); if (inRoom && mission.kind === 'shrine') { cluster(x + .5, { trench: 1.5, rime: 1.45, tide: 1.66, dune: 1.5, pyre: 1.5 }[key], y + .5, 5, .22, 1.2); if (y === 7 || y === 8 || y === 5) spots.push({ x: x + .5, y: 2.3, z: y + 1.3, color: th.flame, k: 9, d: 8, w: 1.5 }); } }
+      } else if (t === 'H') { if (furnished && y > 2 && y < H - 3) { if (!furnished.has(y * W + x)) { const two = T(x + 1, y) === 'H'; if (two) furnished.add(y * W + x + 1); wares(G, M(x + (two ? 1 : .5), 0, y + .5), furnished.kind = (furnished.kind || 0) + 1, { candle, lamp, prop, vary, dark, cloth, two }); } } else TALL[key](x, y); if (inRoom && mission.kind === 'shrine') { cluster(x + .5, { trench: 1.5, rime: 1.45, tide: 1.8, dune: 1.5, pyre: 1.5 }[key], y + .5, 5, .22, 1.2); if (y === 7 || y === 8 || y === 5) spots.push({ x: x + .5, y: 2.3, z: y + 1.3, color: th.flame, k: 9, d: 8, w: 1.5 }); } }
       else if (t === 'o') {
         const kc = vary(RIM[0], .08).multiplyScalar(key === 'rime' ? 1 : 1.05), sg = key === 'pyre' ? iron : key === 'rime' || key === 'trench' ? soft : slab; sg.sweep(isO, x, y, key === 'rime' ? [[0, 0], [.02, .05], [.1, .07], [.17, .03], [.2, -.06]] : [[0, 0], [0, .055], [.03, .075], [.13, .075], [.15, .04]], kc);
         const wc = key === 'trench' ? c.dress : key === 'rime' ? col(0x4a7488) : key === 'dune' ? c.dress : cw.clone().multiplyScalar(.8); const m0 = mas.tint; mas.tint = (a, b) => th.pit === 0 ? mix(.1, 1, sstep(-1.45, 0, b)) : th.pit === 3 ? mix(.25, 1, sstep(-.62, 0, b)) : 1; const wg = key === 'trench' || key === 'rime' || key === 'dune' ? soft : mas, m1 = wg.tint; wg.tint = mas.tint; wg.sweep(isO, x, y, key === 'rime' ? [[.2, -.06], [.12, -.34], [.12, -.6]] : key === 'dune' ? [[.15, .04], [.24, -.3], [.4, -.7]] : [[.15, .04], [.15, -1.7]], wc); wg.tint = m1; mas.tint = m0;
         if (key === 'trench') { faces(x, y, isO, .1, (cx, cz, a) => { for (const s of [-.3, .05, .36]) if (r() < .7) det.box(.09, .8 + r() * .2, .05, mulM(M(cx, -.36, cz, 0, a, 0), M(s, 0, 0, 0, 0, (r() - .5) * .16)), vary(c.wood, .2), .01, 2); }); if (r() < .5) { skull(det, M(x + .3 + r() * .4, -1.45, y + .35 + r() * .4, 0, r() * 3, 0), 1.6, bn, dark); bone(det, M(x + .5, -1.42, y + .5, PI / 2, r() * 6, 0, 1.6), .45, bn); } }
         if (key === 'rime') { for (let i = 0; i < 2; i++) if (r() < .6) soft.box(.2 + r() * .2, .07, .16 + r() * .16, M(x + .25 + r() * .5, -.31, y + .25 + r() * .5, (r() - .5) * .3, r() * 3, .1), col(0x8fb4c8), .02); }
-        if (key === 'tide') faces(x, y, isO, .06, (cx, cz, a) => { det.box(1, .07, .13, M(cx, .06, cz, 0, a, 0), vary(c.wood, .2), .015, 2); if (r() < .3) det.lathe([[.08, -.6], [.075, .2], [0, .21]], 7, M(cx, 0, cz), vary(c.wood)); });
+        if (key === 'tide') { basin(G, x, y, th.pitY); if (isO(x + 1, y) && isO(x, y + 1) && isO(x + 1, y + 1) && !(x + y * 3 & 1) && sunk < 2 && r() < .6) { sunk++; drownedGate(G, x, y, th.pitY); } } if (key === 'tide') faces(x, y, isO, .06, (cx, cz, a) => { det.box(1, .07, .13, M(cx, .06, cz, 0, a, 0), vary(c.wood, .2), .015, 2); if (r() < .3) det.lathe([[.08, -.6], [.075, .2], [0, .21]], 7, M(cx, 0, cz), vary(c.wood)); });
         if (key === 'dune' && r() < .4) bone(det, M(x + .4, -.5, y + .3, .9, r() * 6, 0, 1.6), .45, bn);
         if (th.pit === 2) spots.push({ x: x + .5, y: .9, z: y + .5, color: 0xff7a34, k: 7, d: 6.5, w: 3 });
       } } } yield;
@@ -592,7 +611,7 @@ export function createRenderer(canvas, opts = {}) {
 
     if (part) return { root, own, crates, walled, solid, flames, pools, spots };
     // static lights: pick spots that are strong and far apart
-    const pick = pickSpots(spots); lightUp(key); root.add(weatherMesh(own));
+    const pick = pickSpots(spots); lightUp(key); root.add(weatherMesh(own)); if (key === 'tide') { const p = petals(uni.uT, quality === 'low'); own.push(p.geometry); root.add(p); }
     fx.setTheme(th, flames, pools, pick); scene.add(root); stand(root);
     return { root, own, crates, maps, key: shadeKey(), dispose(keepMaps) { scene.remove(root); for (const o of own) o.dispose(); if (!keepMaps) for (const k in maps) maps[k].dispose(); } };
   }
@@ -656,10 +675,10 @@ export function createRenderer(canvas, opts = {}) {
         deadHull(G, M(-3.6, -.5, 12.5, .1, .8, .14, 1.4), 2.1); PROP.sled(G, M(W + 2.3, -.3, 11, 0, 1, 0, 1.4)); for (const [x, z] of far) PROP.grave(G, M(x, -.45, z, 0, r(), 0, 1.3)); },
       tide() { // the quay edge, cranes, and ships that never left
         for (let x = -.9; x < W + 1; x += .3) det.box(.28, .07, 1.04, M(x, 1.15, -.5, 0, (r() - .5) * .03, 0), vary(col(0x6f6652), .2), .012, floor(x * 7) + 3);
-        side((s, x) => { for (let z = .15; z < H; z += .3) det.box(1.04, .06, .28, M(x, .99, z, 0, (r() - .5) * .03, 0), vary(col(0x6f6652), .2), .012, floor(z * 9) + 2); for (let i = 0; i < 8; i++) { const z = 1 + i * 2; i % 4 === 1 ? lamp(x, 1.02, z, .8) : i % 4 === 3 ? (iron.lathe([[.17, 0], [.12, .06], [.1, .28], [.2, .33], [.2, .42], [0, .46]], 9, M(x, 1.02, z), c.metal), det.lathe([[.12, .1], [.17, .13], [.17, .23], [.12, .26]], 9, M(x, 1.02, z), col(0x9a8a60)), strand([x, 1.2, z], [x + s * 3, -.7, z + 1], .4, col(0x8a7a54), .025)) : prop(x, 1.02, z, 1.15); if (i === 1 || i === 6) spots.push({ x: x - s * .8, y: 1.9, z, color: th.flame, k: 11, d: 8, w: 2 }); post(x + s * .62, -1.4, z + 1, 2.7 + r() * .4, c.wood, .22); } });
-        for (let i = 0; i < 8; i++) { const x = 1 + i * 3.2; i % 3 === 1 ? lamp(x, 1.18, -.35, .9) : prop(x, 1.18, -.4, 1.2); if (i === 4) spots.push({ x, y: 2.1, z: .5, color: th.flame, k: 11, d: 8, w: 1 }); post(x + 1.5, -1.4, -1.15, 3, c.wood, .22); }
+        side((s, x) => { for (let z = .15; z < H; z += .3) det.box(1.04, .06, .28, M(x, .99, z, 0, (r() - .5) * .03, 0), vary(col(0x6f6652), .2), .012, floor(z * 9) + 2); for (let i = 0; i < 8; i++) { const z = 1 + i * 2; if (i % 4 === 3) { iron.lathe([[.17, 0], [.12, .06], [.1, .28], [.2, .33], [.2, .42], [0, .46]], 9, M(x, 1.02, z), c.metal); strand([x, 1.2, z], [x + s * 3, -.7, z + 1], .4, col(0x8a7a54), .025); } else if (i % 2 === 0) prop(x - s * .2, 1.02, z, 1); post(x + s * .62, -1.4, z + 1, 2.7 + r() * .4, c.wood, .22); } });
+        for (let i = 0; i < 8; i++) { const x = 1 + i * 3.2; prop(x, 1.18, -.5, 1.1); if (i === 4) spots.push({ x, y: 2.1, z: .5, color: th.flame, k: 11, d: 8, w: 1 }); post(x + 1.5, -1.4, -1.15, 3, c.wood, .22); }
         const crane = (x, z, h, a, L) => { const m = M(x, 0, z, 0, a, 0); for (const e of [-1, 1]) for (const f of [-1, 1]) rod(iron, m, [e * .7, -1.2, f * .7], [e * .35, h, f * .35], .07, c.rust, 5); for (let i = 0; i < 5; i++) { const y = i / 5 * h, w = mix(.7, .35, i / 5), w2 = mix(.7, .35, (i + 1) / 5), y2 = (i + 1) / 5 * h; for (const e of [-1, 1]) { rod(iron, m, [-w, y, e * w], [w2, y2, e * w2], .035, c.rust, 4); rod(iron, m, [e * w, y, w], [e * w2, y2, -w2], .035, c.rust, 4); } } iron.box(1.3, .9, 1.1, mulM(m, M(-.3, h + .4, 0)), c.paint, .06); for (const e of [-.22, .22]) { rod(iron, m, [.2, h + .5, e], [L, h + 2.4, e * .4], .05, c.rust, 5); rod(iron, m, [.2, h + 1, e], [L, h + 2.4, e * .4], .04, c.rust, 5); } for (let i = 1; i < 8; i++) rod(iron, m, [L * i / 8, h + .5 + 1.9 * i / 8, -.2], [L * i / 8, h + .8 + 1.6 * i / 8, .2], .03, c.rust, 4); rod(iron, m, [L, h + 2.4, 0], [L, h - 1.6, 0], .02, c.metal, 4); iron.lathe([[.1, 0], [.16, .1], [.1, .24], [0, .3]], 7, mulM(m, M(L, h - 1.8, 0)), c.rust); };
-        crane(-3.8, 4.2, 2.6, -.5, 4); crane(W + 4, 8.6, 2.6, 2.7, 4); crane(5.2, -3.4, 3.2, -.2, 5); crane(18.4, -3.8, 3.4, 3.4, 5);
+        crane(-3.8, 4.2, 2.6, -.5, 4); crane(W + 4, 8.6, 2.6, 2.7, 4);
         for (const [x, z, a, L, t] of [[-5.4, 12, 1.2, 9, .4], [W + 6, 2.5, 1.9, 10, -.35], [12, -7.5, .1, 14, .25]]) { const m = M(x, -1.9, z, t, a, .1); ship(m, L, 2.2, c.paint.clone().multiplyScalar(1.2), vary(col(0x6f6652))); iron.box(L * .3, 1.2, 1.7, mulM(m, M(-L * .12, 2.8, 0)), c.pale.clone().multiplyScalar(.7), .05); iron.lathe([[.34, 0], [.34, 1.6], [.4, 1.62], [.4, 1.8], [0, 1.8]], 10, mulM(m, M(-L * .1, 3.3, 0)), c.rust); rod(iron, m, [L * .28, 2.2, 0], [L * .28, 5, 0], .06, c.rust, 5); for (let i = 0; i < 7; i++) det.box(.22, .22, .02, mulM(m, M(-L * .35 + i * L * .1, 1.6, 1.215)), dark, .05); }
         for (let i = 0; i < 10; i++) { const s = i & 1 ? -1 : 1, x = s < 0 ? -2.2 - r() * 2.6 : W + 2.2 + r() * 2.6; PROP[i % 3 ? 'buoy' : 'barrel'](G, M(x, -.9, 1 + r() * 16, .3, r() * 6, .4, 1.4)); } },
       dune() { // a drowned colonnade, awnings in rags, and ribs taller than a hull
@@ -679,13 +698,14 @@ export function createRenderer(canvas, opts = {}) {
     // whose ground this is: long banners down the far wall, standards along both sides, one torn flag flying past each upper corner; between them nailed bones and candle ends
     const hung = part ? [3.5, 7.9, 16.1, 20.5].map(x => ({ x, run: 0 })) : hangings(tiles); for (const b of hung) { const x0 = b.x - HANG.w / 2, ph = b.x; for (const s of [-1, 1]) { rod(det, null, [b.x + s * 1.08, 1.05, -.16], [b.x + s * 1.08, 1.42, -.1], .045, c.wood, 6); candle(b.x + s * 1.3, 1.13, -.16, .12 + r() * .1, .9); if (r() < .6) candle(b.x + s * 1.44, 1.13, -.24, .07 + r() * .07, 1); } rod(det, null, [x0 - .22, 1.36, -.08], [x0 + HANG.w + .22, 1.36, -.08], .04, c.wood, 6); pools.push({ x: b.x, y: 1.16, z: -.2, s: 1.3, color: fc, k: .1 });
       flags.add('A', (u, v) => [x0 + u * HANG.w, 1.36 - v * 1.345, .02 + .035 * sin(u * 11 + ph) * v + .04 * v], { nx: 12, ny: 6, v0: 0, v1: b.run ? HANG.split * 3 : .6, loose: (u, v) => .25 * sin(v * PI) }); }
-    for (let x = 1; x < W; x += 1.5) { if (tiles[floor(x)] === '#' || tiles[floor(x)] === 'H' || hung.some(b => abs(b.x - x) < 1.5) || r() < .3) continue; const q = M(x, .62, .035, 0, 0, (r() - .5) * .3), b = vary(c.bone, .12), k = floor(r() * 3); // a comb of bones on one bar, a stair of them, or a skull over a single long one
+    if (key === 'tide') yield* quay(G, { W, H, part, spots, pools, fc, flame: th.flame, hung, tiles });
+    else for (let x = 1; x < W; x += 1.5) { if (tiles[floor(x)] === '#' || tiles[floor(x)] === 'H' || hung.some(b => abs(b.x - x) < 1.5) || r() < .3) continue; const q = M(x, .62, .035, 0, 0, (r() - .5) * .3), b = vary(c.bone, .12), k = floor(r() * 3); // a comb of bones on one bar, a stair of them, or a skull over a single long one
       if (k === 0) { rod(det, mulM(q, M(0, 0, 0)), [-.34, .2, 0], [.34, .17, 0], .018, c.wood, 5); for (let i = 0; i < 4; i++) bone(det, mulM(q, M(-.26 + i * .17, -.3 + (i * 3 % 4) * .06, 0)), .46 - (i * 3 % 4) * .06, b); } else if (k === 1) for (let i = 0; i < 3; i++) bone(det, mulM(q, M(-.24 + i * .1, .2 - i * .2, 0, 0, 0, -PI / 2 + .12)), .4 - i * .06, b); else { skull(det, mulM(q, M(0, .08, .03)), 1.15, b, dark); bone(det, mulM(q, M(.02, -.5, 0)), .5, b); } iron.box(.035, .035, .1, mulM(q, M(0, .02, .05)), c.metal); } // nailed up, never the same twice
     side((s, x) => { (part ? [2.5, 5.0, 11.0, 13.4] : [3.0, 7.4, 11.8]).forEach((z, i) => { const X = x + s * .1, w = 1.0, top = 2.35, ph = z * 3 + s, ln = 1.75; rod(det, null, [X, .7, z - .05], [X + s * .06, top + .22, z - .18], .05, c.wood, 6, .035); rod(det, null, [X - w * .56, top, z - .1], [X + w * .56, top + (r() - .5) * .08, z - .1], .032, c.wood, 5); iron.lathe([[.06, 0], [.045, .06], [0, .22]], 5, M(X + s * .06, top + .2, z - .18), c.metal, true);
         flags.add('A', (u, v) => [X + (u - .5) * w, top - .02 - v * 1.05, z - .08 + v * ln * .86 + .05 * sin(u * 7 + ph) * v], { nx: 7, ny: 10, loose: (u, v) => v * v * 1.3 }); });
       const X = x + s * 1.1, z = 1.0; rod(det, null, [X, -.8, z], [X, 2.5, z - .3], .06, c.wood, 6, .04); flags.add('B', (u, v) => [X + s * u * 2.2, 2.45 - v * .72 - u * .22, z - .25 + v * 1.02 + u * .16 + .07 * sin(u * 8)], { nx: 14, ny: 7, loose: (u, v) => u * 2 }); });
     // front kerb furniture stays low: nothing may hide a hull in the last row
-    for (let x = 0; x <= W; x += 1) { const z = H + .42; if (x % 6 === 0) { block[0].box(.62, .36, .62, M(x, .28, z), vary(block[1]), .06); if (x % 12 === 0) { key === 'trench' ? cluster(x, .46, z, 5, .17) : lamp(x, .46, z, .16); } else PROP[key === 'rime' ? 'jerrycan' : 'skull'](G, M(x, .46, z)); if (x === 12) spots.push({ x, y: 1.5, z: H - .2, color: th.flame, k: 9, d: 7, w: .8 }); }
+    for (let x = 0; x <= W; x += 1) { const z = H + .42; if (x % 6 === 0) { block[0].box(.62, .36, .62, M(x, .28, z), vary(block[1]), .06); if (x % 12 === 0) { key === 'trench' ? cluster(x, .46, z, 5, .17) : lamp(x, .46, z, .16); } else PROP[key === 'rime' ? 'jerrycan' : key === 'tide' ? 'glassfloat' : 'skull'](G, M(x, .46, z)); if (x === 12) spots.push({ x, y: 1.5, z: H - .2, color: th.flame, k: 9, d: 7, w: .8 }); }
       else if (key === 'trench') { bag(G, M(x - .24, .33, z, 0, (r() - .5) * .2, 0), undefined, .5, .4); bag(G, M(x + .26, .33, z + .05, 0, (r() - .5) * .2, 0), undefined, .5, .4); } else if (key === 'rime') soft.box(1.04, .1, .74, M(x, .28, z + .04, 0, (r() - .5) * .04, 0), vary(c.dress, .05), .05); else if (key === 'tide') { det.box(1.0, .07, .3, M(x, .28, z - .2), vary(col(0x7a705a), .2), .01, x + 1); det.box(1.0, .07, .3, M(x, .28, z + .16), vary(col(0x6f6652), .2), .01, x + 2); } else if (key === 'dune') { if (x % 2) soft.lathe([[.5, 0], [.36, .08], [0, .15]], 9, M(x, .24, z + .1), vary(c.dress, .05)); else mas.box(.7, .14, .5, M(x, .3, z, 0, r() * .2, 0), vary(ct), .05); } else spike(x, .26, z, .3, 1); }
     yield; const FRONT = { trench: ['wire', 'grave', 'wire', 'planks', 'wheel'], rime: ['birch', 'grave', 'sled', 'birch'], tide: ['buoy', 'barrel', 'planks', 'buoy'], dune: ['rib', 'tent', 'skull', 'rib', 'grave'], pyre: ['ingots', 'plate', 'chain', 'barrel', 'ingots'] }[key]; for (let i = 0; i < 16; i++) { const x = -3 + i * 2 + r(), z = H + 2.2 + r() * 5; PROP[FRONT[floor(r() * FRONT.length)]](G, M(x, key === 'tide' ? -.85 : key === 'pyre' ? -.7 : -.45, z, 0, r() * 6.3, 0, 1.5 + r() * .6)); }
     if (key === 'tide') for (let i = 0; i < 14; i++) rod(det, null, [-2 + i * 2.1, -1.6, H + 1.3], [-2 + i * 2.1 + r() * .1, .1 + r() * .2, H + 1.2], .12, vary(c.wood), 7);
@@ -731,10 +751,15 @@ export function createRenderer(canvas, opts = {}) {
   function applyQuality() {
     const low = quality === 'low', sz = low ? 1024 : 1536; // the filter is as wide as its texels: this size gives the soft edge of a veiled moon
      if (moon.shadow.mapSize.x !== sz) { moon.shadow.mapSize.set(sz, sz); freeShadows(); }
-    still.stale = true; renderer.shadowMap.autoUpdate = !low; renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; if (low && post) { post.dispose(); post = null; } if (!low && !post) post = makePost();
+    still.stale = true; still.only = low; renderer.shadowMap.autoUpdate = !low; renderer.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; if (low && post) { post.dispose(); post = null; } if (!low && !post) post = makePost();
+  }
+  /** Same light on open ground as th.sun and th.moonK gave it, but more of it from the key and less from the sky: the shade is deeper, the floor is not darker. */
+  function light() {
+    const L = q => q.x * .21 + q.y * .72 + q.z * .07, q = KEYS[themeKey] || KEYS.trench, c = probe.sh.coefficients, o = _v.set(th.sun[0] - 10, th.sun[1], th.sun[2] - 8).normalize().y, m = L(_w.setFromColor(moon.color)); aimMoon(q.at); MOON_AT.set(...q.at).normalize(); sky(th); const n = MOON_AT.y, F = L(_w.setFromColor(fill.color)); // .476: how much of the fill used to reach the floor, .256: now that it stands lower
+    const was = th.moonK * m * o + PI * (L(c[4]) + L(c[7]) * (.22 + .78 * o)) + th.fillK * F * .476; for (let i = 4; i < 7; i++) c[i].multiplyScalar(q.dome); c[7].multiplyScalar(q.haze); moon.intensity = (was * (q.gain || 1.08) - fill.intensity * F * .256 - PI * (L(c[4]) + L(c[7]) * (.22 + .78 * n))) / (m * n);
   }
   function applyTheme() {
-    still.stale = true; scene.background = col(th.fog); moon.color.set(th.moon); moon.intensity = th.moonK; moon.position.set(W / 2 + th.sun[0] - 10, th.sun[1], H / 2 + th.sun[2] - 8); fill.color.set(th.fill); fill.intensity = th.fillK; sky(th); wear.uRust.value.set(th.rustC); wear.uWear.value = th.grime; wear.uDamp.value = { trench: 1, rime: .5, tide: 1.3 }[themeKey] || 0; dirtOf(th.mud, themeKey === 'rime' || themeKey === 'dune' ? .5 : .85);
+    still.stale = true; scene.background = col(th.fog); moon.color.set(th.moon); fill.color.set(th.fill); fill.intensity = th.fillK * 1.15; light(); wear.uRust.value.set(th.rustC); wear.uWear.value = th.grime; wear.uDamp.value = { trench: 1, rime: .5, tide: 1.3 }[themeKey] || 0; dirtOf(th.mud, themeKey === 'rime' || themeKey === 'dune' ? .5 : .85);
     if (post) { const u = post.fin.uniforms; u.uLift.value.set(...th.lift); u.uTint.value.set(...th.tint); u.uSat.value = th.sat; u.uHaze.value = th.haze || 0; u.uFog.value.set(th.mist).lerp(moon.color, .25); }
   }
 
@@ -744,13 +769,18 @@ export function createRenderer(canvas, opts = {}) {
   const dropTank = (id, e) => { scene.remove(e.m.root); if (e.gear) e.gear.dispose(); e.m.dispose && e.m.dispose(); tanks.delete(id); };
   // A death takes over from the live model in place: hull yaw, turret yaw and all. It stays on as the wreck.
   const openFloor = (x, y) => { const c = tiles && tiles[floor(y) * W + floor(x)]; return c !== undefined && !'#HWxoDC'.includes(c); };
-  function die(t, a, ta) {
-    const o = { cls: t.cls | 0, faction: themeKey, livery: t.slot >= 0 ? t.slot : 0, seed: (t.x * 7.31 + t.y * 3.17 + wrecks.list.length * 1.7) % 97, ta: ta - a, fx, open: openFloor, low: quality === 'low' };
-    const d = Models.makeDeath(t.k, o), root = d ? d.root : Models.makeWreck(t.k, o); root.position.set(t.x, 0, t.y); root.rotation.y = -a; root.scale.setScalar(scaleOf(t.k)); wrecks.add(root, d, themeKey);
+  function die(t, a, ta, mood, scene) { wrecks.crew.setup(openFloor, quality === 'low'); let away = null, bd = 1e9; for (const [id, q] of tanks) { const p = q.m.root.position, d = hypot(p.x - t.x, p.z - t.y); if (!q.dead && (id[0] === 'p') !== (t.k === 'p') && d < bd) { bd = d; away = { x: p.x, y: p.z }; } }
+    wrecks.stage(m => corpse(t, a, ta, m, scene, away), mood); }
+  const cookOff = (e, x, y) => R.onSound?.({ e, x, y });
+  function corpse(t, a, ta, mood, scene, away) {
+    const o = { crew: wrecks.crew, mood, scene, away, sound: cookOff,  cls: t.cls | 0, faction: themeKey, livery: t.slot >= 0 ? t.slot : 0, seed: (t.x * 7.31 + t.y * 3.17 + wrecks.list.length * 1.7) % 97, ta: ta - a, fx, open: openFloor, low: quality === 'low' };
+    const d = Models.makeDeath(t.k, o), root = d ? d.root : Models.makeWreck(t.k, o); root.position.set(t.x, 0, t.y); root.rotation.y = -a; root.scale.setScalar(scaleOf(t.k)); return [root, d, themeKey];
   }
   function clearEntities() { for (const [id, e] of tanks) dropTank(id, e); for (const m of [shells, mines]) { for (const e of m.values()) { scene.remove(e.m.root); e.m.dispose && e.m.dispose(); } m.clear(); } wrecks.clear(); }
   function removeCrate(i) { const c = arena && arena.crates.get(i); if (!c) return; arena.crates.delete(i); c[0].setMatrixAt(c[1], ZERO); c[0].instanceMatrix.needsUpdate = still.stale = true; fx.crateBreak(i % W + .5, floor(i / W) + .5); }
   const ZERO = new THREE.Matrix4().makeScale(0, 0, 0); ZERO.setPosition(0, -5, 0);
+  /** Where a hull meets the ground. Without shadows of its own it gets a second patch, thrown the way the walls throw theirs. */
+  const shade = (x, y, r, k) => { fx.glyph(fx.G_DOT, x + cast.x * .1, .02, y + cast.z * .1, r * 1.6, NONE, 0, .5, .5 * k); if (still.only) fx.glyph(fx.G_DOT, x + cast.x * .32, .019, y + cast.z * .32, r * 1.45, NONE, 0, .5, .42 * k); };
   let stamp = 0; const white = col(0xffffff), dim = col(0x8890a8);
 
   function syncTanks(v, dt) { let ns = 0;
@@ -762,13 +792,13 @@ export function createRenderer(canvas, opts = {}) {
       e.seen = stamp; const R = e.m.root, cl = t.cloak || 0, mine = t.slot >= 0 && t.slot === v.mySlot; R.position.set(t.x, 0, t.y); R.rotation.y = -t.a; e.m.turret.rotation.y = -(t.ta - t.a); e.m.update(t, dt, time); if (e.gear) { e.gear.sync(t); e.gear.update(t, dt, time); }
       const pl = t.plate ?? 3, ar = t.armor || 0; if (pl < e.plate || ar < e.armor) { const px = t.x + cos(t.a) * t.r, py = t.y + sin(t.a) * t.r, off = pl < e.plate ? !pl : !ar; fx.plate(px, py, t.a, off); } e.plate = pl; e.armor = ar; // iron knocked off
       if ((e.idle += dt) > .42 && cl < .5 && t.k !== 'a' && t.k !== 'g') { e.idle = -.2 * ((stamp * 7 + t.r * 90) % 3) / 3; fx.chimney(t.x - cos(t.a) * t.r * .8, t.y - sin(t.a) * t.r * .8, fx.C.ember); }
-      const dx = t.x - e.lx, dy = t.y - e.ly, d = hypot(dx, dy); if (d > 1.5) { e.lx = t.x; e.ly = t.y; } else if (d > .13) { fx.decals.tread(e.lx + dx * .5, e.ly + dy * .5, t.a, t.r, cl); fx.wade(e, e.lx + dx * .5, e.ly + dy * .5, t.a, t.r); e.lx = t.x; e.ly = t.y; if (++e.puff % 3 === 0) fx.dustAt(t.x - cos(t.a) * t.r, t.y - sin(t.a) * t.r); if (cl < .5 && e.puff % 4 === 0) fx.chimney(t.x - cos(t.a) * t.r * .7, t.y - sin(t.a) * t.r * .7, fx.C.ember); }
+      const dx = t.x - e.lx, dy = t.y - e.ly, d = hypot(dx, dy); if (d > 1.5) { e.lx = t.x; e.ly = t.y; } else if (d > .13) { fx.decals.tread(e.lx + dx * .5, e.ly + dy * .5, t.a, t.r, cl); fx.wade(e, e.lx + dx * .5, e.ly + dy * .5, t.a, t.r); e.lx = t.x; e.ly = t.y; if (++e.puff % (t.k === 'p' ? 3 : 2) === 0) fx.dustAt(t.x - cos(t.a) * t.r, t.y - sin(t.a) * t.r); if (cl < .5 && e.puff % 4 === 0) fx.chimney(t.x - cos(t.a) * t.r * .7, t.y - sin(t.a) * t.r * .7, fx.C.ember); }
       const c = t.k === 'p' ? RINGS[t.slot] || RINGS[0] : glowOf(t.k, t.slot), vis = 1 - cl;
       // Your own hull stands in its lantern pool inside a chalk ring; friends get the ring alone. Foes get no colour at all: shape, paint and army tell them apart.
-      if (t.k === 'p') { const s = max(1, t.r / .42); if (mine) { fx.glyph(fx.G_POOL, t.x, .02, t.y, 1.35 * s, LANTERN, .2); fx.glyph(fx.G_OWN, t.x, .025, t.y, .88 * s, c, .8 + .08 * sin(time * 3), t.slot, .5); fx.xray(fx.G_RING, t.x, .4, t.y, .5, c, .5); } else { fx.glyph(fx.G_RING, t.x, .025, t.y, .78 * s, c, .6, t.slot, .4); fx.xray(fx.G_RING, t.x, .4, t.y, .46, c, .32); } }
+      if (t.k === 'p') { const s = max(1, t.r / .42); if (mine) { shade(t.x, t.y, t.r, 1); fx.glyph(fx.G_POOL, t.x, .02, t.y, 1.35 * s, LANTERN, .2); fx.glyph(fx.G_OWN, t.x, .025, t.y, .88 * s, c, .8 + .08 * sin(time * 3), t.slot, .5); fx.xray(fx.G_RING, t.x, .4, t.y, .5, c, .5); } else { shade(t.x, t.y, t.r, 1); fx.glyph(fx.G_RING, t.x, .025, t.y, .78 * s, c, .6, t.slot, .4); fx.xray(fx.G_RING, t.x, .4, t.y, .46, c, .32); } }
       else if (vis > .05) { // nothing coloured: a soft shadow, worn ground, and under the great ones the seal
-        fx.glyph(fx.G_POOL, t.x, .018, t.y, t.r * 3, NONE, 0, .5, .55 * vis); fx.glyph(fx.G_DOT, t.x, .02, t.y, t.r * 1.6, NONE, 0, .5, .5 * vis);
-        if (t.st) fx.glyph(fx.G_POOL, t.x + cos(t.ta) * t.r * 1.7, .03, t.y + sin(t.ta) * t.r * 1.7, t.r * 1.5, c, (.42 + .3 * sin(time * 24)) * vis); // about to fire
+        fx.glyph(fx.G_POOL, t.x, .018, t.y, t.r * 3, NONE, 0, .5, .55 * vis); shade(t.x, t.y, t.r, vis);
+        if (t.st) fx.glyph(fx.G_POOL, t.x + cos(t.ta) * t.r * 1.7, .03, t.y + sin(t.ta) * t.r * 1.7, t.r * 1.5, c, (.42 + .3 * sin(time * 24)) * vis), fx.lights.hold(t.id, t.x + cos(t.ta) * t.r * 1.5, .8, t.y + sin(t.ta) * t.r * 1.5, c, FOES[t.k]?.boss ? 16 : 7, 4.5); // about to fire
         if (ns < SEALS && (FOES[t.k]?.boss || t.k === 'i' || t.k === 'g')) seal.setMatrixAt(ns++, M(t.x, .012, t.y, 0, e.seed + time * (FOES[t.k].boss ? .07 : -.05), 0, t.r * (FOES[t.k].boss ? 2.5 : 2.7) * min(1, vis * 1.2))); }
       if (mine) { state.me = true; fx.lights.lantern(t.x, t.y, LANTERN, 4); }
     }
@@ -805,8 +835,9 @@ export function createRenderer(canvas, opts = {}) {
 
   /* Adaptive resolution. Steps down when a 45-frame window averages under ~48 fps. A vsynced loop hides spare time, so stepping up is a trial: after a
      calm spell try one step; if that window is slow, step back and wait twice as long before the next trial. When the lowest step gains nothing the
-     limit is not the pixels (30 Hz display, battery saver, busy CPU): return to full size and leave it alone. */
-  const LADDER = [1, .87, .76, .66, .58], perf = { t: 0, n: 0, last: 0, step: 0, calm: 0, wait: 8, trial: false, first: 0, lock: 0 };
+     limit is not the pixels (30 Hz display, battery saver, busy CPU): return to full size and leave it alone, without the shadows of moving things. The last two steps go without them too. */
+  const LADDER = [1, .87, .76, .66, .58], perf = { t: 0, n: 0, last: 0, step: 0, calm: 0, wait: 8, trial: false, first: 0, lock: 0, flat: false };
+  const plain = () => quality === 'low' || perf.step > 2 || perf.flat; // no moving shadows
   function perfReset() { perf.t = perf.n = perf.last = perf.calm = 0; perf.trial = false; }
   function setStep(k) { perf.step = k; scale = LADDER[k]; resize(); perf.t = perf.n = 0; perf.last = 0; }
   function adapt() {
@@ -817,7 +848,7 @@ export function createRenderer(canvas, opts = {}) {
       if (perf.trial) { perf.trial = false; perf.wait = min(240, perf.wait * 2); return setStep(perf.step + 1); }
       if (!perf.step) perf.first = avg;
       if (perf.step < LADDER.length - 1) return setStep(perf.step + 1);
-      if (perf.first && avg > perf.first * .9) { perf.lock = n + 600000; perf.first = 0; setStep(0); }
+      if (perf.first && avg > perf.first * .9) { perf.lock = n + 600000; perf.first = 0; perf.flat = true; setStep(0); }
       return; }
     if (perf.trial) { perf.trial = false; perf.wait = max(8, perf.wait / 2); } // the larger size held
     if (avg > 18.2 || !perf.step) { perf.calm = 0; return; }
@@ -882,7 +913,7 @@ export function createRenderer(canvas, opts = {}) {
   function syncRoom(v, dt) {
     const e = arena, D = kit.doors; let ds = v.doors; if (!ds) { ds = {}; for (const s of DOOR_SIDES) { const t = tiles[cellsOf(s)[0]]; ds[s] = t === 'D' ? 'shut' : t === '_' ? 'open' : t === 'C' ? 'cracked' : 'none'; } }
     for (const [s, was, is] of D.set(ds, kindsOf(mission), e.fresh)) { const [x, y] = DOOR_AT[s]; if (was === 'cracked') { collapse(s); continue; } if (is === 'open') { fx.smoke(x, .1, y, 6, 1.1, .4, 1.1, fx.C.dust, .4, .3); if (was === 'locked') { fx.debris(x, y, 16, col(0x8a8478), 3, .12); fx.sparks(x, .7, y, 16, 3, fx.C.hot); } fx.shake(.08); } else fx.smoke(x, .1, y, 5, .8, .35, .8, fx.C.dust, .4, .2); }
-    D.update(dt, time, fx, true); things.sync(v.things, dt, time, fx);
+    D.update(dt, time, fx, true); things.sync(v.things, dt, time, fx, v.tanks);
     const S = kit.shaft; if (v.shaft) { if (!S.g.visible) { S.g.visible = true; S.age = e.fresh ? 9 : 0; if (!e.fresh) { fx.smoke(v.shaft.x, .15, v.shaft.y, 14, 2, .9, 1.8, fx.C.dust, .6, .7); fx.debris(v.shaft.x, v.shaft.y, 16, col(th.top), 3.4, .24); fx.shake(.4); } } S.age += dt; const k = min(1, S.age / .4); S.g.position.set(v.shaft.x, (k - 1) * .3, v.shaft.y); S.g.scale.setScalar(.82 * (.4 + .6 * k)); } else S.g.visible = false;
     if (mission.kind === 'shrine' && !seal.count) { seal.setMatrixAt(0, M(W / 2, .012, H / 2, 0, time * .03, 0, 3.1)); seal.count = 1; seal.instanceMatrix.needsUpdate = true; seal.visible = true; }
     e.fresh = false;
@@ -906,24 +937,25 @@ export function createRenderer(canvas, opts = {}) {
       if (job) pump(); if (job || !arena) return; dt = min(dt, .1); time += dt; stamp++; uni.uT.value = time; renderer.info.reset(); state.me = false; const b = canvas.clientWidth, h = canvas.clientHeight; if (b && (b !== cw || h !== ch)) resize();
       R.meId = v.mySlot >= 0 ? 'p' + v.mySlot : null; syncTanks(v, dt); syncSmall(v, dt); if (arena.room) syncRoom(v, dt); if (!state.me) fx.lights.lantern(0, 0, null, 0); if (v.aimLine && v.aimLine.length > 1) aimDots(v.aimLine, glowOf('p', v.mySlot));
       if (!shown) { shown = true; canvas.style.transition = 'opacity .5s'; canvas.style.opacity = 1; }
-      mood.v += (mood.to - mood.v) * min(1, dt * 1.4); { const q = fx.hold(dt); wrecks.update(q); fx.update(q, time); } fx.decals.render(renderer, dt);
+      mood.v += (mood.to - mood.v) * min(1, dt * 1.4); { const q = fx.hold(dt); wrecks.update(q, v.tanks, fx); fx.update(q, time); } fx.decals.render(renderer, dt);
       camera.position.copy(view.pos); if (v.attract) { const a = sin(time * .09) * .22, k = .9; _v.copy(view.pos).sub(view.target); camera.position.set(view.target.x + _v.z * sin(a) * k, view.pos.y * k + sin(time * .13) * .8, view.target.z + _v.z * cos(a) * k); } camera.lookAt(view.target); fx.applyShake(camera, time); camera.updateMatrixWorld();
-      const half = quality === 'low' || perf.step > 0; renderer.shadowMap.autoUpdate = !half; if (half) renderer.shadowMap.needsUpdate = (stamp & 1) === 1; // half-rate shadows
+      const only = plain(), half = perf.step > 0; if (only !== still.only) { still.only = only; still.stale = true; } renderer.shadowMap.autoUpdate = !half && !only; // half-rate shadows
+      if (only) { if (still.stale) renderer.shadowMap.needsUpdate = true; still.stale = false; } else if (half) renderer.shadowMap.needsUpdate = (stamp & 1) === 1;
       if (post) { post.fin.uniforms.uMood.value = mood.v; renderer.setRenderTarget(post.main); renderer.autoClear = true; renderer.render(scene, camera); post.run(); } else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
       adapt();
     },
     event(ev) {
       if (ev.e === 'door') { if (ev.i === 3 && kit) { let b = null, bd = 9; for (const s of DOOR_SIDES) { const d = hypot(DOOR_AT[s][0] - ev.x, DOOR_AT[s][1] - ev.y); if (d < bd) { bd = d; b = s; } } kit.doors.rattle(b); fx.sparks(ev.x, .7, ev.y, 6, 1.6, fx.C.hot); } return; }
       if (ev.e === 'crate') { const i = ev.i ?? floor(ev.y) * W + floor(ev.x); if (tiles && tiles[i] === 'x') { tiles[i] = '.'; removeCrate(i); } return; }
-      if (ev.e === 'lose') { mood.to = 1; return; } if (ev.e === 'win') mood.to = -1;
+      if (ev.e === 'lose') { mood.to = 1; return; } if (ev.e === 'win') { mood.to = -1; wrecks.recast(ev.mood); }
       if (ev.e === 'hatch') { let b = null, bd = 1.5; for (const q of tanks.values()) { const d = q.k === 'i' ? hypot(q.m.root.position.x - ev.x, q.m.root.position.z - ev.y) : 9; if (d < bd) { bd = d; b = q; } } if (b) b.m.hatch(); }
       const e = ev.id !== undefined ? tanks.get(ev.id) : null; state.slot = ev.slot ?? (typeof ev.id === 'string' && ev.id[0] === 'p' ? +ev.id.slice(1) : 0); state.k = e ? e.k : null; const wasMe = state.me; state.me = ev.id !== undefined && ev.id === R.meId; if (ev.e === 'hit' && e && e.m.flash) e.m.flash();
-      if (ev.e === 'die') { if (e && !e.dead) { const p = e.m.root.position; die({ k: e.k, cls: e.cls, slot: ev.slot ?? -1, x: p.x, y: p.z }, -e.m.root.rotation.y, -e.m.root.rotation.y - e.m.turret.rotation.y); e.dead = time || 1e-3; scene.remove(e.m.root); } if (ev.by && ev.by === R.meId && ev.id !== R.meId) fx.kick(ev.x, ev.y); } if (ev.e === 'pas' && e && e.gear) e.gear.fire(ev.k); if (ev.e === 'phase' && ev.x === undefined && e) { ev = { ...ev, x: e.lx, y: e.ly }; } if (ev.e === 'boom') ev = { ...ev, how: burstOf(ev.x, ev.y) }; if (ev.e === 'bounce' && ev.w === 9) smashAt(ev); if (ev.k === 'p' && ev.e === 'bounce') state.slot = ownerOf(ev); fx.event(ev, state); state.me = wasMe;
+      if (ev.e === 'die') { if (e && !e.dead) { const p = e.m.root.position; die({ k: e.k, cls: e.cls, slot: ev.slot ?? -1, x: p.x, y: p.z }, -e.m.root.rotation.y, -e.m.root.rotation.y - e.m.turret.rotation.y, ev.mood, ev.scene); e.dead = time || 1e-3; scene.remove(e.m.root); } if (ev.by && ev.by === R.meId && ev.id !== R.meId) fx.kick(ev.x, ev.y); } if (ev.e === 'pas' && e && e.gear) e.gear.fire(ev.k); if (ev.e === 'phase' && ev.x === undefined && e) { ev = { ...ev, x: e.lx, y: e.ly }; } if (ev.e === 'boom') ev = { ...ev, how: burstOf(ev.x, ev.y) }; if (ev.e === 'bounce' && ev.w === 9) smashAt(ev); if (ev.k === 'p' && ev.e === 'bounce') state.slot = ownerOf(ev); fx.event(ev, state); state.me = wasMe;
     },
     pick(px, py) { _v.set((px - rect.left) / rect.width * 2 - 1, 1 - (py - rect.top) / rect.height * 2, .5).unproject(camera); _w.copy(_v).sub(camera.position); const k = (.45 - camera.position.y) / _w.y; return { x: camera.position.x + _w.x * k, y: camera.position.z + _w.z * k }; },
     project(x, y, h = 0) { _v.set(x, h, y).project(camera); return { x: rect.left + (_v.x + 1) / 2 * cw, y: rect.top + (1 - _v.y) / 2 * ch }; },
     resize, setGore(b) { setGore(b); fx.setGore(b); goreOn = !!b; }, setShake(b) { shakeOn = !!b; fx.setShake(shakeOn); },
-    setQuality(q) { if (q === quality) return; quality = q; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perfReset(); fx.dispose(); fx = createFx(scene, q); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
+    setQuality(q) { if (q === quality) return; quality = q; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perf.flat = false; perfReset(); fx.dispose(); fx = createFx(scene, q); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
     dispose() { if (job) job.it.return(); job = null; clearEntities(); if (arena) arena.dispose(); inRooms = false; dropKit(); if (things) things.dispose(); fx.dispose(); if (post) post.dispose(); tex.grime.dispose(); for (const k in seals) seals[k].dispose(); sealMat.dispose(); seal.dispose(); cloths.dispose(); depthOnly.dispose(); freeShadows(); renderer.dispose(); },
   };
   applyQuality(); resize(); return R;

@@ -152,7 +152,7 @@ export const PROP = {
 export const TOPS = {
   trench: ['helmet', 'cases', 'ammo', 'planks', 'skull', 'bones', 'boots', 'bedroll', 'tools', 'plate', 'bucket', 'wire'],
   rime: ['birch', 'helmet', 'jerrycan', 'ammo', 'sled', 'bedroll', 'tools', 'cases', 'skull'],
-  tide: ['net', 'chain', 'buoy', 'anchor', 'barrel', 'planks', 'chain', 'cases', 'helmet', 'bones'],
+  tide: ['net', 'glassfloat', 'bamboo', 'basket', 'anchor', 'barrel', 'planks', 'glassfloat', 'chain', 'helmet', 'buoy'], // the last few come from shore.js
   dune: ['skull', 'jerrycan', 'bones', 'bedroll', 'cases', 'helmet', 'plate', 'ammo', 'wheel'],
   pyre: ['ingots', 'tools', 'chain', 'plate', 'bucket', 'ingots', 'cases', 'barrel', 'skull'],
 };
@@ -244,7 +244,7 @@ export function wreckRun(G0, cx, cz, n, alongZ) {
 /* ================= flat litter ================= */
 /* k = { raised, at, R, r, blob, stain, each, near, mid } from the floor bake. Colours are dull on purpose: nothing down here may look like cover, a mine or a foe. */
 const line = (g, p, w) => { g.lineWidth = w; g.beginPath(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.stroke(); };
-const FLAT = {
+export const FLAT = {
   helmet(k, p, c = '58,56,44') { k.raised(p, g => { g.beginPath(); g.ellipse(0, 0, .145, .12, 0, 0, 7); g.fill(); }, `rgb(${c})`, 46); k.at(p, (g, e) => { if (e) return; g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = .02; g.beginPath(); g.ellipse(0, 0, .105, .085, 0, 0, 7); g.stroke(); g.fillStyle = 'rgba(200,190,160,.18)'; g.beginPath(); g.ellipse(-.03, -.03, .05, .03, .5, 0, 7); g.fill(); g.fillStyle = 'rgba(10,8,6,.8)'; g.beginPath(); g.arc(.05, .02, .02, 0, 7); g.fill(); }); },
   cases(k, p) { for (let i = 0; i < 4 + k.r() * 4; i++) { const q = { x: p.x + k.R(-.3, .3), y: p.y + k.R(-.3, .3), a: k.r() * 6.3 }; k.raised(q, g => g.fillRect(-.085, -.02, .17, .04), 'rgb(104,82,44)', 36); } },
   wire(k, p, c = '66,44,30') { k.raised(p, g => { for (let i = 0; i < 5; i++) { g.lineWidth = .014; g.beginPath(); g.ellipse((i - 2) * .11, .02 * (i % 2), .1, .15, .2, 0, 7); g.stroke(); } line(g, [[-.4, .1], [-.1, .02], [.2, -.05], [.5, .05]], .012); }, `rgb(${c})`, 24); },
@@ -279,7 +279,7 @@ const FLAT = {
 const NEAR = {
   trench: ['plank', 'cases', 'helmet', 'bones', 'wire', 'boots', 'bedroll', 'rag', 'skull', 'ladder', 'tools', 'cases', 'grave', 'wire', 'bones'],
   rime: ['birch', 'cases', 'helmet', 'boots', 'bedroll', 'jerrycan', 'sled', 'skull', 'birch', 'tools', 'bones', 'grave'],
-  tide: ['kelp', 'net', 'chain', 'anchor', 'fish', 'kelp', 'plate', 'chain', 'helmet', 'cases', 'plank', 'bones', 'fish'],
+  tide: ['kelp', 'net', 'strips', 'leaves', 'anchor', 'sandal', 'fish', 'kelp', 'leaves', 'chain', 'helmet', 'strips', 'cases', 'plank', 'leaves', 'bones'],
   dune: ['bones', 'ribs', 'canvas', 'jerrycan', 'skull', 'cases', 'helmet', 'bedroll', 'boots', 'grave', 'bones', 'canvas'],
   pyre: ['ingots', 'tools', 'chain', 'plate', 'cases', 'mould', 'bones', 'plate', 'helmet', 'skull', 'ingots', 'boots'],
 };
@@ -289,7 +289,7 @@ export function litterBase(k, key) { // goes under the stains
   if (key === 'dune') k.each(3, k.mid, p => FLAT.crater(k, p, '150,112,66', '176,144,96', true));
   if (key === 'pyre') k.each(3, k.mid, p => FLAT.rail(k, { x: floor(p.x) + .5, y: floor(p.y) + .5, a: k.r() < .6 ? 0 : PI / 2 }));
 }
-export function litterTop(k, key) { const N = NEAR[key], t = TINT[key] || {}, one = n => p => FLAT[n](k, p, t[n]); for (let i = 0; i < 30; i++) k.each(1, k.near, one(N[(i + floor(k.r() * 2)) % N.length])); for (let i = 0; i < 6; i++) k.each(1, k.mid, one(N[floor(k.r() * N.length)])); }
+export function litterTop(k, key) { if (key === 'tide') { k.each(3, k.mid, p => FLAT.screen(k, p)); k.each(3, k.mid, p => FLAT.mat(k, p)); k.each(5, k.mid, p => FLAT.leaves(k, p)); } const N = NEAR[key], t = TINT[key] || {}, one = n => p => FLAT[n](k, p, t[n]); for (let i = 0; i < 30; i++) k.each(1, k.near, one(N[(i + floor(k.r() * 2)) % N.length])); for (let i = 0; i < 6; i++) k.each(1, k.mid, one(N[floor(k.r() * N.length)])); }
 
 /* The Undertaker's shop stands on the tall cells of its room, two by two: his cart, then the counter. n: which one. m: middle of the two cells. */
 export function wares(G, m, n, { candle, lamp, vary, dark, two }) {

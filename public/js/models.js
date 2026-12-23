@@ -1,7 +1,7 @@
 // Tanks, shells, mines, wrecks and previews. Army looks live in armies.js, bosses in bossmodels.js, death scenes in deaths.js.
 import * as THREE from 'three';
 import { FOES, LIVERY, BIOMES } from './const.js';
-import { PI, TAU, sin, cos, abs, min, max, atan2, lerp, clamp, ease, hash, lin, mixHex, C, prism, ngon, box, sheet, sweep, lathe, latheX, cyl, ball, dome, ring, arcWall, Kit, ironMaterial, pools, borrow, GLOW, trackFrame, linkGeometry, linkCount, placeLinks, flame, cross, chain, patch, stack } from './kit.js';
+import { PI, TAU, sin, cos, abs, min, max, atan2, lerp, clamp, ease, hash, lin, mixHex, C, prism, ngon, box, sheet, sweep, lathe, latheX, cyl, ball, dome, ring, arcWall, Kit, ironMaterial, pools, borrow, ARMY, paintArmy, HULL, borrowLine, returnLine, lineFor, LINE_W, GLOW, trackFrame, linkGeometry, linkCount, placeLinks, flame, cross, chain, patch, stack } from './kit.js';
 import { ARMIES } from './armies.js';
 import { BOSSES } from './bossmodels.js';
 export { makeDeath } from './deaths.js';
@@ -457,7 +457,7 @@ export function makeTank(k, { livery, cls = 0, faction } = {}) {
   k = known(k); const bp = blueprint(k, slotOf(livery), classOf(cls), faction), foe = FOES[k], boss = !!foe?.boss;
   const root = new THREE.Group(), body = new THREE.Group(), turret = new THREE.Group(), inner = new THREE.Group(), muzzle = new THREE.Object3D();
   const mats = [borrow('iron')], meshes = []; let cloth = null;
-  const mesh = (geo, parent, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = shadow && mat !== cloth; parent.add(m); meshes.push(m); return m; };
+  const mesh = (geo, parent, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.renderOrder = HULL; m.receiveShadow = shadow && mat !== cloth; parent.add(m); meshes.push(m); return m; };
   root.add(body); body.add(turret); turret.add(inner); inner.add(muzzle); muzzle.position.set(...bp.muzzle);
   mesh(bp.hull, body, mats[0]); if (bp.turret) mesh(bp.turret, inner, mats[0]);
   const x = {};
@@ -467,13 +467,16 @@ export function makeTank(k, { livery, cls = 0, faction } = {}) {
     const m = borrow('iron'); mats.push(m); links = new THREE.InstancedMesh(linkGeometry(), m, linkCount(bp.tracks) * 2);
     links.frustumCulled = false; links.castShadow = false; links.receiveShadow = true; links.instanceMatrix.setUsage(THREE.DynamicDrawUsage); placeLinks(links, bp.tracks, 0, 0); body.add(links); meshes.push(links);
   }
-  for (const m of mats) { const c = m.userData.uRimC.value; if (foe) { c.set(foe.glow).multiplyScalar(0.55); m.userData.uRim.value = 1.15; } else { c.setRGB(0.18, 0.13, 0.08); m.userData.uRim.value = 0.5; } }
+  if (links) links.renderOrder = HULL;
+  const line = borrowLine(), edges = !foe ? [] : meshes.filter(m => m.castShadow && !m.isInstancedMesh).map(m => lineFor(m, line)), army = ARMY[faction] || ARMY.trench;
+  for (const m of mats) { const c = m.userData.uRimC.value; if (foe) { c.set(foe.glow).multiplyScalar(0.3); c.r += 0.3; c.g += 0.26; c.b += 0.2; m.userData.uRim.value = boss ? 1 : 1.5; paintArmy(m, army, boss); } else { c.setRGB(0.26, 0.2, 0.13); m.userData.uRim.value = 0.8; } }
   const ctx = { hatch: 0, x, body, inner, seed: (seeds++ * 1.7) % 9, t: 0, dt: 0, v: 0, dist: 0, accel: 0, tele: 0, phase: 0, plate: 3, armor: 0, on: 0, under: 0 };
   let flash = 0, cloak = 0, kick = 0, lastA = null, lastCd = 0, lastOut = 0, dead = false;
   const setCloak = v => {
     v = clamp(v || 0, 0, 1); if (v === cloak) return; cloak = v;
     const on = v > 0.004, gone = v > 0.985;
     for (const m of mats) m.userData.uCloak.value = on ? v : 0; if (cloth) cloth.opacity = 0.72 * (1 - v);
+    line.uniforms.uW.value = LINE_W * max(0, 1 - v * 3); for (const m of edges) m.visible = v < 0.33; // what fades has no outline: the hidden stay hidden
     for (const m of meshes) { m.visible = !gone; if (m.isMesh && !m.isInstancedMesh) m.castShadow = v < 0.35; }
   };
   return {
@@ -489,12 +492,12 @@ export function makeTank(k, { livery, cls = 0, faction } = {}) {
       kick *= Math.exp(-dt * 11); inner.position.x = -kick * (bp.recoil || 0.06) * (boss ? 1.8 : 1);
       ctx.hatch = max(0, ctx.hatch - dt * 1.5); if (bp.anim) bp.anim(ctx);
       flash = max(0, flash - dt * 5);
-      const breathe = 1 + sin(ctx.t * 2.6 + ctx.seed) * 0.1, g = GLOW * breathe * (1 + ctx.phase * 0.22) + ctx.tele * (1.7 + sin(ctx.t * 24) * 0.9);
+      const breathe = 1 + sin(ctx.t * 2.6 + ctx.seed) * 0.1, g = GLOW * (foe && !boss ? 1.3 : 1) * breathe * (1 + ctx.phase * 0.22) + ctx.tele * (1.7 + sin(ctx.t * 24) * 0.9);
       for (const m of mats) { m.userData.uGlow.value = g; m.emissive.setRGB(flash * 1.6, flash * 1.45, flash * 1.25); }
       setCloak(tank.cloak);
     },
     setCloak, flash() { flash = 1; }, hatch() { ctx.hatch = 1; }, kick() { kick = 1; },
-    dispose() { if (dead) return; dead = true; setCloak(0); root.removeFromParent(); for (const m of mats) pools[m === cloth ? 'cloth' : 'iron'].push(m); if (links) links.dispose(); },
+    dispose() { if (dead) return; dead = true; setCloak(0); root.removeFromParent(); for (const m of mats) pools[m === cloth ? 'cloth' : 'iron'].push(m); returnLine(line); if (links) links.dispose(); },
   };
 }
 

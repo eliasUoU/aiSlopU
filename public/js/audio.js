@@ -677,12 +677,12 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     dips[0].connect(dips[1]); dips[1].connect(mix); voice.connect(mix);
     return { voice, under(from, until) { dips.forEach((d, i) => { d.gain.cancelScheduledValues(now()); d.gain.setTargetAtTime(DIP[i][2], Math.max(now(), from - 0.06), 0.03); d.gain.setTargetAtTime(0, until - 0.05, 0.12); }); } };
   }
-  /** Voice lines, if any were handed over: true when one is being said. */
+  /** Voice lines, if any were handed over: the line's mood ('fire', 'hatch', ... 'any') when one is being said. */
   function speak(kind, pan, delay = 0, force = false) {
     if (!say) return false;
     try {
       if (say(biome, kind, { pan: pan * 0.8, muffle: 0.08, delay, force }) !== true) return false;
-      const t = now(), s = crew.span?.() || { from: t + delay, until: t + delay + 1.2 }; stage?.under(s.from, s.until); return true;
+      const t = now(), s = crew.span?.() || { from: t + delay, until: t + delay + 1.2 }; stage?.under(s.from, s.until); return s.mood || 'any';
     } catch (err) { say = null; console.warn('voices:', err); return false; }
   }
   const TAKES = 3, BIGGEST = [0.015, 0.215, 0.34, 0.025];       // takes of a wordless cry per hull size; the loudest moment in each take of 'cook'
@@ -709,7 +709,8 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     v.noise('bandpass', 380, 260, 3, 2.6, 0.5, { at: 0.7, attack: 0.9 });
     v.play('clang', 0.16, { at: 1.75, rate: 0.6 });
   }
-  function bossDeath(k, pan) {                          // three seconds in stages: holed, coming apart, gone
+  function bossDeath(k, pan) {                          // three seconds in stages: holed, coming apart, gone. Returns the mood of the line
+    let mood;
     const v = voice('dieboss', 10, pan * 0.6, 1, 0.5, 0.2);
     if (!v) return;
     duck(0.6, 2.7);
@@ -719,9 +720,10 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     v.play('cook', 1, { at: last, rate: 0.6, i: 2, dur: 2 }); v.tone(64, 21, 1.3, 0.55, { at: last, fall: 0.8 });
     v.play('debris', 0.45, { at: last + 0.2, rate: 0.6, dur: 2 });
     const a = fresh('cry', TAKES);
-    if (gore) { if (!speak(k, pan * 0.6, 0.4, true)) v.play('cry_' + biome, 0.5, { at: 0.38, i: 6 + a, rate: 0.9 }); v.play('cry_' + biome, 0.3, { at: last - 0.35, i: 6 + (a + 1) % TAKES, rate: 0.84 }); }
+    if (gore) { if (!(mood = speak(k, pan * 0.6, 0.4, true))) v.play('cry_' + biome, 0.5, { at: 0.38, i: 6 + a, rate: 0.9 }); v.play('cry_' + biome, 0.3, { at: last - 0.35, i: 6 + (a + 1) % TAKES, rate: 0.84 }); }
     if (k === 'y') v.sample(kit.bell(65.4), 0.5, 1.6, 0.05);
     if (k === 'w' || k === 'y') v.play(k === 'w' ? 'ice' : 'splash', 0.7, { at: last, rate: 0.55 });
+    return mood;
   }
   // ---------------- the guns of the armies as single buffers: (sketch, rnd, army), two takes each
   const FX = {};
@@ -857,6 +859,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
         return;
       }
       duck(heavy ? 0.4 : 0.3, 0.45);
+      let mood;
       // [beat, blast take, blast, tear, debris, cry after the beat, hatch after the beat, fire, blast pitch]
       const r = DEATHS[fresh('recipe', DEATHS.length)], at = r[0] + (rnd() - 0.5) * 0.012, full = crowd < 3;
       v.play(armourOf(k), heavy ? 0.7 : 0.95, { rate: 0.96 + (p - 1) * 0.4 });
@@ -866,20 +869,25 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       while (cries.length && t - cries[0] > 0.9) cries.shift();
       if (gore && k === 'h') v.play('cry_shade', 0.6, { at: at + 0.16, i: take, rate: 0.94 + close * 0.12 });
       else if (gore) {
-        const when = top + 0.28 + 0.07 * air, spoken = speak(k, pan, when);        // a real line, or else the army's wordless cry
+        const when = top + 0.28 + 0.07 * air, spoken = mood = speak(k, pan, when);        // a real line, or else the army's wordless cry
         let g = null; if (!spoken && cries.length < 2) { cries.push(t); g = v.play('cry_' + biome, 0.62 + air * 0.12, { at: at + r[5], i: (heavy ? 6 : light ? 0 : 3) + take, rate: 0.96 + close * 0.08 }); }
         lastWords = spoken ? null : { t, k, pan, when, g };
         if (full) v.play('wet', 0.3, { at: at + 0.03, i: wet });
       }
       v.play('debris', 0.42 * r[4], { at: at + 0.14, rate: p });
-      if (!full) return;
+      if (!full) return mood;
       v.play('tear', 0.5 * r[3], { at: at + 0.05, rate: p });
       v.play('clang', 0.42, { at: at + r[6], rate: p });
       v.play('burn', 0.5 * r[7], { at: at + 0.12, attack: 0.15 });
       if (heavy) v.tone(70, 24, 0.9, 0.5, { at, fall: 0.5 });
       const own = { rime: ['ice', 0.34, 0.1], tide: ['splash', 0.42, 0.3], dune: ['sand', 0.3, 0.3], pyre: ['burn', 0.35, 0.02] }[biome];
       if (own) v.play(own[0], own[1], { at: at + own[2], rate: 0.85 });
+      return mood;
     },
+    // what is heard of a hull after it is dead: a lid thrown back, fists against one that will not open, the shells going at last
+    lid(ev, pan) { const v = voice('lid', 3, pan, 0.6, 0.25, 0.08, 2); if (v) v.play('clang', 0.4, { rate: 0.85 + rnd() * 0.2 }); },
+    thump(ev, pan) { const v = voice('thump', 3, pan, 0.8, 0.2, 0.06, 2); if (v) { v.play('clang', 0.3, { rate: 0.5 + rnd() * 0.06, dur: 0.22 }); v.tone(92, 48, 0.12, 0.4); } },
+    cook(ev, pan) { const v = voice('cook', 7, pan, 1, 0.4, 0.06, 2); if (v) { v.play('cook', 0.95, { i: 0, rate: 0.85 }); v.play('debris', 0.4, { at: 0.14 }); } },
     toll(ev, pan) {
       const v = voice('toll', 9, pan * 0.5, 0.9, 0.6, 0.2);
       if (!v) return;
@@ -997,18 +1005,19 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     },
     hatch(ev, pan) { const v = voice('hatch', 4, pan, 1, 0.3, 0.08, 2); if (v) v.play('hatch', 1, { rate: 0.95 + rnd() * 0.1 }); },
     win() {
-      if (lastWords && now() - lastWords.t < 0.12 && speak(lastWords.k, lastWords.pan, lastWords.when, true) && lastWords.g) lastWords.g.value = 0;     // the last foe never goes without words
+      const mood = lastWords && now() - lastWords.t < 0.12 && speak(lastWords.k, lastWords.pan, lastWords.when, true); if (mood && lastWords.g) lastWords.g.value = 0;     // the last foe never goes without words
       if (walking()) {                                     // a room, not a war: two soft bells in the place's own key, and the music goes on
         const v = voice('win', 8, 0, 0.6, 0.6, 1), k = TONIC[biome];
         if (v) { v.sample(kit.bell(mtof(k)), 0.3, 2.2, 0.1); v.sample(kit.bell(mtof(k + 7)), 0.2, 1.9, 0.34); }
-        return;
+        return mood;
       }
       const v = voice('win', 10, 0, 0.85, 0.6, 1);
-      if (!v) return;
+      if (!v) return mood;
       duck(0.6, 1.8);
       v.play('ui.start', 0.9); [[50, 0.55, 0.1], [57, 0.4, 0.62], [50, 0.45, 1.14]].forEach(([m, g, t]) => v.sample(kit.bell(mtof(m)), g, 2.4, t));      // the gate falls, and the bell tolls for the others
       v.breath([146.8, 220, 293.7], 1.001, 1.9, 0.5, 0.45);
       v.tone(73.4, 73.4, 1.6, 0.4, { at: 0.5, attack: 0.05 });
+      return mood;
     },
     lose() {
       const v = voice('lose', 10, 0, 0.95, 0.65, 1);
@@ -1433,7 +1442,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       if (ev && ev.e === 'die' && !(num(ev.slot, -1) >= 0)) killHeat();
       if (!ev || !Object.hasOwn(SFX, ev.e)) return;
       const lx = num(opts && opts.listenerX, ARENA_W / 2), centre = ARENA_W / 2 + (lx - ARENA_W / 2) * 0.35;
-      SFX[ev.e](ev, clamp((num(ev.x, centre) - centre) / (ARENA_W / 2) * 0.8, -0.85, 0.85));
+      return SFX[ev.e](ev, clamp((num(ev.x, centre) - centre) / (ARENA_W / 2) * 0.8, -0.85, 0.85));
     },
     ui(name) {
       if (!Object.hasOwn(UI, name)) return;
@@ -1506,7 +1515,7 @@ export function createAudio() {
       }
       resume();
     }),
-    event: guard((ev, opts) => { if (running()) E.event(ev, opts); }),
+    event: guard((ev, opts) => running() ? E.event(ev, opts) : undefined),           // a death returns the mood of its line, if one is spoken
     engine: guard(speed => { if (running()) E.engine(speed); }),
     ui: guard(name => { if (E && !paused) E.ui(name); }),        // the unlocking click may ring too
     music: guard((mode, intensity) => {

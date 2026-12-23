@@ -1,23 +1,22 @@
 # Voices: tools, licences, credits
 
-**The voices are machine generated.** Every clip in this folder is synthetic: a text-to-speech program speaks the line, and `dev/voices-build.py` then acts it (melody, breaking voice, tremor, sobs, gasps, roughness, drawn-out vowels, vocal effort) and puts it inside a hull. The screams, coughs and groans are built from single vowels of the same synthetic voices. Nobody spoke, screamed or was recorded for the game, and no voice was cloned from a recording by us; only the voices supplied with the models and our own blends of them are used.
+**The voices are machine generated.** Every clip in this folder is synthetic: the speech model Chatterbox shouts, sobs and gasps the line, and `dev/voices-build.py` picks the takes and puts them, lightly, inside a hull. Nobody spoke, screamed or was recorded for the game, and **no real person's voice was cloned**: the reference voices that Chatterbox was given are themselves synthetic (blends of preset voices of Supertonic 3, moved in pitch and size of head until three different persons per army came out, then made to shout by Chatterbox itself; where one would not shout, he was replaced by the loudest of the three with another pitch and head).
 
-What has been checked by machine: a speech recogniser that was told the language writes down the intended words, or nearly (`LINES.md`), and `dev/voices-test.mjs` measures level, length, loudness against the battle, and how unlike the armies are. What has **not** been checked: no person has listened to the clips, and no native speaker has judged pronunciation, tone, or whether they move anyone. "Arousal" in `LINES.md` is a sum of measurements, not a verdict.
+What has been checked by machine: a speech recogniser that was told the language writes down the intended words, or nearly (`LINES.md`), and `dev/voices-test.mjs` measures level, length, loudness against the battle, and how unlike the armies are. What has **not** been checked: no person has listened to the clips, and no native speaker has judged pronunciation, tone, or whether they move anyone. "Arousal" in `LINES.md` is a sum of measurements, not a verdict. The model never learned Latin: it reads it as if it were Italian.
 
-| Used for | Model | Licence | Release file |
+| Used for | Model | Licence | Files |
 |---|---|---|---|
-| German, Russian (`trench`, `rime`) | Supertonic 3, (c) 2026 Supertone Inc.; preset voices, one own blend | sample code MIT; model BigScience Open RAIL-M (18 August 2022) | `sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2` |
-| Japanese, Italian, Latin (`tide`, `dune`, `pyre`) | Kokoro-82M v1.0 by hexgrad; preset voices and own blends | Apache 2.0 (weights) | `kokoro-multi-lang-v1_0.tar.bz2` |
+| all spoken lines, most screams | Chatterbox Multilingual V3, Resemble AI | MIT | `ResembleAI/chatterbox` on huggingface.co, commit `5bb1f6e`: `t3_mtl23ls_v3`, `s3gen_v3`, `ve` (safetensors), `grapheme_mtl_merged_expanded_v1.json` |
+| coughs, groans, some screams (tags); quick decoder for choosing takes | Chatterbox Turbo, Resemble AI | MIT | `ResembleAI/chatterbox-turbo`, commit `749d1c1`: `t3_turbo_v1`, `s3gen_meanflow` (safetensors), tokenizer |
+| the synthetic persons used as references; nothing of it is heard directly | Supertonic 3, (c) 2026 Supertone Inc. | sample code MIT; model BigScience Open RAIL-M (18 August 2022) | `sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2`, k2-fsa/sherpa-onnx releases, tag `tts-models` |
 
-Both come from the k2-fsa/sherpa-onnx releases on GitHub, tag `tts-models` (sherpa-onnx: Apache 2.0). Choosing and checking takes: Whisper turbo (MIT). Pitch and colour: WORLD / pyworld (BSD / MIT). Neither model nor tool is shipped with the game, only the clips.
+Code: `github.com/resemble-ai/chatterbox` (MIT, commit `ab55923`), sherpa-onnx (Apache 2.0). Choosing and checking takes: Whisper turbo (MIT). Pitch and colour: WORLD / pyworld (BSD / MIT). Neither model nor tool is shipped with the game, only the clips. Building again gives different takes: a few lines here were chosen from extra rounds with other random seeds.
 
-## Licences as read on huggingface.co, 23 December 2026
+## Watermark
 
+Resemble's own program lays an inaudible watermark (Perth, MIT) over everything it generates, so that the sound can be recognised as synthetic. The build script calls the same watermarker on every finished clip, just before the MP3 is made. It carries no personal data.
+
+## Licences as read on huggingface.co and GitHub, 23 December 2026
+
+- **Chatterbox** (model cards of both repositories, `LICENSE` of the code: MIT, Copyright (c) 2025 Resemble AI). No conditions on the output; the card asks not to use the model for bad things.
 - **Supertonic 3** (`Supertone/supertonic-3`, `LICENSE` and model card). Clause 6: the licensor claims no rights in the output; whoever generates it answers for it, and no use of it may break the licence. Attachment A lists forbidden uses. The one that matters here is (e): generated content must not be passed on without saying clearly that it is machine generated. **So the note at the top of this file has to stay with the game, and the game or its page should say that the crew voices are synthetic.** Also forbidden, and not done here: impersonating people, defaming, discriminating, harming.
-- **Kokoro-82M** (`hexgrad/Kokoro-82M`, model card and `VOICES.md`): Apache 2.0. According to the card it was trained only on permissive or non-copyrighted audio, including synthetic speech.
-- **Attribution**: Kokoro names CC BY recordings in its training data. The Japanese voice `jm_kumo` used here goes back to *Kumo no ito* (`tnc__kumonoito`) from the **Koniwa** corpus, https://github.com/koniwa/koniwa, CC BY 3.0. (The other one, SIWIS, belongs to the French voice, which is not used.)
-
-## Considered and left out
-
-- Chatterbox Multilingual (Resemble AI, MIT), a model with an emotion control: the model card was read, but the download host of its weights could not be reached from the build machine.
-- Piper voices: most were fine-tuned from a voice whose training recordings are, as far as we know, limited to research.

@@ -308,25 +308,42 @@ function createDust(MAX) {
     tick(t) { mat.uniforms.uT.value = t; }, dispose() { g.dispose(); mat.dispose(); } };
 }
 
-/* ---------- light pool: fixed count so shaders never recompile mid-fight ---------- */
-function createLights(scene, low) {
-  const nStatic = low ? 1 : 3, nFlash = low ? 2 : 3, st = [], fl = [];
+/* ---------- light pool: fixed count so shaders never recompile mid-fight ----------
+   Lamps of the arena, the player's lantern, and three that go where they are needed most. flash(): a muzzle or a blast, takes the weakest at once. hold(): something that
+   goes on shining (a burning hulk, a glowing shell, a boss about to strike); call it while it lasts, the strongest get what no flash is using. 'low' has none of the three.
+   Every flash also leaves a soft glow on the ground, which is all that those get for whom no light is left. */
+function createLights(scene, low, glow) {
+  const nStatic = low ? 1 : 3, nMove = low ? 0 : 3, st = [], fl = [], held = new Map(), spare = [], GN = 14, glows = Array.from({ length: GN }, () => ({ t: 0, dur: 1, x: 0, y: 0, r: 1, k: 0, c: new THREE.Color() }));
   const mk = () => { const l = new THREE.PointLight(0xffffff, 0, 7, 2); l.castShadow = false; scene.add(l); return l; };
   for (let i = 0; i < nStatic; i++) st.push({ l: mk(), base: 0, seed: random() * 40 });
   const lantern = mk(); lantern.distance = 5.5;
-  for (let i = 0; i < nFlash; i++) fl.push({ l: mk(), t: 0, dur: 1, k: 0 });
+  for (let i = 0; i < nMove; i++) fl.push({ l: mk(), t: 0, dur: 1, k: 0, on: null, v: 0 });
+  const drop = (id, o) => { held.delete(id); spare.push(o); for (const f of fl) if (f.on === o) f.on = null; };
   return {
     setStatic(spots) { for (let i = 0; i < nStatic; i++) { const s = spots[i], o = st[i]; o.base = s ? s.k : 0; if (s) { o.l.position.set(s.x, s.y, s.z); o.l.color.set(s.color); o.l.distance = s.d || 8; } } },
     flash(x, h, y, c, k, dur, dist = 7) {
-      let b = fl[0], worst = 1e9; for (const f of fl) { const v = f.t > 0 ? f.k * f.t / f.dur : 0; if (v < worst) { worst = v; b = f; } }
-      if (worst > k) return; b.l.position.set(x, h, y); b.l.color.copy(c); b.l.distance = dist; b.k = k; b.t = b.dur = dur;
+      let g = glows[0]; for (const q of glows) if (q.t < g.t) g = q; g.x = x; g.y = y; g.r = dist * .42; g.k = min(.5, .1 + k * .011) * (low ? 1.5 : 1); g.c.copy(c); g.t = g.dur = dur;
+      let b = null, worst = k; for (const f of fl) if (f.v < worst) { worst = f.v; b = f; }
+      if (!b) return; b.l.position.set(x, h, y); b.l.color.copy(c); b.l.distance = dist; b.k = b.v = k; b.t = b.dur = dur; b.on = null;
+    },
+    hold(id, x, h, y, c, k, dist = 5, flicker = 0) {
+      if (!nMove) return; let o = held.get(id); if (!o) { if (held.size > 40) return; o = spare.pop() || { c: new THREE.Color(), seed: random() * 40 }; held.set(id, o); }
+      o.x = x; o.h = h; o.y = y; o.c.copy(c); o.k = k; o.dist = dist; o.f = flicker; o.ttl = .22;
     },
     lantern(x, y, c, on) { lantern.position.set(x, 1.15, y); if (c) lantern.color.copy(c); lantern.intensity = on ? on : 0; },
     update(dt, t) {
       for (const o of st) o.l.intensity = o.base * (.82 + .12 * sin(t * 7.3 + o.seed) * sin(t * 3.1 + o.seed * 2) + .1 * sin(t * 13.7 + o.seed * 3));
-      for (const f of fl) { if (f.t > 0) { f.t -= dt; const q = max(0, f.t / f.dur); f.l.intensity = f.k * q * q; } else f.l.intensity = 0; }
+      for (const [id, o] of held) if ((o.ttl -= dt) <= 0) drop(id, o);
+      for (const f of fl) {
+        if (f.t > 0) { f.t -= dt; const q = max(0, f.t / f.dur); f.v = f.k * q * q; f.l.intensity = f.v; continue; }
+        let best = null; for (const o of held.values()) if ((!best || o.k > best.k) && !fl.some(g => g !== f && g.on === o)) best = o;
+        if (best && best !== f.on && (!f.on || best.k > f.on.k * 1.4)) { if (f.v > 1 && f.on) { f.v *= max(0, 1 - dt * 12); f.l.intensity = f.v; continue; } f.on = best; f.v = 0; } // the old one goes out before the new one comes up
+        const o = f.on; if (!o) { f.v *= max(0, 1 - dt * 12); f.l.intensity = f.v < .05 ? f.v = 0 : f.v; continue; }
+        f.v += (o.k - f.v) * min(1, dt * 14); f.l.position.set(o.x, o.h, o.y); f.l.color.copy(o.c); f.l.distance = o.dist; f.l.intensity = f.v * (1 - o.f * (.5 + .5 * sin(t * 17 + o.seed) * sin(t * 7.7 + o.seed * 3)));
+      }
+      for (const g of glows) if (g.t > 0) { const q = g.t / g.dur; glow(g.x, g.y, g.r, g.c, g.k * q * q); g.t -= dt; }
     },
-    clear() { for (const f of fl) { f.t = 0; f.l.intensity = 0; } lantern.intensity = 0; },
+    clear() { for (const f of fl) { f.t = f.v = 0; f.on = null; f.l.intensity = 0; } for (const [id, o] of held) drop(id, o); for (const g of glows) g.t = 0; lantern.intensity = 0; },
     dispose() { for (const o of st) scene.remove(o.l); for (const f of fl) scene.remove(f.l); scene.remove(lantern); },
   };
 }
@@ -335,7 +352,7 @@ function createLights(scene, low) {
 export function createFx(scene, quality) {
   const low = quality === 'low';
   const parts = createParticles(low ? 700 : 1600), shards = createShards(low ? 90 : 220), glyphs = createGlyphs(520, false), xray = createGlyphs(140, true);
-  const flames = createFlames(120), dust = createDust(260), decals = createDecals(low ? 40 : 72), lights = createLights(scene, low);
+  const flames = createFlames(120), dust = createDust(260), decals = createDecals(low ? 40 : 72), lights = createLights(scene, low, (x, y, r, c, k) => glyphs.add(G_POOL, x, .032, y, r, c, k));
   parts.setBudget(low ? .55 : 1);
   scene.add(parts.mesh, shards.mesh, glyphs.mesh, xray.mesh, flames.mesh, dust.mesh);
   const C = { ember: lin(0xff8a35), hot: lin(0xffd9a0), white: lin(0xffffff), smoke: lin(0x2a241e), dust: lin(0x6d6150), bone: lin(0xb8a67c), iron: lin(0x3a332c), rust: lin(0x4e2c18), wood: lin(0x6b4a2c), stone: lin(0x6f6656), red: lin(0xff3322), teal: lin(0x58e0cf), blood: lin(0x4c0d09), flame: lin(0xff6a1c), char: lin(0x17130f) };
@@ -383,16 +400,18 @@ export function createFx(scene, quality) {
   const arms = createShots({ scene, parts, glyphs: { add: glyphs.add }, xray: { add: xray.add }, shards, lights, ring, shake, decals, sparks, embers, smoke, debris, spall, C, low, under: () => under,
     K: { GLOW: K_GLOW, SMOKE: K_SMOKE, FLASH: K_FLASH, BAR: K_BAR, CHAIN: K_CHAIN, TONGUE: K_TONGUE, CROW: K_CROW }, G: { POOL: G_POOL, RING: G_RING, DOT: G_DOT, DANGER: G_DANGER, LAND: G_LAND, CONE: G_CONE, TAR: G_TAR, SIGIL: G_SIGIL, COALS: G_COALS } });
 
+  const blaze = (x, h, y, k) => lights.hold(floor(x + .5) * 99 + floor(y + .5), x, max(.8, h + .35), y, C.flame, min(34, k), 5.5, .5); // one light for one fire, however many tongues it has
   const fx = {
     C, decals, lights, ring, shake, debris, embers, smoke, sparks, spall,
     /* what the death scenes ask for */
     explosion(x, y, r, c, mode = 1) { explosion(x, y, r, c, mode === 1 ? 6 : 10); },
     jet(x, h, y, ang, k, up) { // one breath of a fire jet; call it while the jet lasts
+      blaze(x, h, y, 26 * k);
       const cx = ang === null ? 0 : cos(ang) * 3.2 * k, cy = ang === null ? 0 : sin(ang) * 3.2 * k;
       for (let i = 0; i < 3; i++) parts.add(K_GLOW, x + rnd(-.04, .04), h, y + rnd(-.04, .04), cx * rnd(.6, 1.1) + rnd(-.3, .3), up * rnd(.7, 1.25), cy * rnd(.6, 1.1) + rnd(-.3, .3), rnd(.18, .34), .07 * k + .03, .2 * k, i ? C.flame : C.hot, i ? 1.3 : 1.1, 0, 2.4, 0, .03);
     },
     fire(x, h, y, k) { const s = .3 + .7 * min(1, k); parts.add(K_GLOW, x + rnd(-.1, .1) * s, h, y + rnd(-.1, .1) * s, rnd(-.12, .12), rnd(.7, 1.5) * s, rnd(-.12, .12), rnd(.22, .42), .13 * s * max(1, k), .03, random() < .3 ? C.hot : C.flame, 1.1 * s, 0, .6, 0, .05); if (random() < .12) embers(x, h, y, 1, .5, C.ember); },
-    coal(x, h, y, k, s = 1) { glyphs.add(G_POOL, x, .03, y, .75 * s, C.flame, k); },
+    coal(x, h, y, k, s = 1) { blaze(x, h, y, 58 * k * s); glyphs.add(G_POOL, x, .03, y, .75 * s, C.flame, k); },
     fume(x, h, y, k, f) { parts.add(K_SMOKE, x + rnd(-.06, .06), h, y + rnd(-.06, .06), rnd(-.08, .12), rnd(.7, 1.1), rnd(-.12, .04), 1.1 + .9 * f, .06 + .05 * k, .2 + .26 * k, C.char, .2 + .3 * f, .16 + .34 * f, .35); },
     thud(x, y, r) { smoke(x, .06, y, 6, r * 2.2, r * .5, .7, C.dust, .4, .25); },
     spray(x, h, y, ang, n, r, seed) { // out of a hatch or a slit, dark, and down on the floor

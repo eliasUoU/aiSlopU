@@ -52,6 +52,7 @@ const U = createUI(document.getElementById('ui'), {
   copyInvite: () => {},
 });
 const R = createRenderer(canvas, { quality: U.settings.quality });
+R.onSound = ev => A.event(ev);                  // what a hull does after its death: a lid, fists, the shells going
 const I = createInput(canvas, () => {
   const t = myTank(); return t ? R.project(t.x, t.y, 0.45) : null;
 });
@@ -591,8 +592,8 @@ function hostEvent(r, ev) {
   playEvent(ev);
 }
 function playEvent(ev) {
-  if (!document.hidden) R.event(ev);
-  A.event(ev);
+  const mood = A.event(ev);                                        // the line a dying crew is given, if any: the picture is told of it, so that fire is fire
+  if (!document.hidden) R.event(mood ? { ...ev, mood } : ev);
   if (ev.e === 'phase') U.banner(ev.phase === 1 ? 'It cracks' : 'It burns', 'The next blow comes faster', 1800);
   if (ev.e === 'pair') wake(ev);
   if (run?.below) belowEvent(ev);
