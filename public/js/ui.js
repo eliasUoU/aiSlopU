@@ -1,0 +1,724 @@
+// All menus and the HUD, as DOM over the canvas. Knows nothing about the simulation.
+import { LIVERY, FOES, MAX_PLAYERS, CLASSES, BIOMES, MAX_COPIES } from './const.js';
+import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY, CREWS } from './items.js';
+import { statsFor, grade } from './rogue.js';
+import { icon } from './icons.js';
+import { currentDevice, readPad, requestPause } from './input.js';
+import { belowParts } from './below.js';
+
+// ---------- small helpers ----------
+const SVGNS = 'http://www.w3.org/2000/svg';
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat(9).filter(x => x != null && x !== false)); // strings become text nodes, never markup
+  return el;
+}
+function svg(viewBox, inner, cls) { // inner: trusted literals from this file only
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('viewBox', viewBox); s.setAttribute('aria-hidden', 'true'); if (cls) s.setAttribute('class', cls);
+  s.innerHTML = inner; return s;
+}
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('gravetread.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('gravetread.' + k, JSON.stringify(v)); } catch { /* storage refused: lasts for this visit only */ } },
+};
+const css = n => '#' + n.toString(16).padStart(6, '0');
+const clampInt = (v, a, b) => Math.max(a, Math.min(b, Math.round(+v) || a));
+const span = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 16);
+
+// ---------- drawn parts ----------
+const lantern = lit => svg('0 0 16 22',
+  `<path d="M8 0v3M5 5.5Q8 1.5 11 5.5M4 6h8l1.5 3v8L12 20H4l-1.5-3V9z" fill="none" class="cage" stroke="currentColor" stroke-width="1.4"/>${lit ? '<path class="flame" d="M8 9c2.6 3 2.6 4.2 2.2 5.7A2.3 2.3 0 0 1 8 16.6a2.3 2.3 0 0 1-2.2-1.9C5.4 13.2 6.2 12 8 9z"/>' : ''}`, 'lantern' + (lit ? ' lit' : ''));
+const shellPip = () => svg('0 0 8 18', '<path d="M1 17V7Q1 2.5 4 .5 7 2.5 7 7v10z"/><path d="M1 13.5h6" stroke="#0f0d0c" stroke-width="1.2"/>', 'pip');
+const armorPip = () => svg('0 0 18 20', '<path d="M9 1l8 3v6c0 5-4 8-8 9.5C5 18 1 15 1 10V4z"/><path d="M9 4v12M4 8h10" stroke="#0f0d0c" stroke-width="1.6"/>', 'pip round');
+const minePip = () => svg('0 0 18 18', '<circle cx="9" cy="9" r="5.5"/><path d="M9 0v18M0 9h18M2.7 2.7l12.6 12.6M15.3 2.7 2.7 15.3" stroke="currentColor" stroke-width="1.7"/><circle cx="9" cy="9" r="2" fill="#0f0d0c"/>', 'pip round');
+
+// A pressed wax seal: a lumpy disc, a sunk ring, and an emblem per berth so colour is never the only cue.
+const EMBLEMS = [
+  '<path d="M20 11c5 6 6 8.5 5 12a5.2 5.2 0 0 1-10 0c-.7-3 1-6 5-12z"/>',
+  '<path d="M20 10v20M13 16h14M15.5 25h9" stroke-width="3" fill="none"/>',
+  '<path d="M12.5 27h15l-2.2-4v-5a5.3 5.3 0 0 0-10.6 0v5z"/><circle cx="20" cy="29.5" r="1.8"/>',
+  '<path d="M25 12a9 9 0 1 0 2 14 8 8 0 0 1-2-14z"/>',
+];
+function seal(slot, empty) {
+  const n = 18, pts = [];
+  for (let i = 0; i < n; i++) {
+    const r = 17.2 + 1.5 * Math.sin(i * 2.3 + slot * 1.9) + 0.8 * Math.sin(i * 5.1 + slot), t = i / n * Math.PI * 2;
+    pts.push([20 + r * Math.cos(t), 20 + r * Math.sin(t)]);
+  }
+  const mid = (a, b) => `${((a[0] + b[0]) / 2).toFixed(1)} ${((a[1] + b[1]) / 2).toFixed(1)}`;
+  let d = 'M' + mid(pts[n - 1], pts[0]);
+  pts.forEach((p, i) => { d += `Q${p[0].toFixed(1)} ${p[1].toFixed(1)} ${mid(p, pts[(i + 1) % n])}`; });
+  const el = svg('0 0 40 40', empty ? `<path d="${d}" class="hollow"/>`
+    : `<path d="${d}z" class="blob"/><circle cx="20" cy="20" r="12.8" class="ring"/><g class="emblem">${EMBLEMS[slot % 4]}</g>`, 'seal' + (empty ? ' empty' : ''));
+  if (!empty) el.style.color = LIVERY[slot % 4].css;
+  return el;
+}
+// Side view of the hearse, engraved. Also the stand-in when no 3D preview is available.
+const hearse = cls => svg('0 0 240 110',
+  `<g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M22 78h176l14 12-14 14H34L18 90z"/><circle cx="42" cy="91" r="8"/><circle cx="72" cy="91" r="8"/><circle cx="102" cy="91" r="8"/><circle cx="132" cy="91" r="8"/><circle cx="162" cy="91" r="8"/><circle cx="190" cy="91" r="8"/>
+  <path d="M28 78V60l10-8h142l22 14v12M52 78V65q0-7 7-7t7 7v13M80 78V65q0-7 7-7t7 7v13M108 78V65q0-7 7-7t7 7v13"/>
+  <path d="M66 52l6-20h64l10 20M82 32l8-14h30l8 14M105 18V6M100 10h10"/><path d="M142 38h82v8h-80M212 34h12v16h-12z"/>
+  <path d="M136 78l14-26M146 78l14-26M156 78l14-26M166 78l12-22M176 78l10-18" stroke-width="1.2"/></g><path class="flame" d="M105 25c6 7 7 10 6 14a6.3 6.3 0 0 1-12 0c-1-4 1-8 6-14z"/>`, 'hearse ' + (cls || ''));
+const plan = [   // the four hulls from above, engraved; also the stand-in when no 3D preview is available
+  '<path d="M14 14h60l10 8-10 8H14zM14 10h56M14 34h56"/><circle cx="42" cy="22" r="8"/><path d="M50 20h34v4H50"/>',
+  '<path d="M8 8h64l8 6v16l-8 6H8zM8 4h64M8 40h64M80 12v20M85 14v16"/><circle cx="38" cy="22" r="11"/><path d="M49 18h28v8H49"/>',
+  '<path d="M20 16h44l22 6-22 6H20zM12 12h34M12 32h34M12 19l8 3-8 3"/><circle cx="42" cy="22" r="6"/><path d="M48 21h40v2H48"/>',
+  '<path d="M16 12h54v20H16zM16 8h54M16 36h54M70 14l14-4v24l-14-4"/><circle cx="42" cy="22" r="8"/><path d="M50 19h20v6H50M8 14v5M8 25v5M3 16.5h10M3 27.5h10"/>',
+].map(d => () => svg('0 0 92 44', `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${d}</g>`, 'plan'));
+const HUES = ['#d9a441', '#8f979c', '#c65a48', '#7f9a58'];   // one tint per crew, for its card alone
+const rule = () => svg('0 0 200 10', '<path d="M0 5h86M114 5h86" stroke="currentColor" stroke-width="1"/><path d="M100 0l6 5-6 5-6-5z" fill="currentColor"/>', 'rule');
+
+// ---------- mission names, loaded when available ----------
+let MISSIONS = null;
+const missionsReady = import('./levels.js').then(m => { MISSIONS = m.MISSIONS; }).catch(() => {});
+const missionId = m => m && typeof m === 'object' ? m.id : m;
+const missionName = m => (m && typeof m === 'object' ? m.name : MISSIONS && MISSIONS[m - 1] && MISSIONS[m - 1].name) || '';
+
+export function createUI(root, handlers = {}) {
+  const call = (n, ...a) => { const f = handlers[n]; if (f) return f(...a); };
+  const snd = n => call('uiSound', n);
+
+  const settings = Object.assign({ master: 0.8, music: 0.6, sfx: 0.8, quality: currentDevice() === 'touch' ? 'low' : 'high', shake: true, aimLine: true, gore: true }, store.get('settings', {}));
+  const met = new Set(store.get('met', []));
+  const strings = v => new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
+  const kept = store.get('record', {}), found = { w: strings(kept?.w), p: strings(kept?.p), r: strings(kept?.r), pairs: strings(kept?.pairs) };
+  let playerName = cleanName(store.get('name', ''));
+
+  const hudEl = h('div', { class: 'hud', hidden: true });
+  const stage = h('div', { class: 'stage' });
+  const bannerEl = h('div', { class: 'banner', hidden: true });
+  const countEl = h('div', { class: 'count', hidden: true });
+  const toasts = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
+  root.append(hudEl, bannerEl, countEl, stage, toasts);
+
+  // ---------- shared controls ----------
+  const btn = (label, fn, cls = '', sound = 'ok') => h('button', { type: 'button', class: 'btn ' + cls, onclick: () => { if (sound) snd(sound); fn && fn(); } }, label);
+
+  function missionPicker(max, value, onChange) {
+    const num = h('b'), name = h('span'), mid = h('button', { type: 'button', class: 'picked', onclick: () => { snd('move'); openSub('missions', { max, value: p.value, choose: v => draw(v) }); } }, num, name);
+    const less = h('button', { type: 'button', class: 'step', 'aria-label': 'Earlier mission', onclick: () => set(p.value - 1) }, '‹');
+    const more = h('button', { type: 'button', class: 'step', 'aria-label': 'Later mission', onclick: () => set(p.value + 1) }, '›');
+    const p = { el: h('div', { class: 'picker' }, less, mid, more), value: 0,
+      setMax(m) { m = Math.max(1, m || 1); if (m !== max) { const top = p.value === max; max = m; draw(top ? m : p.value); } } };
+    function draw(v) {
+      p.value = clampInt(v, 1, max); num.textContent = 'Mission ' + p.value; mid.setAttribute('aria-label', `Mission ${p.value}. Choose from all`); name.textContent = missionName(p.value);
+      less.classList.toggle('spent', p.value <= 1); more.classList.toggle('spent', p.value >= max); // stays focusable
+      onChange && onChange(p.value);
+    }
+    const set = v => { if (v < 1 || v > max) return; snd('move'); draw(v); };
+    draw(value); missionsReady.then(() => draw(p.value));
+    return p;
+  }
+  const lanterns = n => h('span', { class: 'lanterns', role: 'img', 'aria-label': `${n} ${n === 1 ? 'life' : 'lives'} left` },
+    n > 5 ? [lantern(true), h('b', {}, '×' + n)] : n > 0 ? Array.from({ length: n }, () => lantern(true)) : lantern(false));
+  const tally = kills => kills && kills.length ? h('ul', { class: 'tally' }, kills.map(k => h('li', {}, seal(k.slot || 0), h('span', { class: 'nm' }, k.name || LIVERY[k.slot || 0].name), h('span', { class: 'ct' }, `${k.n} ${k.n === 1 ? 'kill' : 'kills'}`)))) : null;
+  const foeDot = k => h('i', { class: 'foedot', style: { '--c': css(FOES[k].glow) } });
+  const plate = (cls, title, onBack, ...body) => h('section', { class: 'plate ' + cls, 'aria-label': title },
+    h('header', {}, onBack && h('button', { type: 'button', class: 'back', 'data-back': '', onclick: () => { snd('back'); onBack(); } }, cls === 'lobby' ? 'Leave' : 'Back'), h('h2', {}, title)), ...body);
+  const paper = (cls, ...body) => h('section', { class: 'paper ' + cls }, h('div', { class: 'paper-in' }, ...body));
+
+  // ---------- the run's cards ----------
+  const nn = (v, d = 1) => String(+v.toFixed(d)), many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const bounceText = n => n === 0 ? 'does not bounce' : `bounces ${n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times'}`;
+  const bare = cls => ({ cls, w: 0, p: [], pg: [], r: ITEMS.map(() => 0) });
+  function hullFacts(i) {
+    const s = statsFor(bare(i));
+    return [`Speed ${nn(s.speed, 2)}`, many(s.shells, 'shell'), many(s.mines, 'mine'), `${nn(s.cooldown, 2)} s between shots`].filter(Boolean);
+  }
+  /** Four bars, each measured against the best hull there is. */
+  const allStats = CLASSES.map((_, i) => statsFor(bare(i)));
+  const BARS = [['Speed', s => s.speed, s => nn(s.speed, 1)], ['Gun', s => 1 / s.cooldown, s => nn(1 / s.cooldown, 1) + ' / s'], ['Shells', s => s.shells, s => s.shells], ['Mines', s => s.mines, s => s.mines]];
+  const bars = i => h('span', { class: 'bars' }, BARS.map(([name, v, text]) => h('span', {}, h('i', {}, name), h('span', { class: 'track' }, h('span', { style: { width: Math.round(v(allStats[i]) / Math.max(...allStats.map(v)) * 100) + '%' } })), h('b', {}, String(text(allStats[i]))))));
+  const abilityLines = i => [h('span', { class: 'skill' }, icon('skill' + i), h('span', {}, h('b', {}, CREWS[i].skill), h('small', {}, ` every ${CREWS[i].cool} s`), h('span', {}, CREWS[i].text))), h('span', { class: 'perk' }, CREWS[i].perk)];
+
+  // guns, passive arms and items: what is what
+  const KINDS = {
+    gun: { kind: 'w', list: GUNS, one: 'Gun', title: 'Choose a gun', says: 'It replaces the one you carry.', late: () => 'If time runs out you keep your gun.' },
+    arm: { kind: 'p', list: PASSIVES, one: 'Passive arm', title: 'Choose a passive arm', says: 'It works by itself, on top of your gun.', late: full => full ? 'If time runs out you keep what you have.' : 'If time runs out you get the first one.' },
+    item: { kind: 'r', list: ITEMS, one: 'Item', title: 'Choose an item', says: 'You keep it until the run ends.', late: () => 'If time runs out you get the first one.' },
+  };
+  const full = load => ({ cls: load.cls | 0, w: load.w | 0, p: [...(load.p || [])], pg: [...(load.pg || [])], r: ITEMS.map((_, i) => (load.r && load.r[i]) | 0) });
+  function withOne(load, kind, id) {
+    const l = full(load);
+    if (kind === 'w') l.w = id; else if (kind === 'r') l.r[id] = Math.min(ITEMS[id].max, l.r[id] + 1);
+    else { const at = l.p.indexOf(id); if (at < 0) { l.p.push(id); l.pg.push(1); } else l.pg[at] = (l.pg[at] || 1) + 1; }
+    return l;
+  }
+  const gradeNow = (kind, id, load) => grade(kind, id, full(load)), nextGrade = (kind, id, load) => grade(kind, id, withOne(load, kind, id));
+  const copiesOf = (kind, id, load) => kind === 'r' ? (load.r && load.r[id]) | 0 : kind === 'p' ? ((load.p || []).indexOf(id) < 0 ? 0 : load.pg[load.p.indexOf(id)] || 1) : 0;
+  /** A card: its frame, the word on it and its colour all tell the rarity. */
+  const frame = (g, on, key, kind, q, ...more) => h('button', { type: 'button', class: 'pcard g' + g, style: { '--rc': RARITY[g].css }, ...on },
+    h('span', { class: 'pkey', 'aria-hidden': 'true' }, key), h('span', { class: 'prank' }, h('b', {}, RARITY[g].name), ' ' + kind), h('span', { class: 'psign' }, icon(q.key)), h('strong', {}, q.name), h('span', { class: 'ptext' }, q.text), q.bad && h('span', { class: 'pbad' }, h('b', {}, 'Price: '), q.bad), ...more);
+  const DIFFS = [['speed', 'Speed', 2], ['shells', 'Shells', 0], ['mines', 'Mines', 0], ['cooldown', 'Reload', 2, ' s'], ['shellSpeed', 'Shell speed', 1], ['bounces', 'Bounces', 0], ['blastR', 'Blast', 2, ' cells']];
+  function factsOf(kind, id, load, g) {
+    const out = [], n = copiesOf(kind, id, load), a = statsFor(full(load)), b = statsFor(withOne(load, kind, id));
+    if (kind === 'w') out.push(...gunFacts(b));
+    else for (const [key, name, d, unit] of DIFFS) if (Number.isFinite(a[key]) && Number.isFinite(b[key]) && nn(a[key], d) !== nn(b[key], d)) out.push(`${name} ${nn(a[key], d)} to ${nn(b[key], d)}${unit || ''}`);
+    if (kind !== 'w') {
+      const max = kind === 'r' ? ITEMS[id].max : MAX_COPIES;
+      if (n) out.push(`You carry ${n}. This makes it ${RARITY[g].name.toLowerCase()}.`);
+      else if (max > 1) out.push(kind === 'r' ? `Up to ${max}. The next copy adds as much again.` : 'A second copy raises it and shortens the wait.');
+    }
+    return h('span', { class: 'pfacts' }, out.map(f => h('span', {}, f)));
+  }
+  function gunFacts(s) {
+    if (s.flame) return [`Reach ${nn(s.flame)} cells`, `${many(s.shells, 'breath')} before it has to draw air`];
+    if (s.lob) return [`Blast ${nn(s.lob)} cells`, many(s.shells, 'bomb') + ' at once', `${nn(s.cooldown, 2)} s between shots`];
+    return [s.shells < 20 && many(s.shells, s.pellets > 1 ? 'volley' : 'shell') + ' at once', s.cooldown > 0 && `${nn(s.cooldown, 2)} s between shots`, s.shellSpeed > 0 && `Shell speed ${nn(s.shellSpeed)}, ${bounceText(s.bounces)}`].filter(Boolean);
+  }
+  /** What a loadout carries, best first: [kind, id, copies, grade]. */
+  function goods(load) {
+    const l = full(load), r = [];
+    l.r.forEach((n, i) => { if (n > 0) r.push(['r', i, n, grade('r', i, l)]); });
+    return [...l.p.map((id, at) => ['p', id, l.pg[at] || 1, grade('p', id, l)]), ...r.sort((a, b) => b[3] - a[3] || a[1] - b[1])];
+  }
+  const LISTS = { w: GUNS, p: PASSIVES, r: ITEMS };
+  const sign = ([kind, id, n, g], cls = '') => h('span', { class: `sign g${g} ${cls}`, style: { '--rc': RARITY[g].css }, title: `${LISTS[kind][id].name}, ${RARITY[g].name.toLowerCase()}` }, icon(LISTS[kind][id].key), n > 1 && h('b', {}, String(n)), h('span', { class: 'sr' }, LISTS[kind][id].name));
+  const mateLine = p => h('li', {}, seal(p.slot), h('span', { class: 'nm' }, p.name || LIVERY[p.slot].name), h('span', { class: 'has' }, `${(CLASSES[p.load.cls] || CLASSES[0]).name}, ${(GUNS[p.load.w] || GUNS[0]).name}`), h('span', { class: 'signs' }, goods(p.load).map(g => sign(g))));
+  const entry = (kind, id, n, g) => { const q = LISTS[kind][id]; return h('li', { class: 'entry' }, sign([kind, id, 1, g]), h('span', {}, h('b', {}, q.name + (n > 1 ? ' ×' + n : '')), h('small', {}, ' ' + RARITY[g].name), h('span', { class: 'what' }, q.text, q.bad && h('em', {}, ' ' + q.bad)))); };
+  function carried(load, crew) {
+    if (!load || !CLASSES[load.cls]) return null;
+    const own = goods(load);
+    return h('div', { class: 'carried' }, h('p', {}, h('b', {}, CLASSES[load.cls].name), ' with the ', h('b', {}, GUNS[load.w | 0].name)),
+      own.length ? h('ul', {}, own.map(([k, id, n, g]) => entry(k, id, n, g))) : h('p', { class: 'dim' }, 'Nothing found yet.'),
+      crew && crew.length > 0 && h('ul', { class: 'mates' }, crew.map(mateLine)));
+  }
+
+  const B = belowParts({ h, btn, plate, paper, rule, lanterns, tally, carried, span, call });
+
+  // ---------- screens opened from other screens ----------
+  const subs = {
+    howto() {
+      const body = h('div', { class: 'howto-keys' }), tabs = {};
+      const k = (...a) => h('span', { class: 'keys' }, a.map(x => h('kbd', {}, x)));
+      const SETS = {
+        keys: ['Keyboard', [['Drive', k('W', 'A', 'S', 'D'), 'or the arrow keys'], ['Aim', k('Mouse'), 'the turret follows the pointer'], ['Fire', k('Left click'), 'hold to keep firing'], ['Lay a mine', k('Right click'), 'or Space, or E'], ['Ability', k('Q'), 'or Shift; each crew has its own'], ['Map', k('M'), 'or Tab, in The Long Below'], ['Pause', k('Esc'), 'or P']]],
+        pad: ['Gamepad', [['Drive', k('Left stick'), 'or the D-pad'], ['Aim', k('Right stick'), 'the turret holds where you leave it'], ['Fire', k('RT'), 'or RB, or A'], ['Lay a mine', k('LT'), 'or X'], ['Ability', k('LB'), 'or B; each crew has its own'], ['Map', k('Select'), 'in The Long Below'], ['Pause', k('Start'), '']]],
+        touch: ['Touch', [['Drive', k('Left thumb'), 'drag anywhere on the left half'], ['Aim', k('Right thumb'), 'drag on the right half; a short drag only turns the turret'], ['Fire', k('Push to the rim'), 'keeps firing while held there; a quick tap fires once'], ['Lay a mine', k('Mine'), 'above the right stick'], ['Ability', k('Round button'), 'beside it; the ring shows when it is ready'], ['Map', k('Small map'), 'tap it, in The Long Below'], ['Pause', k('Pause'), 'top right']]],
+      };
+      const pick = d => {
+        for (const t in tabs) tabs[t].setAttribute('aria-pressed', t === d);
+        body.replaceChildren(...SETS[d][1].map(([a, b, c]) => h('div', { class: 'keyrow' }, h('strong', {}, a), h('div', {}, b, c && h('span', { class: 'also' }, c)))));
+      };
+      const row = h('div', { class: 'tabs' }, Object.keys(SETS).map(d => tabs[d] = h('button', { type: 'button', class: 'tab', onclick: () => { snd('move'); pick(d); } }, SETS[d][0])));
+      pick(currentDevice());
+      return { el: plate('howto', 'How to play', closeSub, h('div', { class: 'scroll cols' },
+        h('div', {}, row, body),
+        h('ul', { class: 'laws' },
+          h('li', {}, h('strong', {}, 'One hit is enough.'), ' It ends them, and it ends you. Your own returning shell counts.'),
+          h('li', {}, h('strong', {}, 'Stone gives shells back.'), ' Yours bounce once. Use it to reach around corners.'),
+          h('li', {}, h('strong', {}, 'Shells cancel out.'), ' Shoot an incoming one to stop it.'),
+          h('li', {}, h('strong', {}, 'Mines clear crates.'), ' They blow when shot, when approached, or when they tire of waiting. Drive away.'),
+          h('li', {}, h('strong', {}, 'Plates break.'), ' A Bulwark turns three shells from the front, and reels after each. The fourth goes in.'),
+          h('li', {}, h('strong', {}, 'You grow on the way down.'), ' Every second mission won gives you an item. Now and then you may change guns or bolt on a passive arm, which works by itself.'),
+          h('li', {}, h('strong', {}, 'Some things belong together.'), ' Certain pairs wake a secret. Nobody will tell you which. Those you find are kept in the record.'),
+          h('li', {}, h('strong', {}, 'Lanterns are lives.'), ' The whole crew shares them. A new one is lit every five missions.'),
+          h('li', {}, h('strong', {}, 'The Long Below is another way down.'), ' Drive into an open door to leave a room. Stand still on a thing to take it. Any blast opens a cracked wall.')))), focus: '.back' };
+    },
+    settings() {
+      const changed = () => { store.set('settings', settings); call('settings', { ...settings }); };
+      const slider = (key, label) => {
+        const out = h('output', {}, Math.round(settings[key] * 100));
+        const inp = h('input', { type: 'range', min: 0, max: 100, step: 5, 'aria-label': label, oninput: () => { settings[key] = inp.value / 100; out.textContent = inp.value; inp.style.setProperty('--v', inp.value + '%'); changed(); }, onchange: () => snd('move') });
+        inp.value = Math.round(settings[key] * 100); inp.style.setProperty('--v', inp.value + '%');
+        return h('label', { class: 'set' }, h('span', {}, label), inp, out);
+      };
+      const toggle = (label, hint, get, set) => {
+        const b = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-label': label, onclick: () => { set(!get()); draw(); snd('ok'); } }, h('i'), h('span'));
+        const draw = () => { b.setAttribute('aria-checked', get()); b.lastChild.textContent = get() ? 'On' : 'Off'; }; draw();
+        return h('div', { class: 'set' }, h('span', {}, label, h('small', {}, hint)), b);
+      };
+      const flag = (key, label, hint) => toggle(label, hint, () => settings[key], v => { settings[key] = v; changed(); });
+      let canFull = false; try { canFull = !!document.fullscreenEnabled; } catch { /* frame says no */ }
+      return { el: plate('settings', 'Settings', closeSub, h('div', { class: 'scroll cols' },
+        h('div', {}, slider('master', 'Volume'), slider('music', 'Music'), slider('sfx', 'Effects')),
+        h('div', {},
+          toggle('Rich lighting', 'Turn off if the game stutters.', () => settings.quality === 'high', v => { settings.quality = v ? 'high' : 'low'; changed(); }),
+          flag('shake', 'Screen shake', 'Blasts jolt the view.'),
+          flag('gore', 'Blood', 'Off leaves only smoke and sparks.'),
+          flag('aimLine', 'Aim line', 'Shows where your shell will travel.'),
+          canFull && toggle('Fullscreen', 'Esc also leaves it.', () => !!document.fullscreenElement, v => {
+            try { const p = v ? document.documentElement.requestFullscreen() : document.exitFullscreen(); p && p.then(refreshSub, () => { toast('The browser refused fullscreen.', 'bad'); refreshSub(); }); } catch { toast('The browser refused fullscreen.', 'bad'); }
+          })))), focus: '.back' };
+    },
+    /** Every mission reached so far, a row for each descent. */
+    missions({ max = 1, value = 1, choose } = {}) {
+      const total = MISSIONS ? MISSIONS.length : max;
+      const rows = BIOMES.map((b, i) => {
+        const ids = Array.from({ length: total }, (_, n) => n + 1).filter(id => MISSIONS ? MISSIONS[id - 1].chapter === i : Math.floor((id - 1) / 10) === i); if (!ids.length) return null;
+        const open = ids[0] <= max;
+        return h('div', { class: 'descent' + (open ? '' : ' shut') }, h('div', { class: 'dname' }, h('h3', {}, open ? b.name : 'Not reached yet'), h('span', {}, open ? b.army : '')),
+          h('div', { class: 'cells' }, ids.map(id => h('button', { type: 'button', class: 'cell' + (id === value ? ' now' : '') + (id === ids.at(-1) ? ' boss' : ''), disabled: id > max, 'aria-label': `Mission ${id}` + (id <= max ? ', ' + missionName(id) : ', not reached'), onfocus: () => tell(id), onpointerenter: () => id <= max && tell(id), onclick: () => { snd('ok'); choose && choose(id); closeSub(); } }, String(id)))));
+      });
+      const name = h('p', { class: 'cellname', role: 'status' }), tell = id => { name.textContent = `${id}. ${missionName(id)}`; }; tell(value);
+      return { el: plate('missions', 'Missions', closeSub, h('div', { class: 'scroll' }, rows), name), focus: '.cell.now' };
+    },
+    record() {
+      const of = (kind, title, pool) => {
+        const list = LISTS[kind].map((q, i) => [q, i]).filter(([q]) => !pool || q.pool === pool), own = list.filter(([q]) => found[kind].has(q.key));
+        return [h('h3', {}, title, h('small', {}, ` ${own.length} of ${list.length}`)), own.length ? h('ul', { class: 'entries' }, own.map(([q, i]) => entry(kind, i, 1, q.rarity))) : h('p', { class: 'dim' }, 'None yet.')];
+      };
+      const pairs = PAIRS.filter(q => found.pairs.has(q.key)), left = PAIRS.length - pairs.length, nameOf = key => ([...GUNS, ...PASSIVES, ...ITEMS].find(q => q.key === key) || {}).name;
+      return { el: plate('record', 'Record', closeSub, h('div', { class: 'scroll' },
+        h('h3', {}, 'Secret pairs', h('small', {}, ` ${pairs.length} of ${PAIRS.length}`)),
+        pairs.length > 0 && h('ul', { class: 'entries' }, pairs.map(q => h('li', { class: 'entry pairline' }, h('span', { class: 'twin' }, icon(q.a), icon(q.b)), h('span', {}, h('b', {}, q.name), h('small', {}, ` ${nameOf(q.a)} and ${nameOf(q.b)}`), h('span', { class: 'what' }, q.text))))),
+        left > 0 && h('p', { class: 'dim' }, pairs.length ? `${left} still asleep.` : `All ${left} still asleep.`),
+        ...of('w', 'Guns'), ...of('p', 'Passive arms'), ...of('r', 'Items', 'all'), ...of('r', 'Items of The Long Below', 'deep'))), focus: '.back' };
+    },
+    bestiary() {
+      const view = h('div', { class: 'specimen' }), text = h('div', { class: 'spec-text', 'aria-live': 'polite' });
+      let live = null, turn = 0, cur = null;
+      const items = Object.keys(FOES).map(k => h('button', { type: 'button', class: 'foe' + (met.has(k) ? '' : ' unmet'), onclick: () => { snd('move'); pick(k); }, onfocus: () => pick(k) }, foeDot(k), met.has(k) ? FOES[k].name : 'Not yet met'));
+      const keys = Object.keys(FOES);
+      async function pick(k) {
+        if (cur === k) return; cur = k;
+        const f = FOES[k], known = met.has(k), my = ++turn;
+        items.forEach((b, i) => b.setAttribute('aria-pressed', keys[i] === k));
+        if (live) { try { live.dispose(); } catch { /* already gone */ } live = null; }
+        view.className = 'specimen' + (known ? '' : ' unmet'); view.style.setProperty('--c', css(f.glow)); view.replaceChildren();
+        const facts = known ? [
+          f.speed === 0 ? 'Never moves' : f.speed < 1.3 ? 'Slow' : f.speed < 2 ? 'Steady' : 'Fast',
+          f.shells ? (f.bounces ? `shells bounce ${f.bounces === 1 ? 'once' : 'twice'}` : 'shells do not bounce') : 'carries no gun',
+          f.mines && 'lays mines', f.hp && `takes ${f.hp} hits`].filter(Boolean).join(', ') + '.' : '';
+        text.replaceChildren(h('h3', {}, known ? f.name : 'Not yet met'), h('p', {}, known ? f.blurb : 'Its page fills in once you have faced it.'), h('p', { class: 'facts' }, facts));
+        try {
+          const m = await import('./models.js'); if (my !== turn || !view.isConnected) return;
+          const c = h('canvas', { width: 480, height: 320 }); view.append(c); live = m.makePreview(k, c);
+        } catch { if (my === turn) view.replaceChildren(hearse()); }
+      }
+      const seen = keys.filter(k => met.has(k)).length;
+      setTimeout(() => cur || pick(keys.find(k => met.has(k)) || 'a'), 0);
+      return { el: plate('bestiary', 'Bestiary', closeSub, h('div', { class: 'best' }, h('div', { class: 'foelist' }, h('p', { class: 'dim' }, `${seen} of ${keys.length} met`), items), h('div', { class: 'spec' }, view, text))),
+        focus: '.back', dispose() { turn++; if (live) try { live.dispose(); } catch { /* already gone */ } } };
+    },
+    below: () => B.sub(data.title?.below ?? {}, closeSub),
+    coop() {
+      const name = h('input', { type: 'text', maxLength: 16, autocomplete: 'off', spellcheck: false, placeholder: 'Nameless', id: 'gt-name', onchange: saveName });
+      name.value = playerName;
+      const code = h('input', { type: 'text', maxLength: 300, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: 'Code or link', id: 'gt-code', class: 'code-in', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); join(); } } });
+      const note = h('p', { class: 'note', role: 'status' });
+      function saveName() { const n = cleanName(name.value); if (n !== playerName) { playerName = n; store.set('name', n); call('setName', n); } }
+      function join() { const c = parseCode(code.value); if (joinB.disabled) return; if (!c) { note.textContent = 'Type the room code first.'; code.focus(); return; } saveName(); snd('join'); call('join', c); }
+      const hostB = btn('Host a room', () => { saveName(); call('host'); }, 'wax', 'join'), joinB = btn('Join', join, '', null);
+      const update = () => {
+        const d = data.title || {}, ok = !!d.coopAvailable;
+        hostB.disabled = joinB.disabled = code.disabled = !ok;
+        note.textContent = ok ? '' : d.coopNote || (d.coopAvailable === undefined ? 'Looking for a line to the surface…' : 'Co-op cannot connect from this page. Solo play still works.');
+      };
+      update();
+      return { el: plate('coop', 'Co-op', closeSub, h('div', { class: 'scroll' },
+        h('p', { class: 'lead' }, `Up to ${MAX_PLAYERS} tanks go down together and share their lives.`),
+        h('label', { class: 'field', htmlFor: 'gt-name' }, 'Your name', name), note,
+        h('div', { class: 'two' }, h('div', {}, h('h3', {}, 'Start a room'), h('p', {}, 'You get a link to send to friends.'), hostB),
+          h('div', {}, h('h3', {}, 'Join a friend'), h('div', { class: 'joinrow' }, h('label', { class: 'field', htmlFor: 'gt-code' }, 'Room code', code), joinB))))), update, focus: '.back' };
+    },
+  };
+  function parseCode(s) {
+    s = String(s).trim();
+    const m = s.match(/[?#&](?:room|join|code|r|c)=([\w-]+)/i);
+    if (m) return m[1].toUpperCase();
+    if (/[/#?]/.test(s)) s = (s.match(/([\w-]+)\/?$/) || [])[1] || '';
+    return s.replace(/[^\w-]/g, '').toUpperCase();
+  }
+
+  // ---------- main screens ----------
+  const data = {};
+  /** Ends a run for good, so it asks twice. */
+  function giveUp() { let sure = false; const b = btn('Give up this run', () => { if (sure) return call('giveUp'); sure = true; b.textContent = 'Press again to give up'; b.classList.add('wax'); }, '', 'back'); return b; }
+  const screens = {
+    ...B.screens,
+    title(d) {
+      const picker = { p: null, chosen: 0 };
+      const row = (label, fn, sub) => h('button', { type: 'button', class: 'row', onclick: () => { snd('ok'); fn(); } }, h('span', {}, label), sub);
+      const cont = h('div', { class: 'continue' }), menu = h('nav', { class: 'menu', 'aria-label': 'Main menu' });
+      const contRow = row('Continue', () => { snd('start'); call('solo', picker.p.value); });
+      const coopSub = h('small');
+      const newRow = row('New game', () => { snd('start'); call('solo', 1); });
+      const belowRow = row('The Long Below', () => { const b = data.title?.below; if (b?.save || b?.best) openSub('below'); else { snd('start'); call('below', false); } }, h('small', {}, 'Search room after room for the way down.')); belowRow.classList.add('two-line');
+      menu.append(cont, newRow, belowRow, row('Co-op', () => openSub('coop'), coopSub), row('How to play', () => openSub('howto')), row('Bestiary', () => openSub('bestiary')), row('Record', () => openSub('record')), row('Settings', () => openSub('settings')));
+      const mark = h('h1', { class: 'wordmark' }, h('span', {}, 'Gravetread'));
+      const update = d => {
+        if (d.name && !playerName) playerName = cleanName(d.name);
+        const max = d.maxMission || 1;
+        if (max > 1) { if (!picker.p) { picker.p = missionPicker(max, max); cont.append(contRow, picker.p.el); } else picker.p.setMax(max); }
+        cont.hidden = max <= 1;
+        coopSub.textContent = d.coopAvailable === false ? 'unavailable here' : '';
+        const s = sub && sub.api.update; if (s) s();
+      };
+      update(d);
+      return { el: h('main', { class: 'title' }, h('div', { class: 'masthead' }, mark, h('p', { class: 'strap' }, 'A war-hearse, a lantern, and fifty floors of the dead.')), menu), update, focus: d.maxMission > 1 ? '.continue .row' : '.menu > .row', mounted: fitMark };
+    },
+
+    lobby(d) {
+      let copied = 0, cur = d, meReady = false;
+      const code = h('strong', { class: 'code' });
+      const link = h('input', { type: 'text', readOnly: true, class: 'link', 'aria-label': 'Invite link', onfocus: () => link.select(), onclick: () => link.select() });
+      const copyB = btn('Copy invite link', copy, 'ink', null), says = h('p', { class: 'says', role: 'status' }, 'Send this to up to three friends.');
+      const crew = h('ul', { class: 'crew' }), note = h('p', { class: 'note', role: 'status' });
+      const picker = missionPicker(d.maxMission || 1, d.maxMission || 1);
+      const start = btn('Begin the descent', () => call('startCoop', picker.value, !!cur.below), 'wax', 'start');
+      const modes = [['Campaign', false], ['The Long Below', true]].map(([t, b]) => h('button', { type: 'button', class: 'tab', onclick: () => { snd('move'); call('mode', b); } }, t)), modeRow = h('div', { class: 'tabs modes', role: 'group', 'aria-label': 'Way down' }, modes), modeSays = h('p', { class: 'modesays', role: 'status' });
+      const ready = btn('', () => { meReady = !meReady; drawReady(); call('ready', meReady); }, 'wax', 'ok');
+      const drawReady = () => { ready.textContent = meReady ? 'Ready. Press to stand down' : 'I am ready'; ready.setAttribute('aria-pressed', meReady); };
+      async function copy() {
+        let ok = false;
+        try { await navigator.clipboard.writeText(link.value); ok = true; } catch {
+          try { link.focus(); link.select(); ok = document.execCommand('copy'); } catch { ok = false; }
+        }
+        clearTimeout(copied);
+        if (ok) { snd('ok'); copyB.textContent = 'Copied'; copyB.focus({ preventScroll: true }); copied = setTimeout(() => { copyB.textContent = 'Copy invite link'; }, 1800); }
+        else { link.focus(); link.select(); says.textContent = 'The browser blocked copying. The link is selected: copy it by hand.'; }
+        call('copyInvite', ok);
+      }
+      const foot = h('div', { class: 'foot' });
+      const hulls = CLASSES.map((c, i) => h('button', { type: 'button', class: 'hull', onclick: () => { snd('move'); call('pickClass', i); } }, plan[i](), h('span', {}, c.name)));
+      const hullSays = h('p', { class: 'hullsays', role: 'status' }); let hull = -1;
+      let mode = null, crewKey = '';
+      const pings = {};
+      const update = d => {
+        cur = d;
+        if (code.textContent !== d.code) code.textContent = d.code || '';
+        if (link.value !== (d.link || '')) link.value = d.link || '';
+        link.hidden = copyB.hidden = !d.link;
+        if (!d.link) says.textContent = 'Friends enter this code under Co-op.';
+        const ps = d.players || [], key = JSON.stringify(ps.map(p => [p.slot, p.name, !!p.ready, !!p.me, p.pick && p.pick[0]]));
+        if (key !== crewKey) {
+          crewKey = key; const bits = [];
+          for (let s = 0; s < MAX_PLAYERS; s++) {
+            const p = ps.find(p => p.slot === s);
+            if (!p) { bits.push(h('li', { class: 'vacant' }, seal(s, true), h('span', { class: 'nm' }, 'Empty berth'))); continue; }
+            pings[s] = h('span', { class: 'ping' });
+            bits.push(h('li', {}, seal(s), h('span', { class: 'nm' }, p.name || LIVERY[s].name, p.me && h('em', {}, ' you'), h('small', {}, (CLASSES[p.pick ? p.pick[0] : 0] || CLASSES[0]).name + ', ' + (CREWS[p.pick ? p.pick[0] : 0] || CREWS[0]).skill)), pings[s], h('span', { class: 'st' + (p.ready || s === 0 ? ' yes' : '') }, s === 0 ? 'Host' : p.ready ? 'Ready' : 'Not ready')));
+          }
+          crew.replaceChildren(...bits);
+        }
+        for (const p of ps) if (pings[p.slot]) { const t = p.ping > 0 && !p.me ? Math.round(p.ping) + ' ms' : ''; if (pings[p.slot].textContent !== t) pings[p.slot].textContent = t; }
+        const me = ps.find(p => p.me); if (me && !d.isHost && !!me.ready !== meReady) { meReady = !!me.ready; }
+        if (hull !== (d.cls | 0)) { hull = d.cls | 0; hulls.forEach((b, i) => b.setAttribute('aria-pressed', i === hull)); hullSays.replaceChildren(h('b', {}, CREWS[hull].crew + '. '), hullFacts(hull).join(', ') + '. ', h('b', {}, CREWS[hull].skill + ': '), CREWS[hull].text); }
+        drawReady(); picker.setMax(d.maxMission || 1);
+        const guests = ps.filter(p => p.slot !== 0), waiting = guests.filter(p => !p.ready).length;
+        modes.forEach((b, i) => b.setAttribute('aria-pressed', !!i === !!d.below)); picker.el.hidden = !!d.below;
+        const way = d.below ? 'The Long Below: search room after room for the way down.' : d.isHost ? '' : 'Campaign: fifty missions, one after the other.'; if (modeSays.textContent !== way) modeSays.textContent = way; modeSays.hidden = !way;
+        const line = d.note || (d.isHost ? (!guests.length ? 'Nobody else is here yet. You may go down alone.' : waiting ? `${waiting} not ready yet. You can start anyway.` : 'All ready.') : d.below ? 'The host starts the run.' : 'The host picks the mission and starts.');
+        if (note.textContent !== line) note.textContent = line;
+        if (mode !== !!d.isHost) { mode = !!d.isHost; foot.replaceChildren(...(mode ? [modeRow, picker.el, modeSays, start] : [modeSays, ready])); }
+      };
+      update(d);
+      return { el: plate('lobby', 'Room', () => { call('leave'); }, h('div', { class: 'lob' },
+        paper('slip', h('p', {}, 'Room code'), code, link, copyB, says, h('claude-share', {})),
+        h('div', { class: 'berths' }, crew, h('div', { class: 'hulls', role: 'group', 'aria-label': 'Your hull' }, hulls), hullSays, note, foot))), update, focus: d.isHost ? '.slip .btn' : '.foot .btn', dispose: () => clearTimeout(copied) };
+    },
+
+    card(d) {
+      const m = d.mission, foes = (d.foes || []).filter(f => FOES[f.k]), fresh = (d.newFoes || []).filter(k => FOES[k]);
+      for (const f of foes) meet(f.k); fresh.forEach(meet);
+      const ch = d.chapter && typeof d.chapter === 'object' ? d.chapter.name : '';
+      if (d.biome && d.chapter && d.chapter.army) {   // a new descent: its name first, the mission's card right after
+        const b = d.chapter, wrap = h('div', { class: 'descend' }, h('div', { class: 'newland' }, h('p', {}, 'You enter'), h('h2', {}, b.name), rule(), h('p', { class: 'army' }, b.army), h('p', { class: 'intro' }, b.sub + '.')));
+        const card = screens.card({ ...d, biome: 0 }).el, t = setTimeout(() => wrap.replaceChildren(card), d.biome * 1000);
+        return { el: wrap, dispose: () => clearTimeout(t) };
+      }
+      return { el: paper('card', ch && h('p', { class: 'over' }, ch), h('h2', {}, missionName(m) || 'Mission ' + missionId(m)),
+        h('p', { class: 'num' }, 'Mission ' + missionId(m)), m && m.intro && h('p', { class: 'intro' }, m.intro), rule(),
+        h('ul', { class: 'foes' }, foes.map(f => h('li', {}, foeDot(f.k), FOES[f.k].name, f.n > 1 && h('b', {}, '×' + f.n)))),
+        fresh.slice(0, 2).map(k => h('p', { class: 'fresh', style: { '--c': css(FOES[k].glow) } }, h('strong', {}, 'New: ' + FOES[k].name + '. '), FOES[k].blurb)),
+        h('div', { class: 'lives' }, lanterns(d.lives | 0), h('span', {}, d.lives === 1 ? 'Last life' : `${d.lives | 0} lives`))) };
+    },
+    /** Hulls before a run: four crews side by side. A touch shows one in full first, a second one takes it. */
+    crewPick(d) {
+      const live = []; let at = -1;
+      const detail = h('div', { class: 'crewmore', 'aria-hidden': 'true' }), go = btn('', () => take(at), 'wax', null);
+      const take = i => { snd('start'); call('pick', i); };
+      const cards = CLASSES.map((c, i) => {
+        const q = CREWS[i], [name, trade] = q.crew.split(', '); let tapped = false;
+        return h('button', { type: 'button', class: 'crewcard' + (i === d.cls ? ' last' : ''), style: { '--hue': HUES[i] },
+          onpointerdown: e => { tapped = e.pointerType === 'touch' && at !== i; }, onfocus: () => mark(i), onpointerenter: e => { if (e.pointerType === 'mouse') mark(i); },
+          onclick: () => { if (tapped) { tapped = false; mark(i); snd('move'); } else take(i); } },
+          h('span', { class: 'pkey', 'aria-hidden': 'true' }, String(i + 1)), h('span', { class: 'hullpic' }, plan[i]()), h('strong', {}, c.name),
+          h('span', { class: 'who' }, h('b', {}, name), ', ' + trade), h('q', {}, q.says), bars(i), ...abilityLines(i));
+      });
+      function mark(i) {
+        if (i === at) return; at = i;
+        cards.forEach((c, n) => c.classList.toggle('at', n === i)); go.textContent = 'Go down as ' + CLASSES[i].name;
+        detail.replaceChildren(h('q', {}, CREWS[i].says), ...abilityLines(i));
+      }
+      mark(CLASSES[d.cls] ? d.cls : 0);
+      const key = e => { const n = +e.key - 1; if (!sub && cards[n] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); take(n); } };
+      addEventListener('keydown', key);
+      return { id: 'class0', el: h('section', { class: 'picks crews', 'aria-label': 'Who drives?' },
+        h('header', {}, h('h2', {}, 'Who drives?'), h('button', { type: 'button', class: 'back', 'data-back': '', onclick: () => { snd('back'); call('unpick'); } }, 'Back'), go), h('div', { class: 'crewcards' }, cards), detail),
+        focus: '.crewcard.last', dispose() { removeEventListener('keydown', key); live.forEach(p => { try { p.dispose(); } catch { /* already gone */ } }); },
+        async mounted() {
+          try {
+            const m = await import('./models.js');
+            cards.forEach((c, i) => { const box = c.querySelector('.hullpic'); if (!box.isConnected) return; const cv = h('canvas', { width: 280, height: 150 }); live.push(m.makePreview('p', cv, { livery: 0, cls: i })); box.replaceChildren(cv); });
+          } catch { /* the engravings stay */ }
+        } };
+    },
+    /** Guns, passive arms and items between missions. Same id: only the clock and the picks change. With every arm's place taken, a new one asks which goes. */
+    pick(d) {
+      if (d.kind === 'class') return screens.crewPick(d);
+      const K = KINDS[d.kind], load = d.load || { cls: 0, w: 0, p: [], pg: [], r: [] }, ids = d.offers || [];
+      const clock = h('span', { class: 'clock' }), says = h('p', { class: 'picksays', role: 'status' }), title = h('h2', {}, K.title), board = h('div', { class: 'pcards' });
+      const mates = h('ul', { class: 'mates' }), keep = d.full && btn('Keep what I have', () => call('pick', 3), 'keep');
+      const born = performance.now(), ready = () => cur.picked == null && performance.now() - born >= 350;    // a last shot fired must not take a card
+      let cur = d, swapping = -1, matesKey = '';
+      const cards = ids.map((id, n) => {
+        const q = K.list[id], g = nextGrade(K.kind, id, load), have = K.kind === 'w' && load.w === id, swap = K.kind === 'p' && d.full && !load.p.includes(id);
+        return frame(g, { onclick: () => { if (!ready()) return; if (swap) { snd('move'); swapFor(n); } else { snd('ok'); call('pick', n); } } }, String(n + 1), K.one, q,
+          have && h('em', {}, 'In your hands now'), q.team && h('em', {}, 'For the whole crew'), factsOf(K.kind, id, load, g));
+      });
+      const back = h('button', { type: 'button', class: 'back', 'data-back': '', hidden: true, onclick: () => { snd('back'); swapFor(-1); } }, 'Back');
+      let shown = cards;
+      function swapFor(n) {
+        swapping = n; back.hidden = n < 0; title.textContent = n < 0 ? K.title : 'Which one comes off?';
+        shown = n < 0 ? cards : load.p.map((id, at) => frame(gradeNow('p', id, load), { onclick: () => { if (!ready()) return; snd('ok'); swapFor(-1); call('pick', n, at); } }, String(at + 1), 'On your hull', PASSIVES[id], h('em', {}, `Goes, for ${PASSIVES[ids[n]].name}`)));
+        board.replaceChildren(...shown); board.dataset.n = shown.length; says2(); (shown[0] || back).focus({ preventScroll: true });
+      }
+      board.append(...cards); board.dataset.n = cards.length;
+      const key = e => { const n = +e.key - 1; if (!sub && shown[n] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); shown[n].click(); } };
+      addEventListener('keydown', key);
+      function says2() {
+        const done = cur.picked != null, w = cur.waiting || [];
+        const line = !cards.length ? 'The others are choosing.' : done ? (w.length ? 'Waiting for ' + w.join(', ') + '.' : 'Going down.')
+          : swapping >= 0 ? 'It is gone for good.' : cur.left == null ? K.says : K.late(d.full);
+        if (says.textContent !== line) says.textContent = line;
+      }
+      const update = d => {
+        cur = d; const done = d.picked != null; if (done && swapping >= 0) swapFor(-1);
+        cards.forEach((c, n) => { if (c.classList.contains('taken') !== (d.picked === n)) c.classList.toggle('taken', d.picked === n); if (c.classList.contains('passed') !== (done && d.picked !== n)) c.classList.toggle('passed', done && d.picked !== n); });
+        if (keep) keep.disabled = done;
+        const t = d.left == null ? '' : d.left + ' s'; if (clock.textContent !== t) clock.textContent = t;
+        const mk = JSON.stringify((d.crew || []).map(p => [p.slot, p.name, p.load])); if (mk !== matesKey) { matesKey = mk; mates.replaceChildren(...(d.crew || []).map(mateLine)); mates.hidden = !(d.crew || []).length; }
+        says2();
+      };
+      update(d);
+      return { id: d.kind + (d.id || 0), el: h('section', { class: 'picks', 'aria-label': K.title }, h('header', {}, title, clock, back), board, h('div', { class: 'pfoot' }, keep, says, mates)),
+        update, focus: '.pcard', dispose() { removeEventListener('keydown', key); }, mounted() { if (ids.length) snd(RARITY[Math.max(...ids.map(id => nextGrade(K.kind, id, load)))].name.toLowerCase()); } };
+    },
+    hud() { return {}; },
+    pause(d) {
+      return { el: plate('pause', 'Paused', null,
+        d.coop && h('p', { class: 'note' }, 'The others are still fighting. Your tank stands idle.'), carried(d.load, d.crew),
+        h('div', { class: 'stack' }, h('button', { type: 'button', class: 'btn wax', 'data-back': '', onclick: () => { snd('back'); call('resume'); } }, 'Resume'),
+          d.below ? btn('Map', () => call('map')) : !d.coop && btn('Restart mission', () => call('restart')), btn('How to play', () => openSub('howto')), btn('Settings', () => openSub('settings')), d.giveUp && giveUp(), btn(d.coop ? 'Leave the room' : d.below ? 'Save and quit' : 'Quit to title', () => call('quit'), '', 'back'))), focus: '.btn' };
+    },
+    result(d) {
+      const n = d.lives | 0;
+      return { el: paper('result ' + (d.win ? 'won' : 'lost'), h('h2', {}, d.win ? 'The floor is quiet' : 'The coals go dark'),
+        h('p', { class: 'intro' }, d.win ? `Mission ${missionId(d.mission)} cleared.` : `Mission ${missionId(d.mission)} begins again. What you destroyed stays destroyed.`), rule(), tally(d.kills),
+        h('div', { class: 'lives' }, lanterns(n), h('span', {}, n === 1 ? 'Last life' : `${n} lives left`))) };
+    },
+    gameover(d) {
+      const can = d.canRestart !== false;
+      return { el: paper('end lost', h('h2', {}, 'No lanterns left'), h('p', { class: 'intro' }, `You fell on mission ${missionId(d.reached)}.`, d.best ? ` Deepest so far: ${missionId(d.best)}.` : ''), rule(), tally(d.kills),
+        !can && h('p', { class: 'small' }, 'The host can start another attempt.'),
+        h('div', { class: 'acts' }, can && btn('Try again', () => call('restart'), 'ink', 'start'), btn('Back to title', () => call('quit'), 'line', 'back'))), focus: '.btn' };
+    },
+    victory(d) {
+      return { el: paper('end won', h('h2', {}, 'The pyre is out'), h('p', { class: 'intro' }, 'Above you the water begins to drain. Nobody up there will know why.'), rule(), tally(d.kills),
+        d.time != null && h('p', { class: 'num' }, 'Time below: ' + span(d.time)), h('div', { class: 'acts' }, btn('Back to title', () => call('quit'), 'ink'))), focus: '.btn' };
+    },
+    connecting(d) {
+      const p = h('p', { role: 'status' }, d.text || 'Connecting…');
+      return { el: h('section', { class: 'plate wait' }, hearse('rolling'), p, h('button', { type: 'button', class: 'btn', 'data-back': '', onclick: () => { snd('back'); abandon('connecting'); } }, 'Cancel')), update: d => { p.textContent = d.text || 'Connecting…'; }, focus: '.btn' };
+    },
+    error(d) {
+      return { el: h('section', { class: 'plate wait', role: 'alertdialog', 'aria-label': d.title || 'Something broke' }, h('h2', {}, d.title || 'Something broke'), h('p', {}, d.text || ''), h('button', { type: 'button', class: 'btn wax', 'data-back': '', onclick: () => { snd('back'); abandon('error'); } }, 'Back to title')), focus: '.btn' };
+    },
+  };
+  // Leaves whatever was going on; if main.js has not moved us on by itself, fall back to the title.
+  function abandon(from) { call('leave'); if (current && current.name === from) show('title', data.title || {}); }
+
+  // ---------- showing and leaving ----------
+  let current = null, sub = null;
+  const HUD_UNDER = { hud: 1, pause: 1, result: 1, map: 1 };
+  function mount(api, cls) {
+    const wrap = h('div', { class: 'screen ' + cls }, api.el); stage.append(wrap); return wrap;
+  }
+  function focusFirst(api) {
+    if (!api || !api.el) return;
+    const t = api.focus && api.el.querySelector(api.focus); if (t) t.focus({ preventScroll: true });
+  }
+  function dropSub() { if (!sub) return; sub.api.dispose && sub.api.dispose(); sub.wrap.remove(); sub = null; if (current && current.wrap) current.wrap.hidden = false; }
+  function openSub(name, arg) {
+    dropSub(); const from = document.activeElement, api = subs[name](arg);
+    sub = { name, api, from, wrap: mount(api, 'on-' + name) }; if (current && current.wrap) current.wrap.hidden = true;
+    focusFirst(api);
+  }
+  function refreshSub() { if (sub && sub.name === 'settings') { const f = sub.from; openSub('settings'); sub.from = f; } }
+  function closeSub() { const f = sub && sub.from; dropSub(); if (f && f.isConnected) f.focus({ preventScroll: true }); else focusFirst(current && current.api); }
+
+  function show(name, d = {}) {
+    if (!screens[name]) return;
+    data[name] = d;
+    if (current && current.name === name && current.api.update && (name !== 'pick' || current.api.id === d.kind + (d.id || 0))) { current.api.update(d); return; }
+    dropSub();
+    if (current) { current.api.dispose && current.api.dispose(); if (current.wrap) current.wrap.remove(); }
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    const api = screens[name](d);
+    current = { name, api, wrap: api.el ? mount(api, 'on-' + name) : null };
+    root.dataset.screen = name;
+    hudEl.hidden = !HUD_UNDER[name];
+    if (name !== 'hud') banner();
+    padPrev = null;
+    focusFirst(api); api.mounted && api.mounted();
+    if (name === 'hud' && !turned && currentDevice() === 'touch' && innerHeight > innerWidth) { turned = true; toast('Turn the phone for a larger arena.'); }
+  }
+  let turned = false;
+
+  // The wordmark is set to a width, not a size, so it holds whichever font arrives.
+  function fitMark() {
+    const el = stage.querySelector('.wordmark'); if (!el) return;
+    const span = el.firstChild, box = el.parentNode.clientWidth; if (!box) return;
+    el.style.fontSize = '100px'; const w = span.getBoundingClientRect().width; if (!w) return;
+    const tall = innerHeight < 480 ? innerHeight * 0.34 : innerHeight * 0.27;
+    el.style.fontSize = Math.min(100 * box / w, tall, 210).toFixed(1) + 'px';
+  }
+  addEventListener('resize', fitMark);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitMark); document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', fitMark); }
+
+  // ---------- keyboard and gamepad through menus ----------
+  const scope = () => sub ? sub.wrap : current && current.wrap;
+  const focusables = () => { const s = scope(); return s ? [...s.querySelectorAll('button,input')].filter(e => !e.disabled && e.offsetParent) : []; };
+  function nav(dx, dy) {
+    const all = focusables(); if (!all.length) return;
+    const at = document.activeElement;
+    if (!all.includes(at)) { (scope().querySelector((sub ? sub.api : current.api).focus || 'button') || all[0]).focus(); snd('move'); return; }
+    if (dx && at.type === 'range') { at.value = +at.value + dx * 5; at.dispatchEvent(new Event('input')); snd('move'); return; }
+    const a = at.getBoundingClientRect(), ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2;
+    let best = null, bd = Infinity;
+    for (const e of all) {
+      if (e === at) continue; const b = e.getBoundingClientRect();
+      const along = dx ? (dx > 0 ? b.left - a.right : a.left - b.right) : (dy > 0 ? b.top - a.bottom : a.top - b.bottom);
+      if (along < -6) continue;
+      // distance across the direction of travel, zero where the two overlap
+      const across = dx ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right);
+      if (dx && across > 0) continue;
+      const centre = dx ? Math.abs((b.top + b.bottom) / 2 - ay) : Math.abs((b.left + b.right) / 2 - ax);
+      const s = Math.max(0, along) + across * 3 + centre * 0.05; if (s < bd) { bd = s; best = e; }
+    }
+    if (!best && dy) { // nothing further that way: scroll the page of text before wrapping round
+      const sc = scope().querySelector('.scroll,.paper'); if (sc) { const y0 = sc.scrollTop; sc.scrollBy(0, dy * 70); if (sc.scrollTop !== y0) return; }
+      const i = all.indexOf(at); best = all[(i + (dy > 0 ? 1 : -1) + all.length) % all.length]; }
+    if (best) { best.focus(); snd('move'); }
+  }
+  function goBack() { const s = scope(), b = s && s.querySelector('[data-back]'); if (b) { b.click(); return true; } return false; }
+  addEventListener('keydown', e => {
+    if (e.defaultPrevented || !current || current.name === 'hud' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const text = document.activeElement && document.activeElement.type === 'text';
+    const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    if (dir && !(text && dir[0])) { e.preventDefault(); nav(...dir); }
+    else if (e.key === 'Escape' && !e.repeat || current.name === 'pause' && !sub && e.code === 'KeyP' || current.name === 'map' && !e.repeat && (e.code === 'KeyM' || e.code === 'Tab')) { if (goBack()) e.preventDefault(); }
+  });
+  stage.addEventListener('pointerover', e => { // pointer and keys share one highlight in the main menu
+    const b = e.pointerType === 'mouse' && e.target.closest && e.target.closest('.row'); if (b && b !== document.activeElement) { b.focus({ preventScroll: true }); snd('move'); }
+  });
+  let padPrev = null, padNext = 0;
+  setInterval(() => {
+    if (!current || current.name === 'hud' || document.hidden) return;
+    const p = readPad(); if (!p) return;
+    const x = p.axes[0] || 0, y = p.axes[1] || 0, b = i => !!(p.buttons[i] && p.buttons[i].pressed);
+    const dx = b(15) || x > 0.6 ? 1 : b(14) || x < -0.6 ? -1 : 0, dy = b(13) || y > 0.6 ? 1 : b(12) || y < -0.6 ? -1 : 0;
+    const now = { a: b(0), b: b(1), s: b(9), m: b(8), d: dx || dy }, was = padPrev; padPrev = now;
+    if (!was) return; // whatever was held when this screen opened does not count
+    const t = performance.now();
+    if (now.d && (!was.d || t > padNext)) { padNext = t + (was.d ? 130 : 380); dy ? nav(0, dy) : nav(dx, 0); }
+    if (now.a && !was.a) { const f = document.activeElement; if (f && scope() && scope().contains(f)) f.click(); else nav(0, 1); }
+    else if (now.b && !was.b) goBack();
+    else if (now.s && !was.s && current.name === 'pause' && !sub || now.m && !was.m && current.name === 'map') goBack();
+  }, 33);
+
+  // ---------- HUD ----------
+  const H = {
+    mission: h('div', { class: 'h-mission' }), lives: h('div', { class: 'h-lives' }), foes: h('div', { class: 'h-foes' }),
+    shells: h('div', { class: 'h-pips', role: 'img' }), mines: h('div', { class: 'h-pips', role: 'img' }), armor: h('div', { class: 'h-pips', role: 'img' }), mates: h('ul', { class: 'h-mates' }),
+    skill: h('div', { class: 'h-skill', role: 'img' }), arms: h('div', { class: 'h-arms' }), items: h('div', { class: 'h-items' }),
+    ping: h('div', { class: 'h-ping' }), boss: h('div', { class: 'h-boss', hidden: true }, h('span'), h('div', { class: 'bar' }, h('i'))), out: h('div', { class: 'h-out', hidden: true }, 'You are out. Watching until this mission ends.'),
+  };
+  const pauseB = h('button', { type: 'button', class: 'h-pause', tabIndex: -1, 'aria-label': 'Pause', onclick: () => { pauseB.blur(); requestPause(); } }, svg('0 0 20 20', '<path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z"/>'));
+  hudEl.append(h('div', { class: 'h-left' }, H.mission, H.lives, B.purse, h('div', { class: 'h-own' }, H.shells, H.mines, H.armor, h('div', { class: 'h-work' }, H.skill, H.arms), H.items)), h('div', { class: 'h-right' }, pauseB, B.mapB, H.foes, H.mates, H.ping), H.boss, B.card, H.out);
+  const was = {};
+  const changed = (k, v) => was[k] === v ? false : (was[k] = v, true);
+  function pips(el, key, make, n, max, word) {
+    if (changed(key + 'm', max)) { el.replaceChildren(...Array.from({ length: max }, make)); was[key] = null; }
+    if (changed(key, n)) { for (let i = 0; i < max; i++) el.children[i].classList.toggle('spent', i >= n); el.setAttribute('aria-label', `${n} of ${max} ${word} left`); }
+  }
+  function hud(d) {
+    const id = missionId(d.mission), b0 = d.below;
+    B.hud(b0, root);
+    if (b0) { if (changed('mission', b0.title + b0.room)) H.mission.replaceChildren(h('b', {}, b0.title), h('span', {}, b0.room)); }
+    else if (changed('mission', id)) H.mission.replaceChildren(h('b', {}, 'Mission ' + id), h('span', {}, missionName(d.mission)));
+    if (changed('lives', d.lives)) H.lives.replaceChildren(lanterns(d.lives | 0));
+    if (changed('foes', b0?.quiet ? -1 : d.foesLeft)) H.foes.textContent = b0?.quiet ? '' : d.foesLeft === 1 ? '1 foe left' : `${d.foesLeft | 0} foes left`;
+    const ps = d.players || []; let me = null, key = '';
+    for (const p of ps) if (p.me) me = p; else key += `${p.slot},${p.alive ? 1 : 0},${p.name};`;
+    if (me) { // shells and mines are what is still ready to use
+      pips(H.shells, 'sh', shellPip, Math.max(0, me.shells | 0), me.maxShells | 0, 'shells'); pips(H.mines, 'mi', minePip, Math.max(0, me.mines | 0), me.maxMines | 0, 'mines'); pips(H.armor, 'ar', armorPip, me.armor | 0, me.armor | 0, 'armour');
+      if (changed('own', `${me.slot}${!!me.alive}`)) { hudEl.style.setProperty('--me', LIVERY[me.slot % 4].css); hudEl.classList.toggle('dead', !me.alive); }
+    }
+    const s = d.skill;
+    if (s) {
+      if (changed('skc', s.cls)) H.skill.replaceChildren(icon('skill' + s.cls), h('b', {}));
+      const deg = Math.round(s.full * 60) * 6;
+      if (changed('skd', deg)) H.skill.style.setProperty('--full', deg + 'deg');
+      if (changed('skn', `${s.n},${s.on}`)) { H.skill.classList.toggle('ready', s.n > 0); H.skill.classList.toggle('on', !!s.on); H.skill.lastChild.textContent = s.n > 1 ? s.n : ''; H.skill.setAttribute('aria-label', `${s.name}: ${s.n > 0 ? 'ready' : 'recharging'}`); }
+    }
+    if (d.load && changed('load', d.load)) {
+      const g = goods(d.load), arms = g.filter(x => x[0] === 'p'), items = g.filter(x => x[0] === 'r'), most = innerHeight < 481 ? 6 : 24;
+      H.arms.replaceChildren(...arms.map(x => sign(x, 'arm'))); was.pas = null;
+      H.items.replaceChildren(...items.slice(0, items.length > most ? most - 1 : most).map(x => sign(x)), ...(items.length > most ? [h('span', { class: 'sign more' }, '+' + (items.length - most + 1))] : []));
+    }
+    if (d.pas && changed('pas', d.pas.map(v => Math.round(v * 20)).join())) [...H.arms.children].forEach((el, i) => { const v = d.pas[i] ?? 1; el.style.setProperty('--full', Math.round(v * 20) * 18 + 'deg'); el.classList.toggle('ready', v >= 0.99); });
+    if (changed('mates', key)) H.mates.replaceChildren(...ps.filter(p => !p.me).map(p => h('li', { class: p.alive ? '' : 'fallen' }, seal(p.slot), h('span', { class: 'nm' }, p.name || LIVERY[p.slot].name), !p.alive && h('span', { class: 'sr' }, 'out'))));
+    const pg = d.ping > 0 ? Math.round(d.ping / 5) * 5 : 0;
+    if (changed('ping', pg)) { H.ping.textContent = pg ? pg + ' ms' : ''; H.ping.classList.toggle('slow', pg > 180); }
+    const b = d.boss;
+    if (changed('bossn', b ? b.name : '')) { H.boss.hidden = !b; if (b) H.boss.firstChild.textContent = b.name; }
+    if (b && changed('bosshp', b.hp / b.max)) H.boss.querySelector('i').style.transform = `scaleX(${Math.max(0, Math.min(1, b.hp / b.max))})`;
+    if (changed('out', d.spectating ? b0 ? 2 : 1 : 0)) { H.out.hidden = !d.spectating; H.out.textContent = b0 ? 'You are out. Watching. You return in the next room for one of the lives, if the crew can spare it.' : 'You are out. Watching until this mission ends.'; }
+  }
+
+  // ---------- passing notices ----------
+  function toast(text, kind = 'info') {
+    const el = h('div', { class: 'toast ' + kind }, String(text)); toasts.append(el);
+    while (toasts.children.length > 3) toasts.firstChild.remove();
+    setTimeout(() => el.classList.add('gone'), 3600); setTimeout(() => el.remove(), 4000);
+  }
+  let bannerT = 0;
+  function banner(title, subline, ms = 2200, cls = '') {
+    clearTimeout(bannerT); bannerEl.hidden = !title; bannerEl.className = 'banner ' + cls; if (!title) return;
+    bannerEl.replaceChildren(cls === 'pair' && h('em', {}, 'A secret pair wakes'), h('strong', {}, title), subline && h('span', {}, subline));
+    bannerT = setTimeout(() => { bannerEl.hidden = true; }, ms);
+  }
+  let countT = 0, countN = null;
+  function countdown(n) { // whole seconds; 0 shows the go word briefly, null clears
+    if (n === countN) return; countN = n; clearTimeout(countT);
+    countEl.hidden = n == null; if (n == null) return;
+    countEl.replaceChildren(h('b', {}, n > 0 ? String(Math.ceil(n)) : 'Drive')); countEl.classList.toggle('go', !(n > 0));
+    if (!(n > 0)) countT = setTimeout(() => { countEl.hidden = true; countN = null; }, 700);
+  }
+  function meet(k) { if (!FOES[k] || met.has(k)) return; met.add(k); store.set('met', [...met]); }
+
+  const saveFound = () => store.set('record', Object.fromEntries(Object.entries(found).map(([k, v]) => [k, [...v]])));
+  /** Everything ever carried goes into the record. */
+  function record(load) {
+    const l = full(load), size = () => found.w.size + found.p.size + found.r.size, was = size();
+    if (GUNS[l.w]) found.w.add(GUNS[l.w].key); for (const i of l.p) if (PASSIVES[i]) found.p.add(PASSIVES[i].key); l.r.forEach((n, i) => { if (n > 0) found.r.add(ITEMS[i].key); });
+    if (size() !== was) saveFound();
+  }
+  function recordPair(i) { if (PAIRS[i] && !found.pairs.has(PAIRS[i].key)) { found.pairs.add(PAIRS[i].key); saveFound(); } }
+
+  return { show, hud, record, recordPair, toast, countdown, banner, meet, hasMet: k => met.has(k),
+    get settings() { return { ...settings }; }, get name() { return playerName; }, get screen() { return current && current.name; } };
+}

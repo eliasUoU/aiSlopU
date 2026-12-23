@@ -1,0 +1,108 @@
+// The screens and HUD parts of The Long Below: floor title, map, card of a thing on the floor, end of a run. Built into ui.js, which lends its helpers.
+import { BIOMES } from './const.js';
+import { KIND_NAMES, SIDES, FLOORS } from './delve.js';
+import { RARITY } from './items.js';
+import { icon } from './icons.js';
+
+const NS = 'http://www.w3.org/2000/svg', RW = 34, RH = 24, SX = 44, SY = 34;   // a room on the map, and the way from one to the next
+const el = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids.filter(Boolean)); return e; };
+const signOf = { start: 'kstart', fight: 'kfight', hard: 'khard', cache: 'kcache', shop: 'kshop', shrine: 'kshrine', vault: 'kvault', secret: 'ksecret', boss: 'kboss' };
+export const nameOfKind = k => KIND_NAMES[k] ?? 'Not seen yet';
+
+/** The floor as drawn rooms and ways. mini: only what lies around the crew. */
+function plan(v, mini) {
+  const here = v.rooms.find(r => r.id === v.at) ?? { gx: 3, gy: 3 }, xs = v.rooms.map(r => r.gx), ys = v.rooms.map(r => r.gy), hold = (n, a, b) => Math.max(a, Math.min(b, n));
+  const x0 = mini ? hold(here.gx - 1, 0, 4) : Math.min(...xs), y0 = mini ? hold(here.gy - 1, 0, 4) : Math.min(...ys), nx = mini ? 3 : Math.max(...xs) - x0 + 1, ny = mini ? 3 : Math.max(...ys) - y0 + 1;
+  const s = el('svg', { viewBox: `${x0 * SX - 1} ${y0 * SY - 1} ${nx * SX - 8} ${ny * SY - 8}`, 'aria-hidden': 'true', class: 'plan-map' }), ways = el('g', {}), rooms = el('g', {});
+  for (const r of v.rooms) {
+    const x = r.gx * SX, y = r.gy * SY, cx = x + RW / 2, cy = y + RH / 2;
+    for (const d of SIDES) {
+      const how = r.doors[d]; if (!how) continue;
+      const [ux, uy] = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] }[d], ax = cx + ux * RW / 2, ay = cy + uy * RH / 2;
+      ways.append(el('path', { d: `M${ax} ${ay}l${ux * 5.2} ${uy * 5.2}`, class: 'way ' + how }));
+    }
+    const g = el('g', { class: `room ${r.state} is-${r.kind}` }, el('rect', { x, y, width: RW, height: RH }));
+    if (r.kind === 'unknown') { const t = el('text', { x: cx, y: cy + 5.5, 'text-anchor': 'middle' }); t.textContent = '?'; g.append(t); }
+    else if (r.kind !== 'fight' || r.state !== 'cleared') { const k = icon(signOf[r.kind] ?? ''), w = 18; for (const [a, b] of [['x', cx - w / 2], ['y', cy - w / 2], ['width', w], ['height', w]]) k.setAttribute(a, b); g.append(k); }
+    if (r.left > 0 && r.state !== 'here') g.append(el('circle', { cx: x + RW - 4.5, cy: y + 4.5, r: 2.6, class: 'left' }));
+    rooms.append(g);
+  }
+  s.append(ways, rooms); return s;
+}
+
+export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carried, span, call }) {
+  const title = v => `Floor ${v.floor + 1 + v.deep * FLOORS}`, biome = v => BIOMES[v.chapter];
+  const coin = (sign, n, word) => h('span', { class: 'coin', role: 'img', 'aria-label': `${n} ${word}` }, icon(sign), h('b', {}, String(n)));
+  const burdens = v => [v.curse && 'Foes reload 15% faster on this floor.', v.debt > 0 && `The next fight brings ${v.debt} more foes.`, v.bare > 0 && (v.bare === 1 ? 'The next fight starts without armour.' : `The next ${v.bare} fights start without armour.`)].filter(Boolean);
+
+  const screens = {
+    /** A new floor: its name, its army. */
+    floor(d) {
+      const v = d.view, b = biome(v);
+      return { el: h('div', { class: 'newland' }, h('p', {}, v.deep ? 'Further down' : 'The Long Below'), h('h2', {}, title(v)), rule(), h('p', { class: 'army' }, `${b.name}. ${b.army}`), h('p', { class: 'intro' }, b.sub + '.'),
+        h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys'))) };
+    },
+    map(d) {
+      const box = h('div', { class: 'mapbox' }), side = h('div', { class: 'mapside' }); let key = '';
+      const update = d => {
+        const v = d.view, k = JSON.stringify(v); if (k === key) return; key = k;
+        const kinds = [...new Set(v.rooms.map(r => r.kind))].sort((a, b) => Object.keys(signOf).indexOf(a) - Object.keys(signOf).indexOf(b)), ways = v.rooms.flatMap(r => Object.values(r.doors)), bad = burdens(v);
+        box.replaceChildren(plan(v, false));
+        side.replaceChildren(h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys')),
+          h('ul', { class: 'legend' }, kinds.map(q => h('li', {}, q === 'unknown' ? h('b', {}, '?') : icon(signOf[q]), nameOfKind(q))), v.rooms.some(r => r.left > 0 && r.state !== 'here') && h('li', {}, h('i', { class: 'leftdot' }), 'Something left there'),
+            ways.includes('locked') && h('li', {}, h('i', { class: 'lockline' }), 'Locked door'), ways.includes('hidden') && h('li', {}, h('i', { class: 'hideline' }), 'Cracked wall')),
+          h('ul', { class: 'burdens', hidden: !bad.length }, bad.map(t => h('li', {}, t))));
+      };
+      update(d);
+      return { el: plate('map', `${title(d.view)}: ${biome(d.view).name}`, () => call('resume'), h('div', { class: 'mapcols' }, box, side), d.coop && h('p', { class: 'note' }, 'The others drive on while you look.')), update, focus: '.back' };
+    },
+    belowEnd(d) {
+      const v = d.view, at = v.floor + 1 + v.deep * FLOORS;
+      const acts = d.canRestart === false ? [h('p', { class: 'small' }, d.win ? 'The host decides whether to go deeper.' : 'The host can start another run.')]
+        : [d.win ? btn('Go deeper', () => call('deeper'), 'ink', 'start') : btn('Go down again', () => call('restart'), 'ink', 'start')];
+      return { el: paper('end below ' + (d.win ? 'won' : 'lost'), h('h2', {}, d.win ? 'The last bell is silent' : d.gaveUp ? 'You turned back' : 'No lanterns left'),
+        h('p', { class: 'intro' }, d.win ? 'Five floors are behind you. The shaft goes on, and everything below is stronger.' : `You came as far as floor ${at}, ${biome(v).name}.`), rule(),
+        h('div', { class: 'facts3' }, h('span', {}, h('b', {}, String(at)), 'floor'), h('span', {}, h('b', {}, String(d.kills)), d.kills === 1 ? 'kill' : 'kills'), h('span', {}, h('b', {}, String(d.items)), d.items === 1 ? 'item' : 'items'), h('span', {}, h('b', {}, d.time < 90 ? Math.round(d.time) + ' s' : span(d.time)), 'time')),
+        h('p', { class: 'small' }, d.newBest ? 'Your best run so far.' : d.best ? `Best so far: floor ${d.best.depth}, ${d.best.kills} kills.` : ''),
+        d.tally.length > 1 && tally(d.tally), carried(d.load, d.crew),
+        h('div', { class: 'acts' }, acts, btn(d.win && d.canRestart !== false ? 'End the run here' : 'Back to title', () => call('quit'), 'line', 'back'))), focus: '.btn' };
+    },
+  };
+
+  /** The entry in the main menu, once there is something to go on with or to beat. */
+  function sub(d, closeSub) {
+    const s = d.save, b = d.best;
+    return { el: plate('below', 'The Long Below', closeSub, h('div', { class: 'scroll' }, h('p', { class: 'lead' }, 'Five floors of rooms, laid out anew for every run. Search them for guns and items, and find the way down.'),
+      s && h('p', {}, `Your run waits on floor ${s.depth}, ${BIOMES[s.chapter].name}, with ${s.lives} ${s.lives === 1 ? 'life' : 'lives'} and ${s.items} ${s.items === 1 ? 'item' : 'items'}.`),
+      b && h('p', { class: 'dim' }, `Best run: floor ${b.depth}, ${b.kills} kills.`),
+      h('div', { class: 'stack' }, s && btn('Go on', () => call('below', true), 'wax', 'start'), btn(s ? 'New run' : 'Go down', () => call('below', false), s ? '' : 'wax', 'start')),
+      s && h('p', { class: 'note' }, 'A new run replaces the one that waits.'))), focus: '.stack .btn' };
+  }
+
+  // ---------- HUD ----------
+  const purse = h('div', { class: 'h-purse', hidden: true }), mapB = h('button', { type: 'button', class: 'h-map', tabIndex: -1, hidden: true, 'aria-label': 'Map', onclick: () => { mapB.blur(); call('map'); } });
+  const bar = h('i'), how = h('span', { class: 'how' }), body = h('div', { class: 'tbody' }), card = h('div', { class: 'h-thing', hidden: true, role: 'status' }, body, h('div', { class: 'hold' }, how, h('span', { class: 'holdbar' }, bar)));
+  const was = {}, changed = (k, v) => was[k] === v ? false : (was[k] = v, true);
+  function thing(t, root) {
+    const place = t ? t.low ? 'low' : 'high' : '';
+    if (changed('place', place)) { root.dataset.thing = place; card.hidden = !t; card.classList.toggle('high', place === 'high'); }
+    if (!t) return;
+    if (changed('thing', t.id)) {
+      card.className = `h-thing g${Math.max(0, t.rarity)} ${place}`; card.style.setProperty('--rc', t.css);
+      const word = t.rarity >= 0 ? RARITY[t.rarity].name : '', kind = { w: 'gun', p: 'passive arm', r: 'item' }[t.kind] ?? 'supplies';
+      body.replaceChildren(h('span', { class: 'tsign' }, icon(t.sign)), h('div', {}, h('p', { class: 'trank' }, t.deal ? 'Bargain: ' : t.price ? 'For sale: ' : '', word && h('b', {}, word + ' '), kind), h('strong', {}, t.name),
+        h('p', {}, t.text), t.itemBad && h('p', { class: 'tbad' }, h('b', {}, 'Drawback: '), t.itemBad), t.deal && h('p', { class: 'tbad' }, h('b', {}, 'The price: '), t.deal.bad),
+        t.price > 0 && h('p', { class: 'tcost' + (t.poor ? ' poor' : '') }, icon('scrap'), `${t.price} scrap`), t.swaps && h('p', { class: 'tswap' }, t.kind === 'w' ? `Replaces your ${t.swaps}, which stays here.` : `Replaces ${t.swaps}, which stays here.`)));
+    }
+    if (changed('how', t.how)) how.textContent = t.how; if (changed('can', !!t.can)) card.classList.toggle('no', !t.can);
+    if (changed('hold', Math.round(t.hold * 30))) bar.style.transform = `scaleX(${Math.min(1, t.hold).toFixed(3)})`;
+  }
+  function hud(b, root) {
+    if (changed('on', !!b)) { purse.hidden = mapB.hidden = !b; root.classList.toggle('below', !!b); if (!b) { was.plan = was.purse = null; thing(null, root); } }
+    if (!b) return;
+    if (changed('purse', `${b.scrap},${b.keys}`)) purse.replaceChildren(coin('scrap', b.scrap, 'scrap'), coin('key', b.keys, b.keys === 1 ? 'key' : 'keys'));
+    if (was.plan !== b.view) { was.plan = b.view; const k = JSON.stringify([b.view.at, b.view.floor, b.view.rooms]); if (changed('planKey', k)) mapB.replaceChildren(plan(b.view, true)); }
+    thing(b.thing, root);
+  }
+  return { screens, sub, hud, title, purse, mapB, card };
+}
