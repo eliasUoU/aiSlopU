@@ -4,7 +4,8 @@ import * as Models from './models.js';
 import { createFx, glowOf, NOISE, OUT, PREMUL } from './fx.js';
 import { createRemains, setGore } from './deaths.js';
 import { foeOf } from './levels.js';
-import { GRID_W as W, GRID_H as H, FOES, LIVERY, BLAST_R } from './const.js';
+import { GRID_W as W, GRID_H as H, FOES, LIVERY, BLAST_R, SPINDLE } from './const.js';
+import { PASSIVES } from './items.js';
 import { Geo, M, SIDES, wares, PROP, TOPS, bag, bone, deadHull, fieldGun, litterBase, litterTop, mulM, palette, pointedArch, profile, put, rng, rod, skull, wheel, wreckRun } from './props.js';
 import { Cloth, SHEET, bakeBanners, bakeSeal, clothMaterial, paintRites } from './banners.js';
 import { basin, drownedGate, petals, quay, watchHouse, wavesAt, yardWall } from './shore.js';
@@ -13,6 +14,7 @@ import { createGear } from './gear.js';
 import { createPickups } from './pickups.js';
 import { DOOR_AT, DOOR_SIDES, FRAME, cellsOf, crack, createDoors, createLift, plug, pourDoor, sideOf } from './doors.js';
 import { dirtOf, prism, sweep as tube } from './kit.js';
+import { CUT_DEPTH, OUTWARD, SHEET as HALF, along, createPan, cuts, glide, pourPath, uCut } from './pan.js';
 import { statsOf } from './rogue.js';
 
 const { sin, cos, min, max, abs, floor, hypot, PI } = Math;
@@ -341,12 +343,17 @@ function createComposer(renderer, w, h, aniso, th, base, slow, ice) {
         w=q.g+(n1-.5)*.26+(lo-.5)*.2+.03; m=smoothstep(.42,.5,w)*step(.02,q.g); if(m>0.){ vec4 s=texture(iM,vU); s.rgb=mix(s.rgb,vec3(.42,.52,.58),(1.-smoothstep(.5,.66,w))*.85)*(shade*.4+.6); c=mix(c,vec4(s.rgb,1.),m); n=mix(n,texture(iN,vU).xyz*2.-1.,m); o=mix(o,texture(iO,vU).rgb,m); }
         #endif
         oM=c; oN=vec4(normalize(n)*.5+.5,1.); oR=vec4(o.rg,clamp(a.b*2.2,0.,1.),1.); }` });
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); const mesh = new THREE.Mesh(g, mat), s = new THREE.Scene(), cam = new THREE.Camera(); mesh.frustumCulled = false; s.add(mesh);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); const mesh = new THREE.Mesh(g, mat), s = new THREE.Scene(), cam = new THREE.Camera(); mesh.frustumCulled = false; s.add(mesh); let ready = '';
   return { maps: { map: rt.textures[0], normalMap: rt.textures[1], roughnessMap: rt.textures[2] },
-    run(tiles, seed) {
+    /** The sums for a floor, a slice at a time, so that run() has only the drawing left. */
+    *ahead(tiles) {
+      const key = tiles.join(''); if (key === ready) return; ready = '';
       const grid = f => { const o = new Float32Array(gw * gh); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) o[y * gw + x] = f(tiles[(y >> 3) * W + (x >> 3)]); return o; }, has = c => tiles.includes(c), none = new Float32Array(gw * gh);
-      const occ = grid(t => t === '#' || t === 'H' ? 1 : t === 'C' ? .8 : t === 'W' ? .8 : t === 'x' ? .55 : 0), ao = blurGrid(occ, gw, gh, 2, 2), film = blurGrid(occ, gw, gh, 5, 2), pr = has('o') ? blurGrid(grid(t => t === 'o' ? 1 : 0), gw, gh, 6, 3) : none, sl = has('~') ? blurGrid(grid(t => t === '~' ? 1 : 0), gw, gh, 2, 2) : none, ic = has('i') ? blurGrid(grid(t => t === 'i' ? 1 : 0), gw, gh, 2, 2) : none;
-      for (let i = 0, j = 0; i < gw * gh; i++, j += 4) { A[j] = ao[i] * 255; A[j + 1] = film[i] * 255; A[j + 2] = pr[i] * 255; A[j + 3] = 255; B[j] = sl[i] * 255; B[j + 1] = ic[i] * 255; B[j + 3] = 255; } tA.needsUpdate = tB.needsUpdate = true;
+      yield; const occ = grid(t => t === '#' || t === 'H' ? 1 : t === 'C' ? .8 : t === 'W' ? .8 : t === 'x' ? .55 : 0), ao = blurGrid(occ, gw, gh, 2, 2), film = blurGrid(occ, gw, gh, 5, 2); yield; const pr = has('o') ? blurGrid(grid(t => t === 'o' ? 1 : 0), gw, gh, 6, 3) : none, sl = has('~') ? blurGrid(grid(t => t === '~' ? 1 : 0), gw, gh, 2, 2) : none, ic = has('i') ? blurGrid(grid(t => t === 'i' ? 1 : 0), gw, gh, 2, 2) : none;
+      for (let i = 0, j = 0; i < gw * gh; i++, j += 4) { A[j] = ao[i] * 255; A[j + 1] = film[i] * 255; A[j + 2] = pr[i] * 255; A[j + 3] = 255; B[j] = sl[i] * 255; B[j + 1] = ic[i] * 255; B[j + 3] = 255; } ready = key;
+    },
+    run(tiles, seed) {
+      for (const _ of this.ahead(tiles)); tA.needsUpdate = tB.needsUpdate = true;
       mat.uniforms.uF.value.set(seed & 1, seed >> 1 & 1); const old = renderer.getRenderTarget(), sh = renderer.shadowMap.autoUpdate, need = renderer.shadowMap.needsUpdate; renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false; renderer.setRenderTarget(rt); renderer.render(s, cam); renderer.setRenderTarget(old); renderer.shadowMap.autoUpdate = sh; renderer.shadowMap.needsUpdate = need;
     },
     dispose() { rt.dispose(); tA.dispose(); tB.dispose(); tN.dispose(); g.dispose(); mat.dispose(); for (const t of [base, slow, ice]) if (t) for (const k in t) t[k].dispose(); } };
@@ -390,9 +397,9 @@ export function createRenderer(canvas, opts = {}) {
         ${metal ? 'float rusty=clamp(foul*.9+drip*.7+gr.b*.4,0.,1.); roughnessFactor=mix(.46,.94,rusty);' : 'roughnessFactor=clamp(roughnessFactor*(1.-.45*drip*uDamp)+foul*.1,.2,1.);'}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${metal ? 'metalnessFactor=mix(.52,.04,rusty);' : ''}`); }; m.customProgramCacheKey = () => 'gt-wear' + metal; };
   // The still masses are laid down once as depth alone, a hair further back: the costly shading then runs for what is seen, not for what lies behind it.
-  const depthOnly = new THREE.ShaderMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, vertexShader: 'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'void main(){ gl_FragColor=vec4(0.); }' });
+  const depthOnly = new THREE.ShaderMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2, uniforms: { uCut }, vertexShader: CUT_DEPTH, fragmentShader: 'void main(){ gl_FragColor=vec4(0.); }' });
   for (const k of ['mason', 'slab', 'soft']) mats[k].normalScale.set(1.5, 1.5); // light from one side has to find the joints and the dents
-  weather(mats.mason, 0); weather(mats.slab, 0); weather(mats.iron, 1);
+  weather(mats.mason, 0); weather(mats.slab, 0); weather(mats.iron, 1); for (const k in mats) cuts(mats[k]);
   /* still.only: nothing but the still things throw shadows, drawn once and then left alone; hulls make do with the soft patch under them ('low', and 'high' when frames are slow).
      Walls, border and crates stand still, and they are nearly all there is to draw from the moon's side. Their shadows are kept in a map of their own and laid under those of
      the hulls each frame; they are drawn again only when something among them has moved. The still ones are on layer 1 as well, and `still` names their roots. */
@@ -444,10 +451,10 @@ export function createRenderer(canvas, opts = {}) {
     };
     return m;
   }
-  const liquid = new THREE.ShaderMaterial({ uniforms: { uT: uni.uT, uA: { value: col(0) }, uB: { value: col(0) }, uM: { value: 0 }, uMoon: { value: col(0) } },
-    vertexShader: 'attribute float edge; varying float vE; varying vec3 vW; void main(){ vW=position; vE=edge; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }',
-    fragmentShader: `uniform float uT,uM; uniform vec3 uA,uB,uMoon; varying float vE; varying vec3 vW; ${NOISE}
-      void main(){ vec2 p=vW.xz; vec3 c; float e=smoothstep(.0,1.,vE);
+  const liquid = new THREE.ShaderMaterial({ uniforms: { uT: uni.uT, uA: { value: col(0) }, uB: { value: col(0) }, uM: { value: 0 }, uMoon: { value: col(0) }, uCut },
+    vertexShader: `attribute float edge; varying float vE; varying vec3 vW; ${HALF.vs} void main(){ vW=position; vE=edge; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); ${HALF.at} }`,
+    fragmentShader: `uniform float uT,uM; uniform vec3 uA,uB,uMoon; varying float vE; varying vec3 vW; ${HALF.fs} ${NOISE}
+      void main(){ ${HALF.off} vec2 p=vW.xz; vec3 c; float e=smoothstep(.0,1.,vE);
         if(uM<.5){ float f=fbm(p*1.1+vec2(uT*.08,uT*.03)+fbm(p*2.-uT*.06)*1.3); c=mix(uA,uB,smoothstep(.42,.85,f)*.62)*(.35+.65*e); }
         else if(uM>2.5){ float f=fbm(p*3.+vec2(0.,uT*.15)); c=mix(uA,uB,smoothstep(.25,1.,e)*(.55+.6*f)); }
         else if(uM<1.5){ vec2 q=p*2.2; float t=uT*.55; vec2 g=vec2(fbm(q+vec2(t,0.))-fbm(q+vec2(t+.25,0.)),fbm(q+vec2(3.,t))-fbm(q+vec2(3.,t+.25)))*4.;
@@ -457,8 +464,8 @@ export function createRenderer(canvas, opts = {}) {
         else { vec2 q=p*1.35+vec2(uT*.05,-uT*.035); float w=fbm(q*1.2+fbm(q*.8+uT*.06)*2.); float f=fbm(q*2.3+w*1.6); float cr=1.-smoothstep(.0,.13,abs(f-.5)); float hot=smoothstep(.5,.72,w);
           c=mix(uA,uB*.9,cr*.9+hot*.55)+vec3(1.,.62,.18)*(cr*cr*hot*2.4+pow(cr,4.)*.5); c*=.75+.25*sin(uT*1.1+p.x*.6)*sin(uT*.7+p.y); c*=mix(1.,1.35,e); }
         gl_FragColor=vec4(c,1.); ${OUT} }` });
-  const mist = new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, uniforms: { uT: uni.uT, uC: { value: col(0) } }, vertexShader: 'varying vec3 vW; void main(){ vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }',
-    fragmentShader: `uniform float uT; uniform vec3 uC; varying vec3 vW; ${NOISE} void main(){ vec2 p=vW.xz; vec2 d=max(max(vec2(-1.)-p,p-vec2(25.,17.)),0.); float r=length(d); if(r<=0.||r>14.) discard; float f=fbm(p*.32+vec2(uT*.05+vW.y*3.,uT*.02))*.7+fbm(p*.8-uT*.03+vW.y)*.4;
+  const mist = new THREE.ShaderMaterial({ ...PREMUL, side: THREE.DoubleSide, uniforms: { uT: uni.uT, uC: { value: col(0) }, uCut }, vertexShader: `varying vec3 vW; ${HALF.vs} void main(){ vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); ${HALF.at} }`,
+    fragmentShader: `uniform float uT; uniform vec3 uC; varying vec3 vW; ${HALF.fs} ${NOISE} void main(){ ${HALF.off} vec2 p=vW.xz; vec2 d=max(max(vec2(-1.)-p,p-vec2(25.,17.)),0.); float r=length(d); if(r<=0.||r>14.) discard; float f=fbm(p*.32+vec2(uT*.05+vW.y*3.,uT*.02))*.7+fbm(p*.8-uT*.03+vW.y)*.4;
       float a=smoothstep(.25,.85,f)*smoothstep(0.,1.4,r)*(1.-smoothstep(3.,14.,r))*.55; gl_FragColor=vec4(uC*a,a); ${OUT} }` });
 
   /* ---- arena ---- */
@@ -488,10 +495,11 @@ export function createRenderer(canvas, opts = {}) {
   const key0 = k => Object.keys(THEMES).indexOf(k) * 77, OPEN = Array(W * H).fill('.');
   const kindsOf = ms => ms.doorKinds || (ms.kind === 'boss' ? { n: 'boss', e: 'boss', s: 'boss', w: 'boss' } : {});
   const seedOf = ms => { let h = 2166136261; const s = String(ms.roomKey ?? ms.id) + themeKey; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
-  const inGap = (x, y, z) => y > -.35 && (abs(x - W / 2) < 1.02 && (z < .3 && z > -1.7 || z > H - .3 && z < H + 1.7) || abs(z - H / 2) < 1.02 && (x < .3 && x > -1.7 || x > W - .3 && x < W + 1.7));
+  const inLane = (x, y, z) => y > -.35 && y < 2.6 && (abs(x - W / 2) < 1.75 && (z < -1.7 && z > -4.2 || z > H + 1.7 && z < H + 4.2) || abs(z - H / 2) < 1.75 && (x < -1.7 && x > -4.2 || x > W + 1.7 && x < W + 4.2)); // where the ways between the rooms run (js/pan.js)
+  const inGap = (x, y, z) => inLane(x, y, z) || y > -.35 && (abs(x - W / 2) < 1.02 && (z < .3 && z > -1.7 || z > H - .3 && z < H + 1.7) || abs(z - H / 2) < 1.02 && (x < .3 && x > -1.7 || x > W - .3 && x < W + 1.7));
   // whatever the border has standing in the four gaps goes: a doorway or a piece of wall comes with the room
   function openGaps(all, ...lists) { for (const g of all) { const o = [], p = g.p; for (let i = 0, n; i < g.i.length; i += n) { const q = g.i; n = q[i] === q[i + 3] ? 6 : 3; let x = 0, y = 0, z = 0; for (let k = 0; k < n; k++) { const a = q[i + k] * 3; x += p[a] / n; y += p[a + 1] / n; z += p[a + 2] / n; } if (!inGap(x, y, z)) for (let k = 0; k < n; k++) o.push(q[i + k]); } g.i = o; } for (const l of lists) for (let i = l.length - 1; i >= 0; i--) if (inGap(l[i].x, l[i].y, l[i].z)) l.splice(i, 1); }
-  const cloths = clothMaterial(uni.uT);
+  const cloths = cuts(clothMaterial(uni.uT));
   // The great ones, the Ossuary and the Augur stand on a slow dark seal: one draw for all of them
   const seals = {}, SEALS = 16, sealMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), seal = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2), sealMat, SEALS); seal.frustumCulled = false; seal.renderOrder = .5; seal.count = 0; scene.add(seal);
   function sealFor(key) { const t = seals[key] ||= new THREE.CanvasTexture(bakeSeal(key)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; sealMat.map = t; seal.count = 0; }
@@ -584,7 +592,7 @@ export function createRenderer(canvas, opts = {}) {
         if (key === 'dune' && r() < .4) bone(det, M(x + .4, -.5, y + .3, .9, r() * 6, 0, 1.6), .45, bn);
         if (th.pit === 2) spots.push({ x: x + .5, y: .9, z: y + .5, color: 0xff7a34, k: 7, d: 6.5, w: 3 });
       } } } yield;
-    if (inRoom) { const k = { cw, ct, ci, cr, dark, vary, block: blockOf(key, { mas, slab, iron, ct, ci }) }; for (const s of DOOR_SIDES) { const [i, j] = cellsOf(s), t = tiles[i], cracked = t === 'C', state = cracked ? 'cracked' : t === 'D' || t === '_' ? 'door' : 'none'; pourDoor(G, s, state, { ...k, boss: kindsOf(mission)[s] === 'boss' });
+    if (inRoom) { const k = { cw, ct, ci, cr, dark, vary, block: blockOf(key, { mas, slab, iron, ct, ci }) }; for (const s of DOOR_SIDES) { const [i, j] = cellsOf(s), t = tiles[i], cracked = t === 'C', state = cracked ? 'cracked' : t === 'D' || t === '_' ? 'door' : 'none'; pourDoor(G, s, state, { ...k, boss: kindsOf(mission)[s] === 'boss' }); if (state === 'door') pourPath(G, s, { ...k, flame: th.flame });
       if (cracked) { const from = builders.map(g => g.i.length); for (const q of [i, j]) WALL[key](q % W, floor(q / W)); plug(G, s, k.block, k); crack(G, s, { trench: 1.04, rime: 1.03, tide: 1.06, dune: .98, pyre: 1.01 }[key], k); walled.set(s, builders.map((g, n) => [n, from[n], g.i.length]).filter(q => q[2] > q[1])); } } }
     // wrecks: neighbouring W cells become one machine, up to three cells long
     { const used = new Uint8Array(W * H), free = (x, y) => T(x, y) === 'W' && !used[y * W + x]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (!free(x, y)) continue; let nx = 1, ny = 1; while (nx < 3 && free(x + nx, y)) nx++; while (ny < 3 && free(x, y + ny)) ny++; const z = ny > nx, n = z ? ny : nx; for (let k = 0; k < n; k++) used[z ? (y + k) * W + x : y * W + x + k] = 1; wreckRun(G, x + (z ? .5 : n / 2), y + (z ? n / 2 : .5), n, z);
@@ -593,25 +601,40 @@ export function createRenderer(canvas, opts = {}) {
     // pit surfaces
     const lp = [], le = [], li = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isO(x, y)) { const N = 4, b = lp.length / 3; for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const u = i / N, v = j / N; let d = 1; if (!isO(x - 1, y)) d = min(d, u * 2); if (!isO(x + 1, y)) d = min(d, (1 - u) * 2); if (!isO(x, y - 1)) d = min(d, v * 2); if (!isO(x, y + 1)) d = min(d, (1 - v) * 2); lp.push(x + u, th.pitY, y + v); le.push(1 - d); } for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const q = b + j * (N + 1) + i; li.push(q, q + N + 1, q + 1, q + 1, q + N + 1, q + N + 2); } }
     if (key === 'tide' && !inRoom) { const sea = (x0, z0, x1, z1) => { const b = lp.length / 3; lp.push(x0, -.75, z0, x1, -.75, z0, x1, -.75, z1, x0, -.75, z1); le.push(.3, .3, .3, .3); li.push(b, b + 2, b + 1, b, b + 3, b + 2); }; sea(-18, -20, 42, -1); sea(-18, -1, -1, 17); sea(25, -1, 42, 17); sea(-18, 16.8, 42, 34); }
-    if (li.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.setAttribute('edge', new THREE.Float32BufferAttribute(le, 1)); g.setIndex(li); const m = new THREE.Mesh(g, liquid); m.renderOrder = -2; root.add(m); own.push(g); }
+    if (li.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); g.setAttribute('edge', new THREE.Float32BufferAttribute(le, 1)); g.setIndex(li); const m = new THREE.Mesh(g, liquid); m.renderOrder = -2; m.userData.twice = true; root.add(m); own.push(g); }
 
     const all = [mas, slab, soft, det, iron, glow]; yield; if (!inRoom) yield* border(G, { part, cr, cw, ct, ci, dark, cloth, vary, cluster, candle, brazier, drum, lamp, spike, prop, spots, pools, flames, fc, hot, flags });
     if (part === 'border') openGaps(all, flames, pools, spots);
-    if (flags.i.length) { yield; const g = flags.build(), t = kit ? null : new THREE.CanvasTexture(sheet); if (t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; cloths.map = t; } const m = new THREE.Mesh(g, cloths); m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = -2; root.add(m); own.push(g); if (t) own.push(t); }
+    if (flags.i.length) { yield; const g = flags.build(), t = kit ? null : new THREE.CanvasTexture(sheet); if (t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; cloths.map = t; } const m = new THREE.Mesh(g, cloths); m.userData.twice = true; m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = -2; root.add(m); own.push(g); if (t) own.push(t); }
 
-    const solid = new Map(), pre = (b, m) => { const e = new THREE.Mesh(b, m); e.renderOrder = -3; e.frustumCulled = false; root.add(e); }; for (const [g, m, sh] of [[mas, mats.mason, 1], [slab, mats.slab, 1], [soft, mats.soft, 1], [det, mats.detail, 0], [iron, mats.iron, 1], [glow, mats.glow, 0]]) { if (!g.i.length) continue; yield; const b = g.build(), me = new THREE.Mesh(b, m); me.castShadow = !!sh; me.receiveShadow = g !== glow; me.renderOrder = -2; me.frustumCulled = false; root.add(me); own.push(b); if (b.index.count > 900) pre(b, depthOnly); solid.set(all.indexOf(g), b); }
+    const solid = new Map(), pre = (b, m) => { const e = new THREE.Mesh(b, m); e.renderOrder = -3; e.userData.thin = true; e.frustumCulled = false; root.add(e); }; for (const [g, m, sh] of [[mas, mats.mason, 1], [slab, mats.slab, 1], [soft, mats.soft, 1], [det, mats.detail, 0], [iron, mats.iron, 1], [glow, mats.glow, 0]]) { if (!g.i.length) continue; yield; const b = g.build(), me = new THREE.Mesh(b, m); me.userData.twice = true; me.castShadow = !!sh; me.receiveShadow = g !== glow; me.renderOrder = -2; me.frustumCulled = false; root.add(me); own.push(b); if (b.index.count > 900) pre(b, depthOnly); solid.set(all.indexOf(g), b); }
     // mist layers around the platform
-    if (!inRoom) { const p = [], ix = []; for (const y of quality === 'low' ? [.1] : [-.35, .1, .6]) for (const [a, b, c, d] of [[-16, -22, 40, -1], [-16, 17, 40, 32], [-16, -1, -1, 17], [25, -1, 40, 17]]) { const i = p.length / 3; p.push(a, y, b, c, y, b, c, y, d, a, y, d); ix.push(i, i + 2, i + 1, i, i + 3, i + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); const m = new THREE.Mesh(g, mist); m.frustumCulled = false; m.renderOrder = 0; root.add(m); own.push(g); }
+    if (!inRoom) { const p = [], ix = []; for (const y of quality === 'low' ? [.1] : [-.35, .1, .6]) for (const [a, b, c, d] of [[-16, -22, 40, -1], [-16, 17, 40, 32], [-16, -1, -1, 17], [25, -1, 40, 17]]) { const i = p.length / 3; p.push(a, y, b, c, y, b, c, y, d, a, y, d); ix.push(i, i + 2, i + 1, i, i + 3, i + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); const m = new THREE.Mesh(g, mist); m.userData.thin = true; m.frustumCulled = false; m.renderOrder = 0; root.add(m); own.push(g); }
     // crates
     const crates = new Map(), lists = [[], []]; for (let i = 0; i < W * H; i++) if (tiles[i] === 'x') lists[r() < .55 ? 0 : 1].push(i);
     lists.forEach((l, v) => { if (!l.length) return; const g = kit ? kit.crate[v] : crateGeo(v, r), im = new THREE.InstancedMesh(g, mats.detail, l.length); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.renderOrder = -2; l.forEach((i, k) => { const s = 1 + r() * .05; im.setMatrixAt(k, M(i % W + .5, 0, floor(i / W) + .5, 0, (v ? floor(r() * 2) * 2 : floor(r() * 4)) * PI / 2 + (r() - .5) * .08, 0, s)); im.setColorAt(k, vary(col(0xffffff), .14)); crates.set(i, [im, k]); }); root.add(im); own.push(im); if (!kit) own.push(g); });
 
-    if (part) return { root, own, crates, walled, solid, flames, pools, spots };
+    // the few that hold something: a chain over the lid with a small lock, which rattles
+    const hints = new Map(), held = [...loot].filter(i => crates.has(i)); if (held.length) { const im = new THREE.InstancedMesh(hintGeo ??= chainGeo(), mats.detail, held.length); im.receiveShadow = true; im.frustumCulled = false; im.renderOrder = -2; held.forEach((i, k) => { im.setMatrixAt(k, hintAt(i, 0)); im.setColorAt(k, col(0xffffff)); hints.set(i, { im, k, t: 0 }); }); root.add(im); own.push(im); }
+
+    if (part) return { root, own, crates, hints, walled, solid, flames, pools, spots };
     // static lights: pick spots that are strong and far apart
     const pick = pickSpots(spots); lightUp(key); root.add(weatherMesh(own)); if (key === 'tide') { const p = petals(uni.uT, quality === 'low'); own.push(p.geometry); root.add(p); }
     fx.setTheme(th, flames, pools, pick); scene.add(root); stand(root);
-    return { root, own, crates, maps, key: shadeKey(), dispose(keepMaps) { scene.remove(root); for (const o of own) o.dispose(); if (!keepMaps) for (const k in maps) maps[k].dispose(); } };
+    return { root, own, crates, hints, maps, key: shadeKey(), dispose(keepMaps) { scene.remove(root); for (const o of own) o.dispose(); if (!keepMaps) for (const k in maps) maps[k].dispose(); } };
   }
+  let hintGeo = null, loot = new Set();
+  function chainGeo() { // crossed over the lid, where the camera always sees it, with the lock in the middle, and down the boards that face us
+    const g = new Geo(1), dark = col(0x3a352f), worn = col(0xa39c8c), brass = col(0xc49a44), link = (x, y, z, rx, ry, flat) => g.box(flat ? .1 : .042, .03, .115, M(x, y, z, rx, ry, 0), flat ? dark : worn, .01, 3);
+    for (const s of [-1, 1]) for (let i = 0; i < 13; i++) { const t = (i - 6) * .1; if (abs(t) > .13) link(t * .72, .985, t * s * .72, 0, s * PI / 4, i & 1); }
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) link(s * (.43 - i * .02), .9 - i * .1, .535, PI / 2, 0, i & 1);
+    g.box(.24, .05, .2, M(0, .985, .03), brass, .016, 5); g.box(.035, .012, .075, M(0, 1.013, .05), col(0x100c08), 0, 2); for (const s of [-1, 1]) g.box(.03, .035, .12, M(s * .075, .985, -.12), worn, .008, 2); g.box(.18, .035, .035, M(0, .985, -.175), worn, .008, 2);
+    return g.build();
+  }
+  const hintAt = (i, w) => M(i % W + .5 + w * .035, abs(w) * .02, floor(i / W) + .5, 0, w * .05, w * .04);
+  /** Now and then the lock catches the light, and after a hit the chain swings out. */
+  function hintsLive(dt) { for (const [i, h] of arena.hints) { if (h.t > 0) { h.t = max(0, h.t - dt); h.im.setMatrixAt(h.k, hintAt(i, sin(h.t * 52) * h.t / .4)); h.im.instanceMatrix.needsUpdate = true; } if (Math.random() < dt * .4) fx.embers(i % W + .5, 1.04, floor(i / W) + .54, 1, .04, fx.C.hot); } }
+  function unhint(e, i) { const h = e.hints.get(i); if (!h) return; e.hints.delete(i); h.im.setMatrixAt(h.k, ZERO); h.im.instanceMatrix.needsUpdate = true; }
   function pickSpots(spots) { const pick = []; for (let n = 0; n < 3 && spots.length; n++) { let best = null, bs = -1; for (const s of spots) { let d = 9; for (const q of pick) d = min(d, hypot(q.x - s.x, q.z - s.z)); const inside = s.x > 0 && s.x < W && s.z > 0 && s.z < H ? 1.35 : 1, v = d * (1 + s.w * .22) * inside; if (v > bs) { bs = v; best = s; } } pick.push(best); } return pick; }
   function lightUp(key) {
     uni.uDecal.value = fx.decals.texture; uni.uEmber.value.set(th.emberCol); uni.uProx.value.set(th.proximity); uni.uProxK.value = th.proxK * 10; uni.uCaustic.value = th.pit === 1 ? 1 : 0; uni.uFoam.value.set(key === 'tide' ? 0x8fd0c0 : 0x6a7060).multiplyScalar(key === 'tide' ? .42 : .12);
@@ -628,7 +651,7 @@ export function createRenderer(canvas, opts = {}) {
     const t = th.weather, n = floor(t.n * (quality === 'low' ? .5 : 1)), g = new THREE.InstancedBufferGeometry(), seed = new Float32Array(n * 4), r = rng(5); for (let i = 0; i < n * 4; i++) seed[i] = r();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('iS', new THREE.InstancedBufferAttribute(seed, 4)); g.instanceCount = n;
     const u = rain.uniforms; u.uV.value.set(...t.v); u.uC.value.set(t.c); u.uP.value.set(t.len, t.w, t.k, t.cover); u.uS.value = t.sway || 0;
-    const e = new THREE.Mesh(g, rain); e.frustumCulled = false; e.renderOrder = 7; own.push(g); return e;
+    const e = new THREE.Mesh(g, rain); e.userData.thin = true; e.frustumCulled = false; e.renderOrder = 7; own.push(g); return e;
   }
 
   /* everything outside the 24 x 16 cells: the parapet you play inside of, then the country it stands in */
@@ -652,7 +675,7 @@ export function createRenderer(canvas, opts = {}) {
     const post = (x, y, z, h, cl = c.wood, w = .09) => det.box(w, h, w, M(x, y + h / 2, z, (r() - .5) * .14, r(), (r() - .5) * .14), vary(cl, .2), .015, 2);
     const strand = (a, b, sag, cl = c.rust, w = .012, n = 6) => { let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q = [mix(a[0], b[0], t), mix(a[1], b[1], t) - sin(t * PI) * sag, mix(a[2], b[2], t)]; rod(iron, null, p, q, w, cl, 3); p = q; } };
     const ship = (m, L, h, cl, deck) => { const plan = (k, e) => [[-L / 2 + e, -.75 * k], [-L * .4, -1.1 * k], [L * .2, -1.15 * k], [L * .38, -.7 * k], [L / 2 - e, 0], [L * .38, .7 * k], [L * .2, 1.15 * k], [-L * .4, 1.1 * k], [-L / 2 + e, .75 * k]]; put(iron, prism(plan(.8, .1), h, { c: .05, tx: 1.02, tz: 1.3 }), m, cl); put(det, prism(plan(.9, .35), .06, { c: .01 }), mulM(m, M(0, h - .01, 0)), deck); for (let i = 0; i < 8; i++) iron.box(.05, h * .9, .05, mulM(m, M(-L * .38 + i * L * .075, h * .5, 1.14, .1, 0, 0)), c.metal); };
-    const far = [[-3.4, 2.5], [-4.6, 7], [-3.2, 12.2], [W + 3.4, 3.4], [W + 4.4, 8.4], [W + 3.2, 13]];
+    const far = [[-3.4, 2.5], [-4.6, part ? 4.6 : 7], [-3.2, 12.2], [W + 3.4, 3.4], [W + 4.4, part ? 11.2 : 8.4], [W + 3.2, 13]]; // part: the lanes to the next rooms stay clear
     const BORDER = {
       *trench() { // the cathedral's last wall, and the wire in front of it
         const bays = 6, bw = (W + 1) / bays; for (let i = 0; i <= bays; i++) { const x = -.5 + i * bw, broke = i === 2 || i === 3 || i === 5, h = broke ? .8 + r() * .9 : 3; slab.box(.95, .3, .95, M(x, 1.25, -.62), ct, .06); for (const [a, b] of [[0, 0], [-.26, .2], [.26, .2]]) mas.lathe([[.24, 0], [.2, .12], [.2, h - .15], [.28, h]], 8, M(x + a, 1.35, -.7 + b, 0, PI / 8, 0, a ? .8 : 1.15), cw, true); if (!broke) { slab.box(1.0, .24, .9, M(x, 1.42 + h, -.65), ct, .06); slab.lathe([[.34, 0], [.34, .15], [.2, .3], [0, 1.5]], 4, M(x, 1.55 + h, -.7, 0, PI / 4, 0), ct, true); }
@@ -660,7 +683,7 @@ export function createRenderer(canvas, opts = {}) {
             for (let q = 0; q < 6; q++) bag(G, M(cx - 1.2 + q * .48, 1.2, -.22, 0, (r() - .5) * .2, 0), undefined, .5, .32); if (i % 3 === 1) { cluster(cx + 1, 1.12, -.55, 5, .24, 1.1); spots.push({ x: cx + 1, y: 2, z: .5, color: th.flame, k: 11, d: 8, w: 1 }); } prop(cx - .5, 1.12, -.62, 1.1); } } yield;
         side((s, x) => { for (let i = 0; i < 32; i++) if (i % 8 < 6) { bag(G, M(x + .24, 1.05, .28 + i * .5, 0, PI / 2 + (r() - .5) * .2, 0), undefined, .5, .42); bag(G, M(x - .24, 1.05, .5 + i * .5, 0, PI / 2 + (r() - .5) * .2, 0), undefined, .5, .42); if (r() < .3) bag(G, M(x, 1.22, .4 + i * .5, 0, PI / 2 + (r() - .5) * .5, 0)); } else if (i % 8 === 6) { i < 9 || i > 20 ? brazier(x, .96, .5 + i * .5, .9) : prop(x, .96, .5 + i * .5); }
           for (let row = 0; row < 3; row++) { const bx = x + s * (1.7 + row * 1.5); let p = null; for (let z = -.5; z < H + 2; z += 1.9) { const q = [bx + (r() - .5) * .5, .55, z + r() * .5]; post(q[0], -.6, q[2], 1.25); if (p) { strand([p[0], .5, p[2]], [q[0], .5, q[2]], .16); strand([p[0], .15, p[2]], [q[0], .4, q[2]], .1); } if (row === 0 && r() < .6) PROP.wire(G, M(bx, -.3, z + 1, 0, PI / 2, 0), 1.7, .26); p = q; } } });
-        fieldGun(G, M(-3.4, -.35, 5.2, 0, .5, 0), 1.9, 1.3); deadHull(G, M(W + 3.6, -.3, 9.5, .1, 1.2, .1, 1.35), 2.2); for (const [x, z] of far) { if (r() < .6) PROP.grave(G, M(x + s2(r), -.25, z + s2(r), 0, r(), 0, 1.3)); mas.box(.8 + r(), 1.6 + r() * 1.4, .6, M(x * 1.35 - 4, 0, z, .1, r(), .1), cw, .1); }
+        fieldGun(G, M(-3.4, -.35, part ? 3.6 : 5.2, 0, .5, 0), 1.9, 1.3); deadHull(G, M(W + 3.6, -.3, part ? 11.8 : 9.5, .1, 1.2, .1, 1.35), 2.2); for (const [x, z] of far) { if (r() < .6) PROP.grave(G, M(x + s2(r), -.25, z + s2(r), 0, r(), 0, 1.3)); mas.box(.8 + r(), 1.6 + r() * 1.4, .6, M(x * 1.35 - 4, 0, z, .1, r(), .1), cw, .1); }
         for (let i = 0; i < 9; i++) mas.lathe([[1.0, -2], [.9, -.2], [.72, 0], [.62, 1 + r() * 3.5]], 7, M(-6 + i * 4.6, -.4, -4.5 - (i & 1) * 3), cw, true); },
       rime() { // a snowed-in line at the lake's edge
         for (let x = -.75; x < W + 1; x += 1.5) { soft.box(1.52, .16, .9, M(x, 1.18, -.5 + (r() - .5) * .1), vary(c.dress, .05), .07); if (r() < .5) soft.lathe([[.7, 0], [.5, .16], [0, .3]], 9, M(x, 1.2, -.6), vary(c.dress, .04)); }
@@ -675,7 +698,7 @@ export function createRenderer(canvas, opts = {}) {
         side((s, x) => { for (let z = .15; z < H; z += .3) det.box(1.04, .06, .28, M(x, .99, z, 0, (r() - .5) * .03, 0), vary(col(0x6f6652), .2), .012, floor(z * 9) + 2); for (let i = 0; i < 8; i++) { const z = 1 + i * 2; if (i % 4 === 3) { iron.lathe([[.17, 0], [.12, .06], [.1, .28], [.2, .33], [.2, .42], [0, .46]], 9, M(x, 1.02, z), c.metal); strand([x, 1.2, z], [x + s * 3, -.7, z + 1], .4, col(0x8a7a54), .025); } else if (i % 2 === 0) prop(x - s * .2, 1.02, z, 1); post(x + s * .62, -1.4, z + 1, 2.7 + r() * .4, c.wood, .22); } });
         for (let i = 0; i < 8; i++) { const x = 1 + i * 3.2; prop(x, 1.18, -.5, 1.1); if (i === 4) spots.push({ x, y: 2.1, z: .5, color: th.flame, k: 11, d: 8, w: 1 }); post(x + 1.5, -1.4, -1.15, 3, c.wood, .22); }
         const crane = (x, z, h, a, L) => { const m = M(x, 0, z, 0, a, 0); for (const e of [-1, 1]) for (const f of [-1, 1]) rod(iron, m, [e * .7, -1.2, f * .7], [e * .35, h, f * .35], .07, c.rust, 5); for (let i = 0; i < 5; i++) { const y = i / 5 * h, w = mix(.7, .35, i / 5), w2 = mix(.7, .35, (i + 1) / 5), y2 = (i + 1) / 5 * h; for (const e of [-1, 1]) { rod(iron, m, [-w, y, e * w], [w2, y2, e * w2], .035, c.rust, 4); rod(iron, m, [e * w, y, w], [e * w2, y2, -w2], .035, c.rust, 4); } } iron.box(1.3, .9, 1.1, mulM(m, M(-.3, h + .4, 0)), c.paint, .06); for (const e of [-.22, .22]) { rod(iron, m, [.2, h + .5, e], [L, h + 2.4, e * .4], .05, c.rust, 5); rod(iron, m, [.2, h + 1, e], [L, h + 2.4, e * .4], .04, c.rust, 5); } for (let i = 1; i < 8; i++) rod(iron, m, [L * i / 8, h + .5 + 1.9 * i / 8, -.2], [L * i / 8, h + .8 + 1.6 * i / 8, .2], .03, c.rust, 4); rod(iron, m, [L, h + 2.4, 0], [L, h - 1.6, 0], .02, c.metal, 4); iron.lathe([[.1, 0], [.16, .1], [.1, .24], [0, .3]], 7, mulM(m, M(L, h - 1.8, 0)), c.rust); };
-        crane(-3.8, 4.2, 2.6, -.5, 4); crane(W + 4, 8.6, 2.6, 2.7, 4);
+        crane(-3.8, 4.2, 2.6, -.5, 4); crane(W + 4, part ? 12 : 8.6, 2.6, part ? -2.7 : 2.7, 4);
         for (const [x, z, a, L, t] of [[-5.4, 12, 1.2, 9, .4], [W + 6, 2.5, 1.9, 10, -.35], [12, -7.5, .1, 14, .25]]) { const m = M(x, -1.9, z, t, a, .1); ship(m, L, 2.2, c.paint.clone().multiplyScalar(1.2), vary(col(0x6f6652))); iron.box(L * .3, 1.2, 1.7, mulM(m, M(-L * .12, 2.8, 0)), c.pale.clone().multiplyScalar(.7), .05); iron.lathe([[.34, 0], [.34, 1.6], [.4, 1.62], [.4, 1.8], [0, 1.8]], 10, mulM(m, M(-L * .1, 3.3, 0)), c.rust); rod(iron, m, [L * .28, 2.2, 0], [L * .28, 5, 0], .06, c.rust, 5); for (let i = 0; i < 7; i++) det.box(.22, .22, .02, mulM(m, M(-L * .35 + i * L * .1, 1.6, 1.215)), dark, .05); }
         for (let i = 0; i < 10; i++) { const s = i & 1 ? -1 : 1, x = s < 0 ? -2.2 - r() * 2.6 : W + 2.2 + r() * 2.6; PROP[i % 3 ? 'buoy' : 'barrel'](G, M(x, -.9, 1 + r() * 16, .3, r() * 6, .4, 1.4)); } },
       dune: () => town(G, { W, H, part, spots, pools, flame: th.flame, fc, prop, lamp, brazier }),
@@ -683,9 +706,9 @@ export function createRenderer(canvas, opts = {}) {
         for (let i = 0; i < 5; i++) { const x = 2.2 + i * 4.9; mas.box(2.5, 1.7, 1.1, M(x, 1.9, -1.0), cw, .06); for (const h of [1.5, 2.5]) iron.box(2.6, .14, 1.2, M(x, h, -1.0), ci.clone().multiplyScalar(1.4), .03); glow.quad([x - .5, 1.22, -.44], [x + .5, 1.22, -.44], [x + .4, 1.95, -.44], [x - .4, 1.95, -.44], [0, 0, 1], hot(1.6)); pointedArch(iron, M(x, 1.2, -.42), .5, .45, .4, .12, .14, ci.clone().multiplyScalar(1.5)); for (let q = -1; q < 2; q++) iron.box(.05, .7, .04, M(x + q * .25, 1.55, -.4), ci); mas.lathe([[.55, 0], [.42, 2.6], [.5, 2.65], [.5, 2.9], [.36, 2.9]], 10, M(x + .6, 2.7, -1.5), cw); iron.box(.9, .05, .5, M(x, 1.15, -.2), ci); pools.push({ x, y: 1.16, z: -.1, s: 1.5, color: fc, k: .7 }); if (i !== 1 && i !== 3) spots.push({ x, y: 1.9, z: .6, color: th.flame, k: 13, d: 8, w: 1.4 }); prop(x + 2.1, 1.12, -.4, 1.2); prop(x + 2.9, 1.12, -.5, 1.1);
           if (i < 4) { iron.lathe([[.12, 0], [.42, .12], [.5, .75], [.56, .8], [.46, .8], [.38, .2], [0, .2]], 11, M(x + 2.45, 2.0, -1.6, .5, 0, 0), c.metal); rod(glow, null, [x + 2.45, 2.55, -1.05], [x + 2.45, .2, -.98 + -.35], .055, hot(3), 6, .035); flames.push({ x: x + 2.45, y: 2.4, z: -1.1, s: .22, color: fc }); } }
         side((s, x) => { for (let i = 0; i < 6; i++) { const z = 1.2 + i * 2.7; iron.box(.9, .16, 1.1, M(x, 1.02, z), c.metal, .03); for (const q of [-.28, .02, .32]) (i & 1 ? det : glow).box(.6, .03, .18, M(x, 1.095, z + q), i & 1 ? dark : hot(.5 + r() * .6)); if (!(i & 1)) pools.push({ x, y: 1.12, z, s: 1.3, color: fc, k: .35 }); prop(x, .98, z + 1.35, 1.2); if (i === 1 || i === 4) brazier(x, .98, z + .85, .8); }
-          for (let i = 0; i < 4; i++) { const z = 1.5 + i * 4.4, bx = x + s * 2; for (const e of [-1, 1]) iron.box(.2, 4.4, .2, M(bx, .9, z + e * .8), ci, .02); iron.box(.24, .24, 2, M(bx, 3.1, z), ci, .02); for (let q = 0; q < 9; q++) iron.box(.07, .2, .03, M(bx, 2.9 - q * .17, z, 0, q & 1 ? PI / 2 : 0, 0), c.rust, .01); iron.lathe([[0, 0], [.3, .05], [.36, .5], [.3, .5], [0, .3]], 9, M(bx, .85, z), c.metal); mas.lathe([[.8, -1], [.55, 4.5], [.7, 4.6], [.7, 4.9]], 9, M(x + s * (4.4 + (i & 1)), -.4, z + 1.4), cw); }
+          for (let i = 0; i < 4; i++) { const z = part ? [1.5, 4.9, 11.1, 14.7][i] : 1.5 + i * 4.4, bx = x + s * 2; for (const e of [-1, 1]) iron.box(.2, 4.4, .2, M(bx, .9, z + e * .8), ci, .02); iron.box(.24, .24, 2, M(bx, 3.1, z), ci, .02); for (let q = 0; q < 9; q++) iron.box(.07, .2, .03, M(bx, 2.9 - q * .17, z, 0, q & 1 ? PI / 2 : 0, 0), c.rust, .01); iron.lathe([[0, 0], [.3, .05], [.36, .5], [.3, .5], [0, .3]], 9, M(bx, .85, z), c.metal); mas.lathe([[.8, -1], [.55, 4.5], [.7, 4.6], [.7, 4.9]], 9, M(x + s * (4.4 + (i & 1)), -.4, z + 1.4), cw); }
           glow.quad([x + s * 1.1, -.62, -2], [x + s * 1.75, -.62, -2], [x + s * 1.75, -.62, H + 4], [x + s * 1.1, -.62, H + 4], [0, 1, 0], hot(.8)); for (let z = -1.5; z < H + 3; z += .8) soft.box(.3 + r() * .4, .06, .3 + r() * .4, M(x + s * (1.15 + r() * .6), -.6, z, 0, r() * 3, 0), dark, .02); });
-        glow.quad([-3, -.6, H + 1.5], [W + 3, -.6, H + 1.5], [W + 3, -.6, H + 1.95], [-3, -.6, H + 1.95], [0, 1, 0], hot(.5)); for (let x = -3; x < W + 3; x += .42) soft.box(.3 + r() * .4, .06, .24 + r() * .35, M(x, -.58, H + 1.5 + r() * .45, 0, r() * 3, 0), dark, .02); deadHull(G, M(W + 3.4, -.7, 6.2, 0, .4, .1, 1.4), 2.1); for (let i = 0; i < 10; i++) mas.box(1.2 + r() * 1.4, 3 + r() * 3, 1.2, M(-4 + i * 3.6, .6, -5 - r() * 2), cw, .06); },
+        glow.quad([-3, -.6, H + 1.5], [W + 3, -.6, H + 1.5], [W + 3, -.6, H + 1.95], [-3, -.6, H + 1.95], [0, 1, 0], hot(.5)); for (let x = -3; x < W + 3; x += .42) soft.box(.3 + r() * .4, .06, .24 + r() * .35, M(x, -.58, H + 1.5 + r() * .45, 0, r() * 3, 0), dark, .02); deadHull(G, M(W + 3.4, -.7, part ? 4.2 : 6.2, 0, .4, .1, 1.4), 2.1); for (let i = 0; i < 10; i++) mas.box(1.2 + r() * 1.4, 3 + r() * 3, 1.2, M(-4 + i * 3.6, .6, -5 - r() * 2), cw, .06); },
     };
     // whose ground this is: long banners down the far wall, standards along both sides, one torn flag flying past each upper corner; between them nailed bones and candle ends
     const hung = part ? [3.5, 7.9, 16.1, 20.5].map(x => ({ x, run: 0 })) : hangings(tiles); for (const b of hung) { const x0 = b.x - HANG.w / 2, ph = b.x; for (const s of [-1, 1]) { rod(det, null, [b.x + s * 1.08, 1.05, -.16], [b.x + s * 1.08, 1.42, -.1], .045, c.wood, 6); candle(b.x + s * 1.3, 1.13, -.16, .12 + r() * .1, .9); if (r() < .6) candle(b.x + s * 1.44, 1.13, -.24, .07 + r() * .07, 1); } rod(det, null, [x0 - .22, 1.36, -.08], [x0 + HANG.w + .22, 1.36, -.08], .04, c.wood, 6); pools.push({ x: b.x, y: 1.16, z: -.2, s: 1.3, color: fc, k: .1 });
@@ -762,17 +785,18 @@ export function createRenderer(canvas, opts = {}) {
   const dropTank = (id, e) => { scene.remove(e.m.root); if (e.gear) e.gear.dispose(); e.m.dispose && e.m.dispose(); tanks.delete(id); };
   // A death takes over from the live model in place: hull yaw, turret yaw and all. It stays on as the wreck.
   const openFloor = (x, y) => { const c = tiles && tiles[floor(y) * W + floor(x)]; return c !== undefined && !'#HWxoDC'.includes(c); };
-  function die(t, a, ta, mood, scene) { wrecks.crew.setup(openFloor, quality === 'low', tileAt); wrecks.crew.onCrush = ranOver; let away = null, bd = 1e9; for (const [id, q] of tanks) { const p = q.m.root.position, d = hypot(p.x - t.x, p.z - t.y); if (!q.dead && (id[0] === 'p') !== (t.k === 'p') && d < bd) { bd = d; away = { x: p.x, y: p.z }; } }
+  function die(t, a, ta, mood, scene) { wrecks.crew.setup(openFloor, quality === 'low', tileAt); wrecks.crew.onCrush = ranOver; wrecks.crew.onShred = shot; let away = null, bd = 1e9; for (const [id, q] of tanks) { const p = q.m.root.position, d = hypot(p.x - t.x, p.z - t.y); if (!q.dead && (id[0] === 'p') !== (t.k === 'p') && d < bd) { bd = d; away = { x: p.x, y: p.z }; } }
     wrecks.stage(m => corpse(t, a, ta, m, scene, away), mood); }
   const tileAt = (x, y) => tiles ? tiles[floor(y) * W + floor(x)] || '#' : '#';
   const ranOver = (id, x, y) => { const e = tanks.get(id); if (e) e.wet = 1; R.onSound?.({ e: 'squash', x, y }); }; // the treads print it for the next few cells
+  const shot = (x, y) => R.onSound?.({ e: 'splat', x, y });
   const cookOff = (e, x, y) => R.onSound?.({ e, x, y });
   function corpse(t, a, ta, mood, scene, away) {
     const o = { crew: wrecks.crew, mood, scene, away, sound: cookOff,  cls: t.cls | 0, faction: themeKey, livery: t.slot >= 0 ? t.slot : 0, seed: (t.x * 7.31 + t.y * 3.17 + wrecks.list.length * 1.7) % 97, ta: ta - a, fx, open: openFloor, low: quality === 'low' };
     const d = Models.makeDeath(t.k, o), root = d ? d.root : Models.makeWreck(t.k, o); root.position.set(t.x, 0, t.y); root.rotation.y = -a; root.scale.setScalar(scaleOf(t.k)); return [root, d, themeKey];
   }
-  function clearEntities() { for (const [id, e] of tanks) dropTank(id, e); for (const m of [shells, mines]) { for (const e of m.values()) { scene.remove(e.m.root); e.m.dispose && e.m.dispose(); } m.clear(); } wrecks.clear(); putOut(); }
-  function removeCrate(i) { const c = arena && arena.crates.get(i); if (!c) return; arena.crates.delete(i); c[0].setMatrixAt(c[1], ZERO); c[0].instanceMatrix.needsUpdate = still.stale = true; const x = i % W + .5, y = floor(i / W) + .5; if (alight.delete(i)) fx.ashFall(x, y); else fx.crateBreak(x, y); }
+  function clearEntities(crew) { for (const [id, e] of tanks) if (!crew || id[0] !== 'p' || e.dead) dropTank(id, e); for (const m of [shells, mines]) { for (const e of m.values()) { scene.remove(e.m.root); e.m.dispose && e.m.dispose(); } m.clear(); } wrecks.clear(); putOut(); }
+  function removeCrate(i) { const c = arena && arena.crates.get(i); if (!c) return; arena.crates.delete(i); unhint(arena, i); c[0].setMatrixAt(c[1], ZERO); c[0].instanceMatrix.needsUpdate = still.stale = true; const x = i % W + .5, y = floor(i / W) + .5; if (alight.delete(i)) fx.ashFall(x, y); else fx.crateBreak(x, y); }
   /* crates on fire: cell -> { t, seconds; how it looked before }. The sim says when one catches and when it falls; between the two it chars and sinks here. */
   const alight = new Map(), CHAR = col(0x0b0908), BURNS = 1.2, _c = new THREE.Color(), _m = new THREE.Matrix4();
   function light1(i) { const c = arena && arena.crates.get(i); if (!c || alight.has(i)) return; const b = { t: 0, c, col: new THREE.Color(), mat: new THREE.Matrix4() }; c[0].getColorAt(c[1], b.col); c[0].getMatrixAt(c[1], b.mat); alight.set(i, b); }
@@ -816,14 +840,20 @@ export function createRenderer(canvas, opts = {}) {
   const broken = []; let hand = null; // broken: where a Splitbell or a pane has just burst; hand: this player's tank
   const smash = (s) => { for (const q of broken) if (time - q.t < .3 && hypot(q.x - s.x, q.y - s.y) < 1.1) return true; return false; };
   const dropSmall = (map, id, e) => { scene.remove(e.m.root); e.m.dispose && e.m.dispose(); map.delete(id); };
+  /* What flies, burns or saws meets the little figures on its way (js/crew.js). Each client works it out from what it draws; nothing here can touch a shell. */
+  const SHOT_W = .13, SAW_W = .16, SAW = PASSIVES.findIndex(q => q.key === 'spindle'), saws = new Map(), lick = (x, y, a, len) => wrecks.crew.scorch(x, y, a, len);
+  /** The way of a shell since the last frame, or its last step when it has just been fired, set right by the host or gone out. */
+  function flown(e, x, y, vx, vy, dt) { const l = hypot(x - e.px, y - e.py), sp = hypot(vx, vy), far = !(l <= sp * dt * 3 + .6), b = min(dt, .05); wrecks.crew.sweep(far ? x - vx * b : e.px, far ? y - vy * b : e.py, x, y, SHOT_W, Math.atan2(vy, vx)); }
+  function sawing(v) { for (const t of v.tanks) { const j = t.alive && t.p ? t.p.indexOf(SAW) : -1; if (j < 0 || (t.pas?.[j] ?? 1) < 1) { saws.delete(t.id); continue; } const a = v.t * SPINDLE.v + max(0, t.slot) * PI / 2, x = t.x + cos(a) * SPINDLE.r, y = t.y + sin(a) * SPINDLE.r; let q = saws.get(t.id); if (!q) saws.set(t.id, q = { x, y }); if (hypot(x - q.x, y - q.y) > 1.2) { q.x = x; q.y = y; } wrecks.crew.sweep(q.x, q.y, x, y, SAW_W, a + PI / 2); q.x = x; q.y = y; } }
   function syncSmall(v, dt) {
-    hand = null; for (const t of v.tanks) if (t.alive && t.slot >= 0 && t.slot === v.mySlot) hand = t;
+    const out = wrecks.crew.alive > 0; hand = null; for (const t of v.tanks) if (t.alive && t.slot >= 0 && t.slot === v.mySlot) hand = t;
     fx.setUnder(th.under || 0); fx.track(v.tanks, dt, stopsFire); if (v.embers) fx.coals(v.embers, dt);
     for (const s of v.shells) { let e = shells.get(s.id); if (e && (e.k !== s.k || e.owner !== s.owner)) { dropSmall(shells, s.id, e); e = null; } // turned round and changed sides
       if (!e) { const w = s.k === 'p' ? s.w | 0 : 0, slot = s.k === 'p' ? slotOf(v, s.owner) : -1, piece = (w === 9 || w === 16) && smash(s); e = { m: Models.makeShell(s.k === 'p' ? 'p' + slot : s.k, w, piece), k: s.k, owner: s.owner, w, piece, seen: 0, tr: 0, seed: s.id * .377 % 1, c: glowOf(s.k, slot), fast: (FOES[s.k]?.shellSpeed || 0) >= 9 }; e.m.root.scale.setScalar(s.big || s.burst && w !== 4 && w < 17 ? 1.7 : 1.25); shells.set(s.id, e); scene.add(e.m.root); }
-      e.seen = stamp; const R = e.m.root, step = .022, sp = hypot(s.vx, s.vy); R.position.set(s.x, .45, s.y); R.rotation.y = -Math.atan2(s.vy, s.vx); e.m.update && e.m.update(s, dt); fx.shell(s, e);
+      e.seen = stamp; const R = e.m.root, step = .022, sp = hypot(s.vx, s.vy); R.position.set(s.x, .45, s.y); R.rotation.y = -Math.atan2(s.vy, s.vx); e.m.update && e.m.update(s, dt); fx.shell(s, e); if (out) flown(e, s.x, s.y, s.vx, s.vy, dt); e.px = s.x; e.py = s.y; e.vx = s.vx; e.vy = s.vy;
       e.tr = min(e.tr + dt, .2); while (e.tr > step) { e.tr -= step; fx.trail(s.x - s.vx * e.tr, s.y - s.vy * e.tr, s.vx, s.vy, e.c, e.fast, e.w, s.k !== 'p', sp * step); } }
-    for (const [id, e] of shells) if (e.seen !== stamp) dropSmall(shells, id, e);
+    for (const [id, e] of shells) if (e.seen !== stamp) { if (out && e.vx !== undefined) { const b = min(dt, .05), x = e.px + e.vx * b, y = e.py + e.vy * b; if (!stopsFire(x, y)) flown(e, x, y, e.vx, e.vy, b); } dropSmall(shells, id, e); }
+    if (out && dt > 0) { fx.burning(lick); sawing(v); } else if (saws.size) saws.clear();
     for (const m of v.mines) { let e = mines.get(m.id); if (!e) { e = { m: Models.makeMine(!!m.small), small: !!m.small, seen: 0 }; mines.set(m.id, e); scene.add(e.m.root); } e.seen = stamp; e.m.root.position.set(m.x, 0, m.y); e.m.update(m, dt, time);
       if (e.small) { fx.glyph(fx.G_TAR, m.x, .022, m.y, .42, white, .3, m.id % 9, .8); fx.glyph(fx.G_POOL, m.x, .2, m.y, .12, fx.C.ember, .8 + .5 * sin(time * 13 + m.id)); continue; } // tar: no red, it spares the crew
       const b = m.hot ? .6 + .5 * sin(time * 30) : m.armed ? .32 + .16 * sin(time * 5) : .15; fx.glyph(fx.G_POOL, m.x, .022, m.y, m.hot ? 1.1 : .62, fx.C.red, b); }
@@ -860,7 +890,7 @@ export function createRenderer(canvas, opts = {}) {
   }
 
   /* Loading: bake, build and compile in slices while the card is up. R.frame draws nothing until every program has linked, so no fight ever waits on a shader. */
-  let job = null, shown = false; const roomThings = () => things;
+  let job = null, shown = false; const roomThings = () => things ||= createPickups(scene);
   function* loadSteps(maps) { // maps: the floor kept from the last try at this same mission
     const sheet = yield* bakeBanners(themeKey); sealFor(themeKey); yield;
     if (!maps) maps = yield* bakeFloor(tiles, th, quality === 'low' ? 44 : 72, 500 + (mission.id || 1) * 17, aniso, sheet);
@@ -869,25 +899,57 @@ export function createRenderer(canvas, opts = {}) {
     yield* warmUp(kinds);
   }
   function* warmUp(kinds) {
-    const warm = new THREE.Group(), things = []; let bit = null; if (inRooms) { warm.add(roomThings().warm()); bit = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['edge', 1]]) bit.setAttribute(n, new THREE.Float32BufferAttribute(new Float32Array(k * 3), k)); for (const m of [...Object.values(mats), liquid, mist]) { const o = new THREE.Mesh(bit, m); o.receiveShadow = m !== mats.glow; warm.add(o); } const c = new THREE.InstancedMesh(bit, mats.detail, 1); c.setColorAt(0, col(0xffffff)); c.receiveShadow = true; warm.add(c); things.push(c); } // what later rooms may hold and this one does not
+    const warm = new THREE.Group(), things = []; let bit = null; if (inRooms || loot.size) warm.add(roomThings().warm()); if (inRooms) { { const q = new THREE.Mesh(kit.pan.pic.geometry, kit.pan.pic.material); warm.add(q); } bit = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['edge', 1]]) bit.setAttribute(n, new THREE.Float32BufferAttribute(new Float32Array(k * 3), k)); for (const m of [...Object.values(mats), liquid, mist]) { const o = new THREE.Mesh(bit, m); o.receiveShadow = m !== mats.glow; warm.add(o); } const c = new THREE.InstancedMesh(bit, mats.detail, 1); c.setColorAt(0, col(0xffffff)); c.receiveShadow = true; warm.add(c); things.push(c); } // what later rooms may hold and this one does not
     try { for (const k of kinds) { things.push(Models.makeTank(k, { livery: 0 })); yield; } things.push(Models.makeShell('p'), Models.makeMine()); for (const o of things) if (o.root) warm.add(o.root); warm.visible = false; scene.add(warm);
-    const t0 = performance.now(), linked = () => renderer.info.programs.every(p => p.isReady()); renderer.setRenderTarget(post ? post.main : null); renderer.compile(scene, camera); if (post) post.compile(); renderer.setRenderTarget(null);
+    const t0 = performance.now(), linked = () => renderer.info.programs.every(p => p.isReady()); renderer.setRenderTarget(post ? post.main : null); renderer.compile(scene, camera); if (post) post.compile(); renderer.setRenderTarget(null); if (inRooms) { kit.pan.keep(camera, post?.main); for (const _ of kit.pan.send(arena.root)); }
     while (R.adaptive && !linked() && performance.now() - t0 < 2200) yield 'wait'; } finally { for (const o of things) o.dispose(); if (bit) bit.dispose(); scene.remove(warm); }
   }
-  /* ---- The Long Below: one kit per descent (floor sheets, border, crates, doors), and what a room adds to it. A room costs a few milliseconds of building; the last few are kept. */
-  const KEEP = 8, KEEP_BYTES = 48e6, rooms = new Map(); let things = null, warmed = '';
-  const kitKey = () => themeKey + quality, sigOf = t => t.map(c => c === 'x' ? '.' : c === 'C' || c === '_' ? 'D' : c).join('') + JSON.stringify(kindsOf(mission)) + mission.kind;
-  const bytesOf = own => { let n = 0; for (const o of own) if (o.isBufferGeometry) { for (const k in o.attributes) n += o.attributes[k].array.byteLength; if (o.index) n += o.index.array.byteLength; } return n; };
+  /* ---- The Long Below: one kit per descent (floor sheets, border, crates, doors), and what a room adds to it. A room costs a few milliseconds of building, done ahead when a hull nears an open door (prepare). */
+  const rooms = new Map(); let things = null, warmed = ''; // at most two: where the crew is, and where it is about to go
+  const kitKey = () => themeKey + quality, sigOf = (t, m = mission) => t.map(c => c === 'x' ? '.' : c === '~' || c === 'i' ? '.' : c === 'C' || c === '_' ? 'D' : c).join('') + JSON.stringify(kindsOf(m)) + m.kind;
   function forget(k) { const e = rooms.get(k); rooms.delete(k); scene.remove(e.root); for (const o of e.own) o.dispose(); }
-  function dropKit() { warmed = ''; for (const k of [...rooms.keys()]) forget(k); if (!kit) return; if (kit.border) { scene.remove(kit.border.root); for (const o of kit.border.own) o.dispose(); } for (const o of kit.own) o.dispose(); kit = null; }
+  function dropKit() { endPan(); unprepare(); warmed = ''; for (const k of [...rooms.keys()]) forget(k); if (!kit) return; if (kit.border) { scene.remove(kit.border.root); for (const o of kit.border.own) o.dispose(); } kit.pan?.dispose(); for (const o of kit.own) o.dispose(); kit = null; }
   function* makeKit() {
     const k = kit = { key: '', own: [], crate: [] }, sheet = yield* bakeBanners(themeKey), ppc = quality === 'low' ? 44 : 72, all = c => Array(W * H).fill(c), seed = 500 + key0(themeKey); sealFor(themeKey); yield;
     const got = []; try { got.push(yield* bakeFloor(OPEN, th, ppc, seed, aniso, sheet, { loose: true }), yield* bakeFloor(all('~'), th, ppc / 2, seed + 1, aniso, sheet, { plain: true })); if (themeKey === 'rime') got.push(yield* bakeFloor(all('i'), th, ppc / 2, seed + 2, aniso, sheet, { plain: true })); } finally { if (got.length < 2) for (const t of got) for (const n in t) t[n].dispose(); }
     got.forEach((t, i) => { for (const n in t) { t[n].generateMipmaps = false; t[n].minFilter = t[n].magFilter = i ? THREE.LinearFilter : THREE.NearestFilter; } }); // the bare floor has the size of the result: read texel for texel
     k.composer = createComposer(renderer, W * ppc, H * ppc, aniso, th, ...got); k.floor = floorMaterial(k.composer.maps); k.own.push(k.composer, k.floor); yield;
-    k.border = yield* build(null, sheet, 'border', OPEN); k.border.root.add(weatherMesh(k.border.own)); k.border.root.visible = false; scene.add(k.border.root); yield;
+    k.border = yield* build(null, sheet, 'border', OPEN); k.border.root.add(weatherMesh(k.border.own)); k.border.root.visible = false; scene.add(k.border.root); yield; { const paths = {}; for (const s of DOOR_SIDES) { paths[s] = wayOf(s); yield; } k.pan = createPan(scene, renderer, mats, quality === 'low', k.border.root, paths); k.pan.solid(k.border.root); }
     for (const v of [0, 1]) { k.crate.push(crateGeo(v, rng(v + 5))); k.own.push(k.crate[v]); yield; }
-    k.doors = createDoors(scene, mats, themeKey, { ci: col(th.iron), cr: col(th.rustC), flame: th.flame, c: palette(themeKey) }); k.own.push(k.doors); yield; k.shaft = makeShaft(); k.own.push(k.shaft); k.lift = createLift(scene, mats, { ci: col(th.iron), cr: col(th.rustC), c: palette(themeKey) }); k.own.push(k.lift); k.sheet = sheet; k.key = kitKey(); lightUp(themeKey);
+    k.doors = createDoors(scene, mats, themeKey, { ci: col(th.iron), cr: col(th.rustC), flame: th.flame, c: palette(themeKey) }); k.own.push(k.doors); yield; k.shaft = makeShaft(); k.own.push(k.shaft); k.lift = createLift(scene, mats, { ci: col(th.iron), cr: col(th.rustC), c: palette(themeKey) }); k.own.push(k.lift); k.pan.solid(k.shaft.g); k.pan.solid(k.lift.root); for (const o of k.doors.solid) k.pan.solid(o); k.sheet = sheet; k.key = kitKey(); lightUp(themeKey);
+  }
+  /** One side's half of the way to the next room, on its own: for the room that is left. */
+  function wayOf(s) {
+    const G = { r: rng(77), key: themeKey, c: palette(themeKey) }, l = [['mas', th.brick], ['slab', .5], ['det', 1], ['iron', .6], ['soft', .6], ['glow', 1]]; for (const [k, u] of l) G[k] = new Geo(u); G.mas.tint = G.iron.tint = (x, y) => mix(.32, 1, sstep(-.05, .7, y));
+    pourPath(G, s, { cw: col(th.wall), ct: col(th.top), ci: col(th.iron), cr: col(th.rustC), flame: th.flame, vary: (c, a = .12) => c.clone().multiplyScalar(1 - a + G.r() * a * 2) });
+    return l.filter(([k]) => G[k].i.length).map(([k]) => [G[k].build(), mats[k === 'det' ? 'detail' : k === 'mas' ? 'mason' : k]]);
+  }
+  /* The room ahead: built, sent to the card and its floor worked out a slice per frame, while the crew still drives up to the door. */
+  let prep = null, pan = null, lastV = null; const SLICE = 3;
+  function unprepare() { if (!prep) return; prep.it?.return(); prep = null; }
+  function* ahead(q) {
+    let e = rooms.get(q.id); if (e && (e.sig !== q.sig || tiles0(e, q.tiles))) { forget(q.id); e = null; }
+    if (!e) { for (const k of [...rooms.keys()]) if (rooms.get(k) !== arena) forget(k); e = yield* build(null, kit.sheet, 'room', q.tiles, kit); e.sig = q.sig; kit.pan.solid(e.root); rooms.set(q.id, e); yield; yield* kit.pan.send(e.root); }
+    yield* kit.composer.ahead(q.tiles);
+  }
+  const tiles0 = (e, tl) => tl.some((c, i) => c === 'x' && !e.crates.has(i) || c === 'C' && !e.walled.has(sideOf(i)));
+  function pumpPrep(ms) { const end = performance.now() + ms, was = mission, had = loot; mission = prep.mission; loot = prep.loot; try { while (prep.it) { if (prep.it.next().done) prep.it = null; if (performance.now() > end) break; } } finally { mission = was; loot = had; } }
+  /** The last picture of the room, without its crew: they are drawn on their way. */
+  function shoot() {
+    const v = { ...lastV, tanks: lastV.tanks.filter(t => !(t.slot >= 0)), mySlot: -1, aimLine: null, aimAt: null }, crew = []; stamp++;
+    for (const [id, e] of tanks) if (id[0] === 'p' && !e.dead) { const p = e.m.root; e.seen = stamp; e.from = { x: p.position.x, y: p.position.z, a: -p.rotation.y, ta: -p.rotation.y - e.m.turret.rotation.y }; crew.push(p); p.visible = false; }
+    syncTanks(v, 0); syncSmall(v, 0); syncRoom(v, 0); fx.update(0, time); camera.position.copy(view.pos); camera.lookAt(view.target); camera.updateMatrixWorld();
+    renderer.autoClear = true; renderer.setRenderTarget(post ? post.main : null); renderer.render(scene, camera); kit.pan.keep(camera, post?.main); for (const p of crew) p.visible = true;
+  }
+  const canPan = theme => !!(arena?.room && !job && shown && lastV && kit?.pan && kit.key === theme + quality && warmed === kit.key && !globalThis.document?.hidden);
+  function startPan(o) { const D = kit.pan.start(o.fade ? null : o.from); pan = { t: 0, secs: o.secs, from: o.fade ? null : o.from, D, ghosts: new Map() }; if (pan.from) kit.doors.at[pan.from].dim = 1; }
+  let dolly = 0; const DOLLY_S = 1.8; // an arena of the campaign: the camera settles down on it while its card is up
+  function endPan() { if (!pan) return; pan = null; kit?.pan?.stop(); for (const e of tanks.values()) e.from = null; }
+  /** The view while the camera is on its way: the crew where it is drawn, the door behind it open. */
+  function panView(v, dt) {
+    pan.t = min(1, pan.t + dt / pan.secs); kit.pan.step(pan.t); if (!pan.from) return v;
+    const list = v.tanks.map(t => { const at = tanks.get(t.id)?.from; if (!(t.slot >= 0) || !t.alive || !at) return t; let q = pan.ghosts.get(t.id); if (!q) pan.ghosts.set(t.id, q = {}); return along(Object.assign(q, t), at, pan.t, pan.from, pan.secs, dt, t.slot === v.mySlot ? v.aim : null); });
+    return { ...v, tanks: list, aimLine: null, aimAt: null, doors: v.doors && { ...v.doors, [pan.from]: 'open' } };
   }
   function makeShaft() { // a ring of stones, a stair that winds down into the dark, a lamp on either side
     const mas = new Geo(th.brick), det = new Geo(1), glow = new Geo(1), iron = new Geo(.6), g = new THREE.Group(), r = rng(3), ct = col(th.top), cw = col(th.wall), own = [], N = 16;
@@ -897,11 +959,11 @@ export function createRenderer(canvas, opts = {}) {
     for (const [b, m, sh] of [[mas, mats.mason, 1], [det, mats.detail, 0], [iron, mats.iron, 1], [glow, mats.glow, 0]]) { const q = b.build(), e = new THREE.Mesh(q, m); e.castShadow = !!sh; e.receiveShadow = b !== glow; e.renderOrder = -1; g.add(e); own.push(q); } g.visible = false; scene.add(g); return { g, age: 0, dispose() { scene.remove(g); for (const o of own) o.dispose(); } };
   }
   function* roomSteps() {
-    if (!kit || kit.key !== kitKey()) { dropKit(); things ||= createPickups(scene); yield* makeKit(); } else if (arena && arena.root.parent) scene.remove(arena.root); arena = null;
+    if (!kit || kit.key !== kitKey()) { dropKit(); things ||= createPickups(scene); yield* makeKit(); } else if (arena && arena.root.parent) scene.remove(arena.root); arena = null; if (prep) { if (prep.it && prep.id === String(mission.roomKey)) pumpPrep(1e4); unprepare(); }
     const id = String(mission.roomKey), sig = sigOf(tiles); let e = rooms.get(id);
-    if (e && (e.sig !== sig || tiles.some((c, i) => c === 'x' && !e.crates.has(i) || c === 'C' && !e.walled.has(sideOf(i))))) { forget(id); e = null; }
-    if (e) rooms.delete(id); else { e = yield* build(null, kit.sheet, 'room', tiles, kit); e.sig = sig; e.bytes = bytesOf(e.own); }
-    rooms.set(id, e); let sum = 0; for (const q of rooms.values()) sum += q.bytes; for (const [k, q] of rooms) { if (rooms.size <= KEEP && sum <= KEEP_BYTES || q === e) break; sum -= q.bytes; forget(k); }
+    if (e && (e.sig !== sig || tiles0(e, tiles))) { forget(id); e = null; }
+    if (e) rooms.delete(id); else { e = yield* build(null, kit.sheet, 'room', tiles, kit); e.sig = sig; kit.pan.solid(e.root); }
+    for (const k of [...rooms.keys()]) forget(k); rooms.set(id, e); // the one that is left is only a picture now
     for (const [i, c] of e.crates) if (tiles[i] !== 'x') hideCrate(e, i, c); for (const s of [...e.walled.keys()]) if (tiles[cellsOf(s)[0]] !== 'C') fell(e, s);
     yield; kit.composer.run(tiles, seedOf(mission)); yield;
     scene.add(e.root); kit.border.root.visible = true; stand(e.root, kit.border.root); arena = e; e.room = true; e.key = ''; e.dispose = () => {}; e.fresh = true; things.room(mission.kind); kit.shaft.g.visible = false; kit.shaft.age = -1; kit.lift.hide();
@@ -909,7 +971,7 @@ export function createRenderer(canvas, opts = {}) {
     if (warmed !== kitKey()) { yield; yield* warmUp('abcdefghijklp' + (BOSS_OF[themeKey] || '')); warmed = kitKey(); }
   }
   const BOSS_OF = { trench: 'v', rime: 'w', tide: 'y', dune: 'u', pyre: 'z' };
-  function hideCrate(e, i, c) { e.crates.delete(i); c[0].setMatrixAt(c[1], ZERO); c[0].instanceMatrix.needsUpdate = still.stale = true; }
+  function hideCrate(e, i, c) { e.crates.delete(i); unhint(e, i); c[0].setMatrixAt(c[1], ZERO); c[0].instanceMatrix.needsUpdate = still.stale = true; }
   /** The cracked stretch of a side leaves the meshes; the doorway behind it was there all along. */
   function fell(e, s) { for (const [n, a, b] of e.walled.get(s) || []) { const g = e.solid.get(n); if (g) { g.index.array.fill(0, a, b); g.index.needsUpdate = still.stale = true; } } e.walled.delete(s); }
   const localTo = (s, x, y, z) => { _v.set(x, y, z).applyMatrix4(FRAME[s]); return _v; };
@@ -924,7 +986,7 @@ export function createRenderer(canvas, opts = {}) {
     e.fresh = false;
   }
   function enterRoom() { if (job) { job.it.return(); job = null; } if (arena && !arena.room) { arena.dispose(); arena = null; } const quick = !!kit && kit.key === kitKey() && warmed === kitKey() && !!arena; job = { it: roomSteps(), t0: performance.now(), last: performance.now(), quick }; if (!quick) { shown = false; canvas.style.transition = 'none'; canvas.style.opacity = 0; } }
-  function begin() { if (inRooms) return enterRoom(); if (arena?.room) arena = null; if (kit) { dropKit(); things.room(''); } if (job) { job.it.return(); job = null; } const old = arena, keep = old && old.key === shadeKey() ? old.maps : null; arena = null; if (old) old.dispose(!!keep); job = { it: loadSteps(keep), t0: performance.now(), last: performance.now() }; shown = false; canvas.style.transition = 'none'; canvas.style.opacity = 0; }
+  function begin() { if (inRooms) return enterRoom(); if (arena?.room) arena = null; if (kit) dropKit(); things?.room(''); if (job) { job.it.return(); job = null; } const old = arena, keep = old && old.key === shadeKey() ? old.maps : null; arena = null; if (old) old.dispose(!!keep); job = { it: loadSteps(keep), t0: performance.now(), last: performance.now() }; shown = false; canvas.style.transition = 'none'; canvas.style.opacity = 0; }
   function pump() { const t = performance.now(), late = t - job.t0 > 1600 || !R.adaptive, end = t + (job.quick ? 42 : max(9, min(40, (t - job.last) * .5))); job.last = t;
     for (;;) { const s = job.it.next(); if (s.done) { job = null; perfReset(); return; } if (s.value === 'wait' || !late && performance.now() > end) return; } }
 
@@ -932,26 +994,35 @@ export function createRenderer(canvas, opts = {}) {
     adaptive: true, get crew() { return wrecks.crew; }, renderer, scene, camera, info: renderer.info,
     /** opt.room: a room of The Long Below, changed in a few frames with the last picture standing meanwhile. opt.key names the room (same key = kept meshes); opt.doorKinds { n: 'boss' } marks doors by what is behind them. */
     loadMission(ms, tl, theme, opt = {}) {
+      endPan(); const go = !!(opt.pan && opt.room) && canPan(THEMES[theme]?.key); if (go) shoot();
       inRooms = !!opt.room; mission = ms || { id: 1 }; if (inRooms) mission = { ...mission, roomKey: opt.key ?? mission.room ?? mission.id, doorKinds: opt.doorKinds || mission.doorKinds };
-      tiles = Array.from(tl || mission.map.join('')).map(c => (inRooms ? '#HxoW~iDC_' : '#HxoW~i').includes(c) ? c : '.'); th = THEMES[theme] || THEMES.trench; themeKey = th.key;
-      clearEntities(); fx.clear(); mood.v = mood.to = 0; applyTheme(); begin();
+      loot = new Set(opt.loot || []); tiles = Array.from(tl || mission.map.join('')).map(c => (inRooms ? '#HxoW~iDC_' : '#HxoW~i').includes(c) ? c : '.'); th = THEMES[theme] || THEMES.trench; themeKey = th.key;
+      clearEntities(go); fx.clear(); mood.v = mood.to = 0; if (!go) applyTheme(); begin(); if (go) { while (!job.it.next().done); job = null; perf.last = 0; startPan(opt.pan); } dolly = opt.dolly ? 1 : 0; return go;
     },
     setTiles(tl) { for (let i = 0; i < W * H; i++) { const a = tiles[i], b = tl[i]; if (a === b) continue; if (a === 'x') { tiles[i] = '.'; removeCrate(i); } else if ('DC_'.includes(a) && 'DC_.'.includes(b)) { tiles[i] = b; if (a === 'C') collapse(sideOf(i)); } } },
+    /** A room the crew may soon drive into: built a slice per frame. Does nothing when it is there already, and never for another floor. */
+    prepare(ms, tl, theme, opt = {}) {
+      if (!inRooms || job || pan || !kit || kit.key !== theme + quality || warmed !== kit.key) return; const id = String(opt.key); if (prep?.id === id) return; unprepare();
+      const m = { ...ms, roomKey: id, doorKinds: opt.doorKinds }; prep = { id, mission: m, loot: new Set(opt.loot || []), tiles: Array.from(tl), sig: sigOf(tl, m), it: null }; prep.it = ahead(prep);
+    },
+    get panning() { return !!pan; }, get prepared() { return prep && !prep.it ? prep.id : null; }, get alive() { return rooms.size + (prep?.it && !rooms.has(prep.id) ? 1 : 0); }, hull: id => tanks.get(id)?.m.root.position,
     get busy() { return !!job; }, get scale() { return scale; },
     frame(v, dt) {
-      if (job) pump(); if (job || !arena) return; dt = min(dt, .1); time += dt; stamp++; uni.uT.value = time; renderer.info.reset(); state.me = false; const b = canvas.clientWidth, h = canvas.clientHeight; if (b && (b !== cw || h !== ch)) resize();
-      R.meId = v.mySlot >= 0 ? 'p' + v.mySlot : null; syncTanks(v, dt); syncSmall(v, dt); if (arena.room) syncRoom(v, dt); if (!state.me) fx.lights.lantern(0, 0, null, 0); if (v.aimLine && v.aimLine.length > 1) aimDots(v.aimLine, glowOf('p', v.mySlot));
+      if (job) pump(); if (job || !arena) return; dt = min(dt, .1); if (pan) v = panView(v, dt); else { lastV = v; if (prep?.it) pumpPrep(SLICE); } time += dt; stamp++; uni.uT.value = time; renderer.info.reset(); state.me = false; const b = canvas.clientWidth, h = canvas.clientHeight; if (b && (b !== cw || h !== ch)) resize();
+      R.meId = v.mySlot >= 0 ? 'p' + v.mySlot : null; syncTanks(v, dt); syncSmall(v, dt); if (arena.room) syncRoom(v, dt); else if (things || v.things?.length) roomThings().sync(v.things, dt, time, fx, v.tanks); if (arena.hints.size) hintsLive(dt); if (!state.me) fx.lights.lantern(0, 0, null, 0); if (v.aimLine && v.aimLine.length > 1) aimDots(v.aimLine, glowOf('p', v.mySlot));
       if (!shown) { shown = true; canvas.style.transition = 'opacity .5s'; canvas.style.opacity = 1; }
       mood.v += (mood.to - mood.v) * min(1, dt * 1.4); { const q = fx.hold(dt); wrecks.update(q, v.tanks, fx); if (alight.size) burnCrates(q); fx.update(q, time); } fx.decals.render(renderer, dt);
-      camera.position.copy(view.pos); if (v.attract) { const a = sin(time * .09) * .22, k = .9; _v.copy(view.pos).sub(view.target); camera.position.set(view.target.x + _v.z * sin(a) * k, view.pos.y * k + sin(time * .13) * .8, view.target.z + _v.z * cos(a) * k); } camera.lookAt(view.target); fx.applyShake(camera, time); camera.updateMatrixWorld();
+      camera.position.copy(view.pos); if (v.attract) { const a = sin(time * .09) * .22, k = .9; _v.copy(view.pos).sub(view.target); camera.position.set(view.target.x + _v.z * sin(a) * k, view.pos.y * k + sin(time * .13) * .8, view.target.z + _v.z * cos(a) * k); } if (pan?.from) { const [ox, oy] = OUTWARD[pan.from], k = pan.D * (1 - glide(pan.t)); _w.set(ox * k, 0, oy * k); camera.position.add(_w); _w.add(view.target); camera.lookAt(_w); } else { if (dolly > 0) { const k = dolly * dolly * dolly * .075; camera.position.addScaledVector(_v.copy(view.pos).sub(view.target), k); dolly = max(0, dolly - dt / DOLLY_S); } camera.lookAt(view.target); } fx.applyShake(camera, time); camera.updateMatrixWorld();
       const only = plain(), half = perf.step > 0; if (only !== still.only) { still.only = only; still.stale = true; } renderer.shadowMap.autoUpdate = !half && !only; // half-rate shadows
       if (only) { if (still.stale) renderer.shadowMap.needsUpdate = true; still.stale = false; } else if (half) renderer.shadowMap.needsUpdate = (stamp & 1) === 1;
       if (post) { post.fin.uniforms.uMood.value = mood.v; renderer.setRenderTarget(post.main); renderer.autoClear = true; renderer.render(scene, camera); post.run(); } else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
-      adapt();
+      if (pan && pan.t >= 1) endPan(); adapt();
     },
     event(ev) {
       if (ev.e === 'door') { if (ev.i === 3 && kit) { let b = null, bd = 9; for (const s of DOOR_SIDES) { const d = hypot(DOOR_AT[s][0] - ev.x, DOOR_AT[s][1] - ev.y); if (d < bd) { bd = d; b = s; } } kit.doors.rattle(b); fx.sparks(ev.x, .7, ev.y, 6, 1.6, fx.C.hot); } return; }
       if (ev.e === 'crate') { const i = ev.i ?? floor(ev.y) * W + floor(ev.x); if (tiles && tiles[i] === 'x') { tiles[i] = '.'; removeCrate(i); } return; }
+      if (ev.e === 'rattle') { const h = arena?.hints.get(ev.i); if (h) h.t = .4; fx.debris(ev.x, ev.y, 3, fx.C.wood, 1.6, .12); return; }
+      if (ev.e === 'unbox') { fx.debris(ev.x, ev.y, 7, fx.C.iron, 2.8, .09); fx.debris(ev.x, ev.y, 4, fx.C.wood, 3, .5); fx.sparks(ev.x, .5, ev.y, 8, 2.4, fx.C.hot); return; }
       if (ev.e === 'kindle') { const i = ev.i ?? floor(ev.y) * W + floor(ev.x); if (tiles && tiles[i] === 'x') light1(i); return; }
       if (ev.e === 'boom') wrecks.crew.burst(ev.x, ev.y, (ev.r || BLAST_R) * .75); else if (ev.e === 'fizzle' || ev.e === 'bounce') wrecks.crew.burst(ev.x, ev.y, .38);
       if (ev.e === 'lose') { mood.to = 1; return; } if (ev.e === 'win') { mood.to = -1; wrecks.recast(ev.mood); }
@@ -959,11 +1030,11 @@ export function createRenderer(canvas, opts = {}) {
       const e = ev.id !== undefined ? tanks.get(ev.id) : null; state.slot = ev.slot ?? (typeof ev.id === 'string' && ev.id[0] === 'p' ? +ev.id.slice(1) : 0); state.k = e ? e.k : null; const wasMe = state.me; state.me = ev.id !== undefined && ev.id === R.meId; if (ev.e === 'hit' && e && e.m.flash) e.m.flash();
       if (ev.e === 'die') { if (e && !e.dead) { const p = e.m.root.position; die({ k: e.k, cls: e.cls, slot: ev.slot ?? -1, x: p.x, y: p.z }, -e.m.root.rotation.y, -e.m.root.rotation.y - e.m.turret.rotation.y, ev.mood, ev.scene); e.dead = time || 1e-3; scene.remove(e.m.root); } if (ev.by && ev.by === R.meId && ev.id !== R.meId) fx.kick(ev.x, ev.y); } if (ev.e === 'pas' && e && e.gear) e.gear.fire(ev.k, ev.x, ev.y); if (ev.e === 'phase' && ev.x === undefined && e) { ev = { ...ev, x: e.lx, y: e.ly }; } if (ev.e === 'boom') ev = { ...ev, how: burstOf(ev.x, ev.y) }; if (ev.e === 'bounce' && (ev.w === 9 || ev.w === 16)) smashAt(ev); if (ev.k === 'p' && ev.e === 'bounce') state.slot = ownerOf(ev); fx.event(ev, state); state.me = wasMe;
     },
-    pick(px, py) { _v.set((px - rect.left) / rect.width * 2 - 1, 1 - (py - rect.top) / rect.height * 2, .5).unproject(camera); _w.copy(_v).sub(camera.position); const k = (.45 - camera.position.y) / _w.y; return { x: camera.position.x + _w.x * k, y: camera.position.z + _w.z * k }; },
+    pick(px, py) { _v.set((px - rect.left) / rect.width * 2 - 1, 1 - (py - rect.top) / rect.height * 2, .5).unproject(camera); _w.copy(_v).sub(camera.position); const k = (.45 - camera.position.y) / _w.y, h = pan?.from ? view.pos : camera.position; return { x: h.x + _w.x * k, y: h.z + _w.z * k }; },
     project(x, y, h = 0) { _v.set(x, h, y).project(camera); return { x: rect.left + (_v.x + 1) / 2 * cw, y: rect.top + (1 - _v.y) / 2 * ch }; },
     resize, setGore(b) { setGore(b); fx.setGore(b); goreOn = !!b; }, setShake(b) { shakeOn = !!b; fx.setShake(shakeOn); },
-    setQuality(q) { if (q === quality) return; quality = q; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perf.flat = false; perfReset(); fx.dispose(); fx = createFx(scene, q); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
-    dispose() { if (job) job.it.return(); job = null; clearEntities(); if (arena) arena.dispose(); inRooms = false; dropKit(); if (things) things.dispose(); fx.dispose(); if (post) post.dispose(); tex.grime.dispose(); for (const k in seals) seals[k].dispose(); sealMat.dispose(); seal.dispose(); cloths.dispose(); depthOnly.dispose(); freeShadows(); renderer.dispose(); },
+    setQuality(q) { if (q === quality) return; endPan(); quality = q; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perf.flat = false; perfReset(); fx.dispose(); fx = createFx(scene, q); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
+    dispose() { if (job) job.it.return(); job = null; clearEntities(); if (arena) arena.dispose(); inRooms = false; dropKit(); if (things) things.dispose(); hintGeo?.dispose(); fx.dispose(); if (post) post.dispose(); tex.grime.dispose(); for (const k in seals) seals[k].dispose(); sealMat.dispose(); seal.dispose(); cloths.dispose(); depthOnly.dispose(); freeShadows(); renderer.dispose(); },
   };
   applyQuality(); resize(); return R;
 }

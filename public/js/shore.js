@@ -95,7 +95,7 @@ export function* quay(G, { W, H, part, spots, pools, fc, flame, hung, tiles }) {
   for (let [p, q] of free) { q = min(q, W - .35); for (const [u, v] of part && p < 12 && q > 12 ? [[p, 10.7], [13.3, q]] : [[p, q]]) { const n = max(1, Math.round((v - u) / 2.6)), d = (v - u) / n; for (let i = 0; i < n; i++) { const x = u + d * i; if (wallAt(x) || wallAt(x + d) || wallAt(x + d / 2) || d < .9) continue; sacredRope(G, [x + .06, 1.13, .06], [x + d - .06, 1.13, .06], .26, .062, max(7, floor(d * 5))); } for (let i = 0; i <= n; i++) if (!wallAt(u + d * i)) { paperLantern(G, u + d * i, 1.2, .1, 1.05, r() < .72, i & 1); if (i & 1) pools.push({ x: u + d * i, y: .02, z: .5, s: .9, color: fc, k: .16 }); } } } yield;
   for (const x of part ? [1.3, 5.7, 18.3, 22.7] : [1, 8.6, 14.2, 22.8]) stoneLantern(G, x, 1.17, -.55, .8, r() < .8);
   // the great gate in the water behind the wall: seen from the arena it is only a shadow over the boards
-  gate(G, M(11.0, -1.6, -2.2, 0, .04, .025), 5.4, 5.9, { k: 3.1, old: .1 }); pagoda(G, M(19.5, -.9, -6.4, .05, .3, -.07)); yield;
+  gate(G, M(part ? 12 : 11.0, -1.6, -2.2, 0, .04, .025), 5.4, 5.9, { k: 3.1, old: .1 }); pagoda(G, M(19.5, -.9, -6.4, .05, .3, -.07)); yield;
 }
 
 /* a few petals and small red leaves on the wind: one draw */

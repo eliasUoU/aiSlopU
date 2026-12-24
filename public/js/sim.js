@@ -1,9 +1,10 @@
 // Gravetread simulation. Pure JS: no DOM, no three. See dev/CONTRACT.md.
 import {
-  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE,
+  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE, RAM,
 } from './const.js';
 import { PASSIVES } from './items.js';
 import { statsOf, statsFor, cleanLoadout, fanOf, mulberry, relic, take, copiesOf, ARMS_MOST, IDX, NO_RELICS } from './rogue.js';
+import { reveal } from './loot.js';
 export { statsOf, fanOf };
 import { think } from './ai.js';
 
@@ -47,8 +48,8 @@ const E = 1e-7;
 const PI = Math.PI, TAU = PI * 2;
 
 // Hull turn and turret slew (rad/s) per foe kind.
-const HULL_TURN = { k: 2, l: 4.5, v: 1.4, w: 2.2, u: 2.4, a: 3, b: 4, c: 5, d: 6.5, e: 4, f: 2.3, g: 3, h: 5.5, i: 2.5, j: 8, y: 1.8, z: 3.5 };
-const SLEW = { k: 1.2, l: 3.2, v: 1.1, w: 2, u: 2.2, a: 1.3, b: 1.9, c: 2.6, d: 2.6, e: 2.1, f: 2.2, g: 2.4, h: 3.2, i: 1.7, j: 8, y: 1.6, z: 3.4 };
+export const HULL_TURN = { m: 2.8, k: 2, l: 4.5, v: 1.4, w: 2.2, u: 2.4, a: 3, b: 4, c: 5, d: 6.5, e: 4, f: 2.3, g: 3, h: 5.5, i: 2.5, j: 8, y: 1.8, z: 3.5 };
+const SLEW = { m: 9, k: 1.2, l: 3.2, v: 1.1, w: 2, u: 2.2, a: 1.3, b: 1.9, c: 2.6, d: 2.6, e: 2.1, f: 2.2, g: 2.4, h: 3.2, i: 1.7, j: 8, y: 1.6, z: 3.4 };
 
 // ---------- small helpers ----------
 export function wrapAngle(a) {
@@ -96,15 +97,18 @@ function makeTank(g, id, k, slot, name, x, y, a) {
 /**
  * delve (The Long Below only) = { bank: { scrap, keys, lives, freeUsed } (the run itself: the sim writes to it), doors: { n,e,s,w: 'shut'|'open'|'locked'|'cracked' },
  * things, got (group -> slots served), shaft {x,y}|null, peace (no fight), visit }. mission may add deep (loops done), hp (factor on boss hp), grace (s).
+ * loot = what hides in crates (js/loot.js) and spent = the cells among them that were broken before: those stay open. things = what lies on the floor of a campaign mission.
+ * ff = false: nothing from another player harms a player, and shells of the crew fly through each other and through its hulls.
  */
-export function createGame({ mission, players = [], skipFoes = [], seed = 1, delve = null }) {
+export function createGame({ mission, players = [], skipFoes = [], seed = 1, delve = null, loot = null, spent = [], things = [], ff = true }) {
   const g = {
     t: 0, mission, w: GRID_W, h: GRID_H, tiles: new Array(GRID_W * GRID_H).fill('.'), tileRev: 0,
-    tanks: [], shells: [], mines: [], lobs: [], marks: [], embers: [], kindling: {}, burning: [], events: [], over: null, overT: 0, rng: mulberry(seed),
+    tanks: [], shells: [], mines: [], lobs: [], marks: [], powder: [], embers: [], kindling: {}, burning: [], events: [], over: null, overT: 0, rng: mulberry(seed),
     nextId: 1, nextHatch: 0, crew: Math.max(1, Math.min(4, players.length)), haste: 1, push: 1, shroud: 0, hush: 0, hushCd: 0,
-    grace: mission.grace ?? OPEN_GRACE,
+    grace: mission.grace ?? OPEN_GRACE, ff, loot: new Map(), spent: [], things: null, taken: [], got: {},
   };
-  if (delve) Object.assign(g, { bank: delve.bank, doors: { ...delve.doors }, things: delve.things ?? [], got: delve.got ?? {}, shaft: delve.shaft ?? null, peace: !!delve.peace, visit: delve.visit ?? 1, exit: null, taken: [], doorT: 0 });
+  if (loot) { g.things = things; for (const l of loot) if (!spent.includes(l.i)) g.loot.set(l.i, l); }
+  if (delve) Object.assign(g, { bank: delve.bank, doors: { ...delve.doors }, things: delve.things ?? [], got: delve.got ?? {}, shaft: delve.shaft ?? null, peace: !!delve.peace, visit: delve.visit ?? 1, exit: null, doorT: 0 });
   const spawns = {}, foes = [], cell = (x, y) => mission.map[y]?.[x] ?? '.';
   for (let y = 0; y < g.h; y++) {
     for (let x = 0; x < g.w; x++) {
@@ -116,6 +120,7 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
       else if (FOES[c] || c === 'I') foes.push({ k: c === 'I' ? 'i' : c, x: x + 0.5, y: y + 0.5 }); // i is ice, so maps write the Ossuary as I
     }
   }
+  for (const i of [...spent, ...(g.things ?? []).map((q) => Math.floor(q.y) * g.w + Math.floor(q.x))]) if (g.tiles[i] === 'x') g.tiles[i] = '.'; // nothing hides twice, and nothing lies inside a crate
   const facing = (x, y) => (Math.abs(x - g.w / 2) < 0.6 ? Math.atan2(g.h / 2 - y, 0) : x < g.w / 2 ? 0 : PI);
   for (const p of players) {
     const s = spawns[p.slot] ?? Object.values(spawns)[0] ?? { x: 1.5, y: 1.5 };
@@ -142,7 +147,7 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
     const t = makeTank(g, id, f.k, -1, FOES[f.k].name, f.x, f.y, facing(f.x, f.y));
     if (FOES[f.k].boss) t.hp = t.maxHp = Math.round(t.maxHp * (mission.hp ?? 1) * (1 + CREW_HP * (g.crew - 1)));
     settle(g, t);
-    t.cd = g.grace + g.shroud + g.rng() * 0.8;
+    t.cd = g.grace + g.shroud + g.rng() * 0.8 - (f.k === 'm' ? RAM.early : 0);
     g.tanks.push(t);
   });
   separate(g); // players that had to share a spawn, big hulls next to small ones
@@ -167,7 +172,7 @@ export function equip(g, t, load) {
 
 /** Co-op and the deeper missions: walking foes of the map bring company, listed after the map's own so ids stay put across retries. */
 function reinforce(g, foes, spawns) {
-  const own = foes.length, walkers = foes.filter((f) => { const d = FOES[f.k]; return d.speed && !d.boss && !d.brood && !d.small; });
+  const own = foes.length, walkers = foes.filter((f) => { const d = FOES[f.k]; return d.speed && !d.boss && !d.brood && !d.small && !d.home; }); // a crew gets company, not a swarm of Branders
   const id = g.bank ? 0 : g.mission.id ?? 1, deep = foes.some((f) => FOES[f.k].boss) ? 0 : DEEP_FOES.filter((m) => id >= m).length;
   const want = Math.min(MAX_FOES - 1 - own, deep + Math.ceil((g.crew - 1) * Math.max(1, own * CREW_FOES)));
   for (let n = 0; n < want && walkers.length; n++) {
@@ -232,7 +237,7 @@ export function settle(g, t) {
 
 /**
  * Steers and drives one tank against the tiles. A tiny move vector (length < 0.05) turns the hull in place.
- * Shielded hulls never reverse, so their plate always leads.
+ * Shielded hulls never reverse, so their plate always leads; nor do Branders, whose bow is the danger.
  */
 export function moveTank(g, tank, mx, my, speed, turn, dt) {
   mx = num(mx); my = num(my);
@@ -249,7 +254,7 @@ export function moveTank(g, tank, mx, my, speed, turn, dt) {
   if (mag > 1e-3) {
     const want = Math.atan2(my, mx);
     let diff = wrapAngle(want - tank.a), dir = 1;
-    if (Math.abs(diff) > PI / 2 + 0.02 && !(tank.plate > 0)) { dir = -1; diff = wrapAngle(diff + PI); }
+    if (Math.abs(diff) > PI / 2 + 0.02 && !(tank.plate > 0) && tank.k !== 'm') { dir = -1; diff = wrapAngle(diff + PI); }
     const step = clamp(diff, -turn * dt, turn * dt);
     tank.a = wrapAngle(tank.a + step);
     const align = Math.max(0, Math.cos(diff - step));
@@ -311,7 +316,7 @@ function plough(g, t) {
   }
   for (const o of g.tanks) {
     if (!o.alive || o.k === 'p' || o.under > 0.5 || Math.hypot(o.x - x, o.y - y) > o.r + r + 0.12) continue;
-    if (FOES[o.k].boss) { hurt(g, o, 2, t.id); t.act = 0; } else hurt(g, o, 99, t.id);
+    if (FOES[o.k].boss) { hurt(g, o, 2, t.id); t.act = 0; } else snuff(g, o, 99, t.id);
   }
 }
 
@@ -394,6 +399,12 @@ function cratesAt(g, x, y, vx, vy, acrossX) {
 function breakCrate(g, i, by = '') {
   g.tiles[i] = '.'; g.tileRev++;
   g.events.push({ e: 'crate', x: (i % g.w) + 0.5, y: Math.floor(i / g.w) + 0.5, i });
+  const l = g.loot.get(i);
+  if (l) { // what was hidden in it
+    g.loot.delete(i); g.spent.push(i);
+    const crew = g.tanks.filter((t) => t.k === 'p'), t = crew[l.seed % crew.length], [kind, n] = reveal(l, t.load, crew.length, g.bank ? Math.min(50, (g.mission.depth | 0) * 10 + 5) : g.mission.id, !!g.bank);
+    dropThing(g, kind, n, (i % g.w) + 0.5, Math.floor(i / g.w) + 0.5, { found: true });
+  }
   splinters(g, i, by);
 }
 /** Splinter Box: the crate goes to pieces towards whoever stands near it. */
@@ -592,7 +603,7 @@ function flyShell(g, s, dt) {
     const wallT = wall ? hitT : left, wallX = hitX;
     let first = wallT, tank = null, mine = null;
     for (const t of g.tanks) {
-      if (!t.alive || gone(t) || s.past?.includes(t.id)) continue;
+      if (!t.alive || gone(t) || s.past?.includes(t.id) || spared(g, t.id, s.owner)) continue;
       if (t.id === s.owner && (!s.left || s.seek || s.slide || s.ret || s.panes)) continue; // candles never harm whoever lit them
       const rad = t.r + SHELL_R;
       const at = sweep(s.x, s.y, s.vx, s.vy, wallT, t.x, t.y, rad);
@@ -773,7 +784,7 @@ function tickHooks(g, dt) {
     if (!t.hook || !t.alive) continue;
     const { by } = t.hook, o = g.tanks.find((q) => q.id === by && q.alive), dx = o ? o.x - t.x : 0, dy = o ? o.y - t.y : 0, d = Math.hypot(dx, dy);
     if (o && (t.hook.t -= dt) > 0 && d > o.r + t.r + 0.25) { drive(g, t, dx / d * HOOK_V * dt, dy / d * HOOK_V * dt); continue; }
-    t.hook = null; hurt(g, t, 1, by);
+    t.hook = null; snuff(g, t, 1, by);
   }
 }
 
@@ -786,6 +797,7 @@ function clashShells(g, dt) {
       const b = ss[j];
       if (b.dead || b.dog || Math.abs(a.x - b.x) > 0.8 || Math.abs(a.y - b.y) > 0.8) continue;
       if (a.owner === b.owner && ((!a.turned && !b.turned) || (a.vol && a.vol === b.vol))) continue; // a fan must not eat itself at the muzzle
+      if (spared(g, a.owner, b.owner)) continue;
       const dx = a.px - b.px, dy = a.py - b.py;
       const rx = a.x - a.px - b.x + b.px, ry = a.y - a.py - b.y + b.py;
       const rr = rx * rx + ry * ry;
@@ -808,6 +820,20 @@ function clashShells(g, dt) {
 }
 
 // ---------- damage ----------
+let caught = 0; // > 0 while a blast deals its damage
+/** The Brander's powder goes off where it dies: at once when shot or on impact, a moment later when another blast lit it. */
+function ignite(g, t, by) { g.powder.push({ x: t.x, y: t.y, t: caught ? CHAIN_DELAY * 1.5 : 0, by: by || t.id }); }
+/** Harm at arm's length (plough, saw, weight, end of a chain): it cuts the fuse, so a Brander falls without a blast. */
+function snuff(g, t, dmg, by) { t.wet = true; const r = hurt(g, t, dmg, by); t.wet = false; return r; }
+/** Sets a foe off by its own hand. */
+export const burst = (g, t) => hurt(g, t, 99, t.id);
+function tickPowder(g, dt) {
+  if (!g.powder.length) return;
+  for (let i = 0; i < g.powder.length; i++) { const q = g.powder[i]; if ((q.t -= dt) <= 0 && !q.gone) { q.gone = true; blast(g, q.x, q.y, RAM.r, q.by); } }
+  g.powder = g.powder.filter((q) => !q.gone);
+}
+/** Friendly fire is off, and these two are different players. */
+const spared = (g, a, b) => g.ff === false && a !== b && isP(a) && isP(b);
 function hurt(g, t, dmg, by, banked = false) {
   if (!t.alive || t.mercy > 0 || gone(t) || (t.k === 'p' && g.over === 'win')) return false;
   if (t.k === 'p') { t.calm = 0; t.hits++; }
@@ -827,10 +853,11 @@ function hurt(g, t, dmg, by, banked = false) {
   } else {
     t.alive = false; t.vx = t.vy = 0; t.cloak = 0; t.st = 0;
     g.events.push({ e: 'die', x: t.x, y: t.y, id: t.id, k: t.k, slot: t.slot, by });
+    if (t.k === 'm' && !t.wet) ignite(g, t, by);
     if (t.k === 'l') lob(g, { x: t.x, y: t.y, x2: t.x, y2: t.y, t: 0.6, r: 1.5, owner: t.id, dmg: 2 }); // the fuel goes up a moment later
     if (t.k === 'p') { const n = relic(t, 'oath'); if (n) for (const o of g.tanks) if (o.k === 'p' && o.alive) { addArmor(o); if (n > 2) addArmor(o); if (n > 1) addSpare(o, 3); } }
     else if (by && isP(by)) reward(g, g.tanks.find((o) => o.id === by), banked, t);
-    if (g.things && t.id[0] === 'e' && !FOES[t.k].boss && g.rng() < 0.2) dropThing(g, 'scrap', t.maxHp > 1 ? 3 : 1, t.x, t.y);
+    if (g.bank && t.id[0] === 'e' && !FOES[t.k].boss && g.rng() < 0.2) dropThing(g, 'scrap', t.maxHp > 1 ? 3 : 1, t.x, t.y);
   }
   return true;
 }
@@ -882,7 +909,7 @@ function reward(g, p, banked, t) {
   if (st.slowKill) g.hush = Math.max(g.hush, st.slowKill);
   if (banked && relic(p, 'penny')) addSpare(p, relic(p, 'penny'));
   if (banked && st.pair.usury) { 
-    if (g.things) dropThing(g, 'scrap', 2, t.x, t.y);
+    if (g.bank) dropThing(g, 'scrap', 2, t.x, t.y);
     else { p.scrap++; g.events.push({ e: 'pick', x: t.x, y: t.y, kind: 'scrap', i: 1, slot: p.slot }); }
   }
   if (st.pair.clockwork && p.skill > 0) p.skill = Math.max(1e-3, p.skill - 1);
@@ -892,30 +919,29 @@ function reward(g, p, banked, t) {
 
 /**
  * Explosion. dmg 2 (mines, Mites) hurts every tank in reach, 1 (bursting shells, bombs) only the other side. Breaks crates,
- * lights mines. Bosses shrug off their own. wide = extra reach against crates.
+ * lights mines. Bosses shrug off their own. wide = extra reach against crates. from = whose charge it was, when someone else set it off (owner).
  */
-export function blast(g, x, y, r = BLAST_R, owner = '', dmg = 2, { extra = 0, wide = 0, banked = false, shot = false } = {}) {
+export function blast(g, x, y, r = BLAST_R, owner = '', dmg = 2, { extra = 0, wide = 0, banked = false, shot = false, from = owner } = {}) {
   g.events.push({ e: 'boom', x, y, r });
   const mild = dmg === 1; let hits = 0;
+  caught++;
   for (const t of g.tanks) {
     if (!t.alive || Math.hypot(t.x - x, t.y - y) > r + (mild ? t.r - 0.2 : t.r > TANK_R ? t.r - TANK_R : 0)) continue;
     if (shot && Math.hypot(t.x - x, t.y - y) > t.r + 0.1 * r) continue;   // the mortar's bomb has to come down on the hull; crates and mines feel the whole blast
     if (t.id === owner && FOES[t.k]?.boss) continue;
     if (mild && owner && isP(t.id) === isP(owner)) continue;
+    if (isP(from) && (spared(g, t.id, from) || spared(g, t.id, owner))) continue;
     if (hurt(g, t, dmg + (t.maxHp > 1 ? extra : 0), owner, banked)) hits++;
   }
-  let broke = false;
+  caught--;
   const q = r + wide;
   for (let cy = Math.max(0, Math.floor(y - q)); cy <= Math.min(g.h - 1, Math.floor(y + q)); cy++) {
     for (let cx = Math.max(0, Math.floor(x - q)); cx <= Math.min(g.w - 1, Math.floor(x + q)); cx++) {
       const i = cy * g.w + cx;
       if (g.tiles[i] !== 'x' || Math.hypot(cx + 0.5 - x, cy + 0.5 - y) > q + 0.2) continue;
-      g.tiles[i] = '.'; broke = true;
-      g.events.push({ e: 'crate', x: cx + 0.5, y: cy + 0.5, i });
-      splinters(g, i, owner);
+      breakCrate(g, i, owner);
     }
   }
-  if (broke) g.tileRev++;
   if (g.doors) for (const side in g.doors) if (g.doors[side] === 'cracked' && DOOR_CELLS[side].some((i) => Math.hypot((i % g.w) + 0.5 - x, Math.floor(i / g.w) + 0.5 - y) <= q + 0.2)) breakWall(g, side);
   for (const m of g.mines) {
     if (m.dead || Math.hypot(m.x - x, m.y - y) > r) continue;
@@ -1071,7 +1097,7 @@ function detonate(g, m, by) {
   m.dead = true;
   if (!m.free) for (const t of g.tanks) if (t.id === m.owner) { if (t.minesOut > 0) t.minesOut--; break; }
   // Credit whoever laid it, unless a player set it off by shooting it.
-  blast(g, m.x, m.y, m.r ?? BLAST_R, by && isP(by) ? by : m.owner, m.dmg);
+  blast(g, m.x, m.y, m.r ?? BLAST_R, by && isP(by) ? by : m.owner, m.dmg, { from: m.owner });
 }
 
 function tickMines(g, dt) {
@@ -1311,7 +1337,7 @@ const ARM = { // each is called while its wait is over, and returns true or a po
     if (!canSee(g, t.x, t.y, at.x, at.y)) return false;
     for (const s of g.shells) if (!s.dead && !isP(s.owner) && Math.hypot(s.x - at.x, s.y - at.y) < 0.36) { endShell(g, s, true); return at; }
     const f = g.tanks.find((q) => q.alive && q.k !== 'p' && q.maxHp === 1 && Math.hypot(q.x - at.x, q.y - at.y) < q.r + 0.16);
-    return !!f && hurt(g, f, 1, t.id) && at;
+    return !!f && snuff(g, f, 1, t.id) && at;
   },
 };
 function tickArms(g, t, st, dt) {
@@ -1338,7 +1364,7 @@ function swing(g, t, dt) {
   t.spin -= dt; t.spinA += FLAIL_V * dt;
   const x = t.x + Math.cos(t.spinA) * FLAIL_R, y = t.y + Math.sin(t.spinA) * FLAIL_R, cx = Math.floor(x), cy = Math.floor(y);
   for (const s of g.shells) if (!s.dead && !isP(s.owner) && Math.hypot(s.x - x, s.y - y) < 0.35) endShell(g, s, true);
-  for (const f of g.tanks) if (f.alive && f.k !== 'p' && Math.hypot(f.x - x, f.y - y) < f.r + 0.2) hurt(g, f, 1, t.id);
+  for (const f of g.tanks) if (f.alive && f.k !== 'p' && Math.hypot(f.x - x, f.y - y) < f.r + 0.2) snuff(g, f, 1, t.id);
   if (cx >= 0 && cy >= 0 && cx < g.w && cy < g.h && g.tiles[cy * g.w + cx] === 'x') breakCrate(g, cy * g.w + cx, t.id);
 }
 
@@ -1383,6 +1409,7 @@ export function step(g, inputs = {}, dt = TICK) {
   tickHooks(g, dt);
   pullFoes(g, dt);
   burstMites(g);
+  strikeRams(g);
   separate(g);
   for (const t of g.tanks) {
     if (!t.alive || t.sx === undefined) continue;
@@ -1394,11 +1421,13 @@ export function step(g, inputs = {}, dt = TICK) {
   clashShells(g, dt);
   tickMines(g, dt);
   tickLobs(g, dt);
+  tickPowder(g, dt);
   tickEmbers(g, dt);
   tickFires(g, dt);
   sweepDead(g);
   judge(g, dt);
-  if (g.doors) { tickThings(g, dt); tickDoors(g, dt); }
+  if (g.things) tickThings(g, dt);
+  if (g.doors) tickDoors(g, dt);
   return g;
 }
 
@@ -1417,6 +1446,14 @@ function burstMites(g) {
       blast(g, t.x, t.y, MITE_BLAST, t.id);
       break;
     }
+  }
+}
+
+/** A charging Brander goes off on the first hull it touches, whoever's it is. */
+function strikeRams(g) {
+  for (const t of g.tanks) {
+    if (t.k !== 'm' || !t.alive || t.st !== 2 || t.stun > 0) continue;
+    for (const o of g.tanks) if (o !== t && o.alive && !gone(o) && Math.hypot(o.x - t.x, o.y - t.y) < o.r + t.r + 0.06) { burst(g, t); break; }
   }
 }
 
@@ -1495,7 +1532,7 @@ function tickThings(g, dt) {
       let dx = t.x - q.x, dy = t.y - q.y, d = Math.hypot(dx, dy);
       if (q.lock === t.slot) { if (d > 1.1) q.lock = undefined; continue; }
       const st = statsOf(t), soft = loose(q), far = Math.max(st.pickupR, st.fetchR);
-      if (d > (soft && far ? far : t.r + REACH) || !canTake(q, t, g.bank, g.got)) continue;
+      if (d > (soft && far ? far : t.r + REACH) || !canTake(q, t, g.bank ?? PURSE, g.got)) continue;
       if (d > t.r + REACH) { const v = Math.min(d, PULL_THINGS * dt) / d; q.x += dx * v; q.y += dy * v; continue; } // Iron Hunger, Tin Magpie
       if (soft) { grab(g, q, t); break; }
       on = true;
@@ -1506,8 +1543,9 @@ function tickThings(g, dt) {
     if (!on) q.hold = Math.max(0, q.hold - 2 * dt);
   }
 }
+const PURSE = { scrap: 0, keys: 0, lives: 0 };  // the campaign has none: nothing there costs or pays
 function grab(g, q, t) {
-  const st = statsOf(t), gone = g.things.indexOf(q), b = g.bank;
+  const st = statsOf(t), gone = g.things.indexOf(q), b = g.bank ?? PURSE;
   if (gone < 0) return;
   g.things.splice(gone, 1);
   b.scrap -= priceFor(q, t);
@@ -1631,6 +1669,7 @@ const EV = [ // order is the wire format; 'k:n' = field k written with codec n
   ['flame', 'x', 'y', 'a', 'r', 'k', 'id'], ['lob', 'x', 'y', 'x2:x', 'y2:y', 't', 'k'], ['pull', 'x', 'y', 'x2:x', 'y2:y', 'id'],
   ['crack', 'x', 'y', 'k', 'id'], ['charge', 'x', 'y', 'k', 'id'], ['burrow', 'x', 'y', 'k', 'id'], ['surface', 'x', 'y', 'k', 'id'],
   ['pick', 'x', 'y', 'kind', 'i', 'slot'], ['spent', 'id', 'slot', 'i'], ['door', 'x', 'y', 'i'], ['canary', 'x', 'y', 'slot'], ['kindle', 'x', 'y', 'i'], ['lift', 'x', 'y', 'slot', 'i'],
+  ['fuse', 'x', 'y', 't', 'k', 'id'],
 ].map(([e, ...fields]) => [e, ...fields.map((f) => { const [name, codec = name] = f.split(':'); return [name, ...F[codec]]; })]);
 const EVI = new Map(EV.map((f, i) => [f[0], i]));
 const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'flame', 'pull', 'crack', 'kindle']);
@@ -1656,7 +1695,10 @@ function packDoors(g) {
   put(DOOR_STATES.indexOf(g.doors.n ?? 'none') * 8 + DOOR_STATES.indexOf(g.doors.e ?? 'none'), 1); put(DOOR_STATES.indexOf(g.doors.s ?? 'none') * 8 + DOOR_STATES.indexOf(g.doors.w ?? 'none'), 1);
   put((g.peace ? 1 : 0) + (g.shaft ? 2 : 0) + (g.exit ? 1 + EXITS.indexOf(g.exit.door) : 0) * 4, 1);
   if (g.shaft) putXY(g.shaft.x, g.shaft.y);
-  const things = g.things.slice(0, MAX_THINGS);
+  packThings(g);
+}
+function packThings(g) {
+  const things = (g.things ?? NONE).slice(0, MAX_THINGS);
   put(things.length, 1);
   for (const q of things) {
     put(q.id, 1); put(PICKS.indexOf(q.kind) * 512 + thingCode(q) * 8 + (q.deal || 0), 2); putXY(q.x, q.y); put(q.price || 0, 1);
@@ -1668,6 +1710,8 @@ function unpackDoors(s) {
   const a = get(1), b = get(1), f = get(1); s.doors = {};
   [a >> 3, a & 7, b >> 3, b & 7].forEach((v, i) => { if (v && DOOR_STATES[v]) s.doors[SIDES[i]] = DOOR_STATES[v]; });
   s.peace = !!(f & 1); s.exit = f >> 2 && EXITS[(f >> 2) - 1] ? { door: EXITS[(f >> 2) - 1] } : null; s.shaft = f & 2 ? { x: getX(), y: getY() } : null;
+}
+function unpackThings(s) {
   s.things = [];
   for (let n = Math.min(MAX_THINGS, get(1)); n > 0; n--) {
     const id = get(1), c = get(2), q = { id, kind: PICKS[c >> 9], ...readThing(PICKS[c >> 9], (c >> 3) & 63), deal: c & 7, x: getX(), y: getY(), price: get(1) }, h = get(1);
@@ -1711,7 +1755,7 @@ export function packSnap(g, evs = [], seq = 0) {
   const embers = g.embers.slice(0, MAX_EMBERS);
   put(embers.length, 1);
   for (const e of embers) { putXY(e.x, e.y); put(e.t * 20, 1); }
-  if (g.doors) packDoors(g);
+  if (g.doors) packDoors(g); else packThings(g);
   const body = out;
   const names = tanks.filter((t) => t.k === 'p').map((t) => cleanName(t.name));
   const parts = evs.map((ev) => {
@@ -1796,6 +1840,7 @@ export function unpackSnap(v, prev = null) {
     s.embers = [];
     for (let n = Math.min(MAX_EMBERS, get(1)); n > 0; n--) s.embers.push({ x: getX(), y: getY(), t: get(1) / 20 });
     if (s.visit) { unpackDoors(s); if (fresh) for (const side in s.doors) paintDoor(s, side); }
+    unpackThings(s);
     s.events = [];
     for (let n = get(2); n > 0; n--) {
       const def = EV[get(1)];

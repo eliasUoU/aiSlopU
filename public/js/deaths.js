@@ -97,7 +97,7 @@ function tear(geo) {
    o.seed picks the variant; o.style forces one. o.ta = turret yaw relative to the hull. o.fx = the effects facade (none: only the solid parts move).
    o.open(x, y) says whether a spot of floor is free, so nothing comes to rest inside a wall. */
 export function makeDeath(k, { faction = 'trench', cls = 0, livery, seed = 1, ta = 0, fx = null, open = null, low = false, style = null, crew: pool = null, mood = null, scene = null, away = null, sound = null } = {}) {
-  if (k === 'j' || FOES[k]?.small) return null;
+  if (k === 'j' || k === 'm' || FOES[k]?.small) return null; // no crew
   const boss = !!FOES[k]?.boss, root = makeWreck(k, { cls, faction, whole: boss }), skin = rust(root, faction), u = root.userData, blood = gore, rn = n => hash(seed * 13.7 + n * 3.1);
   const friend = k === 'p', act = !pool || k === 'h' ? 'blast' : SCENES[scene] ? scene : castScene(seed, { mood, blood, friend, room: pool.room }), staged = act !== 'blast' && !boss, calm = !blood || friend;
   const kind = boss ? 'boss' : staged ? 'crew' : STYLES.includes(style) ? style : u.turret ? STYLES[Math.floor(rn(0) * 5) % 5] : ['burn', 'split', 'through'][Math.floor(rn(0) * 3) % 3];

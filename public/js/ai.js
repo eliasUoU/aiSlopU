@@ -1,9 +1,10 @@
 // Foe minds. think(g, tank, dt) is called once per living foe per step and returns
 // { mx, my, aim, fire, mine }. Fans, rings, volleys and summons are done here through sim exports.
-import { FOES, TICK, BLAST_R, SHELL_R, MINE_FUSE } from './const.js';
-import { castShell, canSee, spawnFoe, addShell, lob, flame } from './sim.js';
+import { FOES, TICK, BLAST_R, SHELL_R, MINE_FUSE, RAM } from './const.js';
+import { castShell, canSee, spawnFoe, addShell, lob, flame, burst, HULL_TURN } from './sim.js';
 import { bosses } from './bosses.js';
 
+const LANE = 0.2; // half the width a Brander wants free before it: a shoulder may scrape past a corner
 const STAND = 2; // seconds at the start of a fight
 const PI = Math.PI, TAU = PI * 2;
 export const wrap = (a) => { a %= TAU; return a > PI ? a - TAU : a < -PI ? a + TAU : a; };
@@ -24,6 +25,7 @@ const MIND = {
   j: { react: 0,    err: 0,    lead: 0,    dodge: 0.35 },
   k: { react: 0.8,  err: 0,    lead: 0.35, dodge: 0.2 },
   l: { react: 0.2,  err: 0,    lead: 0,    dodge: 0.45 },
+  m: { react: 0.15, err: 0,    lead: 0,    dodge: 0.5 },
   v: { react: 0,    err: 0.05, lead: 0.5,  dodge: 0 },
   w: { react: 0,    err: 0.1,  lead: 0.4,  dodge: 0 },
   y: { react: 0,    err: 0.1,  lead: 0.3,  dodge: 0 },
@@ -39,7 +41,7 @@ const solid = (c) => c === '#' || c === 'H' || c === 'x' || c === 'o' || c === '
 
 function context(g) {
   let c = CTX.get(g);
-  if (!c) CTX.set(g, c = { t: -1, rev: -1, players: [], marks: [], ghosts: {}, foes: [], fields: new Map(), last: 0, noise: null, casts: 0, hard: 0.65 });
+  if (!c) CTX.set(g, c = { t: -1, rev: -1, players: [], marks: [], ghosts: {}, foes: [], fields: new Map(), last: 0, noise: null, casts: 0, hard: 0.65, rams: {} });
   if (c.rev !== g.tileRev) {
     c.rev = g.tileRev; c.fields.clear();
     c.free = grid(g, false); c.wide = grid(g, true);
@@ -570,6 +572,54 @@ const minds = {
     steer(c, g, t, go.x, go.y, dt, MIND.l.dodge);
     out.aim = m.eye ? Math.atan2(p.y - t.y, p.x - t.x) : heading(t);
     if (t.cd <= 0 && m.eye && m.seen > MIND.l.react && d < R - 0.3 && Math.abs(wrap(out.aim - t.ta)) < 0.3) m.lit = g.t + 0.65;
+  },
+  m(c, g, t, dt) { // Brander: lies in wait behind something, winds up, runs straight, and is spent either way
+    const m = t.ai, ahead = (off) => { out.mx = Math.cos(t.a + off); out.my = Math.sin(t.a + off); };
+    out.aim = t.a;
+    if (t.st === 3) { if ((m.fuse -= dt) <= 0) burst(g, t); return; } // stranded: the fuse burns down where it lies
+    if (t.st === 2) {
+      const p = m.prey, v = Math.hypot(t.vx, t.vy) * TICK / dt, wet = kind(g, cellAt(g, t.x, t.y)) === '~' ? 0.6 : 1;
+      m.run += dt;
+      if (m.run > 0.3 && v < 0.55 * RAM.v * wet * (1 - t.slow) || m.run > RAM.run) { t.st = 3; m.fuse = RAM.strand; g.events.push({ e: 'crack', x: t.x, y: t.y, k: 'm', id: t.id }); return; }
+      const off = p?.alive && !c.ghosts[p.id] ? wrap(Math.atan2(p.y - t.y, p.x - t.x) - t.a) : 0;
+      ahead(Math.abs(off) < 1.1 ? Math.max(-0.3, Math.min(0.3, off)) : 0); // once past, it does not come round again
+      out.speed = RAM.v / FOES.m.speed * Math.min(1, 0.35 + m.run * 3); out.turn = RAM.turn / HULL_TURN.m;
+      return;
+    }
+    const p = t.st === 1 ? m.prey : m.eye ?? m.near, d = Math.hypot(p.x - t.x, p.y - t.y), off = wrap(Math.atan2(p.y - t.y, p.x - t.x) - t.a);
+    if (t.st === 1) {
+      if (!p.alive || t.jam > 0) { t.st = 0; t.cd = 1.5; return; }
+      m.fuse -= dt;
+      if (m.fuse > 0.16 && !c.ghosts[p.id] && Math.abs(off) < 2) { out.mx = Math.cos(t.a + Math.max(-1.2, Math.min(1.2, off))) * 0.02; out.my = Math.sin(t.a + Math.max(-1.2, Math.min(1.2, off))) * 0.02; }
+      if (m.fuse > 0 || g.t < (c.rams[p.id] ?? -9) + RAM.gap) return;
+      c.rams[p.id] = g.t; t.st = 2; m.run = 0;
+      g.events.push({ e: 'charge', x: t.x, y: t.y, k: 'm', id: t.id });
+      return;
+    }
+    // A clear lane, nobody of its own in it, and no other Brander on the same errand.
+    if (m.eye && m.seen > MIND.m.react && t.cd <= 0 && !(t.jam > 0) && d > RAM.near && d < RAM.far && !(m.try > g.t)) {
+      m.try = g.t + 0.1;
+      const wind = lerp(RAM.wind[0], RAM.wind[1], Math.min(1, c.hard)), taken = c.foes.some((o) => o !== t && o.k === 'm' && o.st === 1 && o.ai.prey === p);
+      if (Math.abs(off) < 0.9 && !taken && g.t + wind >= (c.rams[p.id] ?? -9) + RAM.gap && roomy(g, t.x, t.y, p.x, p.y, LANE) &&
+        !c.foes.some((o) => o !== t && segDist(o.x, o.y, t, p) < o.r + t.r + 0.25)) {
+        t.st = 1; m.prey = p; m.fuse = wind; m.goal = null;
+        g.events.push({ e: 'fuse', x: t.x, y: t.y, t: wind, k: 'm', id: t.id });
+        return;
+      }
+    }
+    // Between charges: a short wait out of sight, then by the shortest way to where the lane is clear.
+    if (m.eye && !m.hunt) { m.hunt = true; m.until = g.t + 3; } // seen anyway
+    if (m.hunt ? g.t > m.until && !m.eye : g.t > (m.until ??= g.t + g.rng() * 1.5)) {
+      m.hunt = !m.hunt; m.goal = null; m.until = g.t + (m.hunt ? 5 + g.rng() * 3 : lerp(2.4, 1, c.hard) + g.rng());
+      if (!m.hunt) for (let n = 0, best = 1e9; n < 8; n++) {
+        const q = randomCell(c, g, t, t, 0, 4), e = Math.hypot(q.x - t.x, q.y - t.y) + (canSee(g, q.x, q.y, p.x, p.y) ? 9 : 0);
+        if (e < best) { best = e; m.goal = q; }
+      }
+    }
+    go.x = go.y = 0;
+    if (m.eye && Math.abs(off) >= 0.9 && d < RAM.far && roomy(g, t.x, t.y, p.x, p.y, LANE)) { go.x = (p.x - t.x) / d; go.y = (p.y - t.y) / d; } // brings its bow round
+    else if (m.hunt) { if (d > 2) route(c, g, t, p.x, p.y); } else if (!at(t, m.goal)) route(c, g, t, m.goal.x, m.goal.y);
+    steer(c, g, t, go.x, go.y, dt, MIND.m.dodge);
   },
 };
 

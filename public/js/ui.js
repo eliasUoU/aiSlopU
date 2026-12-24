@@ -124,6 +124,13 @@ export function createUI(root, handlers = {}) {
     n > 5 ? [lantern(true), h('b', {}, '×' + n)] : n > 0 ? Array.from({ length: n }, () => lantern(true)) : lantern(false));
   const tally = kills => kills && kills.length ? h('ul', { class: 'tally' }, kills.map(k => h('li', {}, seal(k.slot || 0), h('span', { class: 'nm' }, k.name || LIVERY[k.slot || 0].name), h('span', { class: 'ct' }, `${k.n} ${k.n === 1 ? 'kill' : 'kills'}`)))) : null;
   const foeDot = k => h('i', { class: 'foedot', style: { '--c': css(FOES[k].glow) } });
+  /** A switch with a line of explanation. el.redraw() after its value has changed by itself. */
+  function toggle(label, hint, get, set) {
+    const b = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-label': label, onclick: () => { set(!get()); draw(); snd('ok'); } }, h('i'), h('span'));
+    const draw = () => { b.setAttribute('aria-checked', get()); b.lastChild.textContent = get() ? 'On' : 'Off'; }; draw();
+    return Object.assign(h('div', { class: 'set' }, h('span', {}, label, h('small', {}, hint)), b), { redraw: draw });
+  }
+  const FF_SAYS = 'On: the mines of comrades hurt you, their shells just stop at your hull. Off: nothing of theirs harms you, and their shells fly through. Your own ricochets and mines always hurt you.';
   const plate = (cls, title, onBack, ...body) => h('section', { class: 'plate ' + cls, 'aria-label': title },
     h('header', {}, onBack && h('button', { type: 'button', class: 'back', 'data-back': '', onclick: () => { snd('back'); onBack(); } }, cls === 'lobby' ? 'Leave' : 'Back'), h('h2', {}, title)), ...body);
   const paper = (cls, ...body) => h('section', { class: 'paper ' + cls }, h('div', { class: 'paper-in' }, ...body));
@@ -217,7 +224,7 @@ export function createUI(root, handlers = {}) {
           h('li', {}, h('strong', {}, 'One hit is enough.'), ' It ends them, and it ends you. Your own returning shell counts.'),
           h('li', {}, h('strong', {}, 'Stone gives shells back.'), ' Yours bounce once. Use it to reach around corners.'),
           h('li', {}, h('strong', {}, 'Shells cancel out.'), ' Shoot an incoming one to stop it.'),
-          h('li', {}, h('strong', {}, 'Mines clear crates.'), ' They blow when shot, when approached, or when they tire of waiting. Drive away.'),
+          h('li', {}, h('strong', {}, 'Mines clear crates.'), ' They blow when shot, when approached, or when they tire of waiting. Drive away. A chained crate has something in it.'),
           h('li', {}, h('strong', {}, 'Plates break.'), ' A Bulwark turns three shells from the front, and reels after each. The fourth goes in.'),
           h('li', {}, h('strong', {}, 'You grow on the way down.'), ' Every second mission won gives you an item. Now and then you may change guns or bolt on a passive arm, which works by itself.'),
           h('li', {}, h('strong', {}, 'Some things belong together.'), ' Certain pairs wake a secret. Nobody will tell you which. Those you find are kept in the record.'),
@@ -231,11 +238,6 @@ export function createUI(root, handlers = {}) {
         const inp = h('input', { type: 'range', min: 0, max: 100, step: 5, 'aria-label': label, oninput: () => { settings[key] = inp.value / 100; out.textContent = inp.value; inp.style.setProperty('--v', inp.value + '%'); changed(); }, onchange: () => snd('move') });
         inp.value = Math.round(settings[key] * 100); inp.style.setProperty('--v', inp.value + '%');
         return h('label', { class: 'set' }, h('span', {}, label), inp, out);
-      };
-      const toggle = (label, hint, get, set) => {
-        const b = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-label': label, onclick: () => { set(!get()); draw(); snd('ok'); } }, h('i'), h('span'));
-        const draw = () => { b.setAttribute('aria-checked', get()); b.lastChild.textContent = get() ? 'On' : 'Off'; }; draw();
-        return h('div', { class: 'set' }, h('span', {}, label, h('small', {}, hint)), b);
       };
       const flag = (key, label, hint) => toggle(label, hint, () => settings[key], v => { settings[key] = v; changed(); });
       let canFull = false; try { canFull = !!document.fullscreenEnabled; } catch { /* frame says no */ }
@@ -277,8 +279,8 @@ export function createUI(root, handlers = {}) {
     bestiary() {
       const view = h('div', { class: 'specimen' }), text = h('div', { class: 'spec-text', 'aria-live': 'polite' });
       let live = null, turn = 0, cur = null;
-      const items = Object.keys(FOES).map(k => h('button', { type: 'button', class: 'foe' + (met.has(k) ? '' : ' unmet'), onclick: () => { snd('move'); pick(k); }, onfocus: () => pick(k) }, foeDot(k), met.has(k) ? FOES[k].name : 'Not yet met'));
-      const keys = Object.keys(FOES);
+      const keys = Object.keys(FOES).sort((a, b) => !!FOES[a].boss - !!FOES[b].boss);
+      const items = keys.map(k => h('button', { type: 'button', class: 'foe' + (met.has(k) ? '' : ' unmet'), onclick: () => { snd('move'); pick(k); }, onfocus: () => pick(k) }, foeDot(k), met.has(k) ? FOES[k].name : 'Not yet met'));
       async function pick(k) {
         if (cur === k) return; cur = k;
         const f = FOES[k], known = met.has(k), my = ++turn;
@@ -292,7 +294,7 @@ export function createUI(root, handlers = {}) {
         text.replaceChildren(h('h3', {}, known ? f.name : 'Not yet met'), h('p', {}, known ? f.blurb : 'Its page fills in once you have faced it.'), h('p', { class: 'facts' }, facts));
         try {
           const m = await import('./models.js'); if (my !== turn || !view.isConnected) return;
-          const c = h('canvas', { width: 480, height: 320 }); view.append(c); live = m.makePreview(k, c);
+          const c = h('canvas', { width: 480, height: 320 }); view.append(c); live = m.makePreview(k, c, { faction: f.home });
         } catch { if (my === turn) view.replaceChildren(hearse()); }
       }
       const seen = keys.filter(k => met.has(k)).length;
@@ -369,6 +371,7 @@ export function createUI(root, handlers = {}) {
       const picker = missionPicker(d.maxMission || 1, d.maxMission || 1);
       const start = btn('Begin the descent', () => call('startCoop', picker.value, !!cur.below), 'wax', 'start');
       const modes = [['Campaign', false], ['The Long Below', true]].map(([t, b]) => h('button', { type: 'button', class: 'tab', onclick: () => { snd('move'); call('mode', b); } }, t)), modeRow = h('div', { class: 'tabs modes', role: 'group', 'aria-label': 'Way down' }, modes), modeSays = h('p', { class: 'modesays', role: 'status' });
+      const friendly = toggle('Friendly fire', FF_SAYS, () => cur.ff !== false, v => { cur = { ...cur, ff: v }; call('friendly', v); }), ffSays = h('p', { class: 'ffsays', role: 'status' });
       const ready = btn('', () => { meReady = !meReady; drawReady(); call('ready', meReady); }, 'wax', 'ok');
       const drawReady = () => { ready.textContent = meReady ? 'Ready. Press to stand down' : 'I am ready'; ready.setAttribute('aria-pressed', meReady); };
       async function copy() {
@@ -410,13 +413,14 @@ export function createUI(root, handlers = {}) {
         const guests = ps.filter(p => p.slot !== 0), waiting = guests.filter(p => !p.ready).length;
         modes.forEach((b, i) => b.setAttribute('aria-pressed', !!i === !!d.below)); picker.el.hidden = !!d.below;
         const way = d.below ? 'The Long Below: search room after room for the way down.' : d.isHost ? '' : 'Campaign: fifty missions, one after the other.'; if (modeSays.textContent !== way) modeSays.textContent = way; modeSays.hidden = !way;
+        friendly.redraw(); const fire = `Friendly fire: ${d.ff === false ? 'off. Nothing from a comrade harms you; your own ricochets and mines do.' : 'on. The mines of comrades hurt you too.'}`; if (ffSays.textContent !== fire) ffSays.textContent = fire;
         const line = d.note || (d.isHost ? (!guests.length ? 'Nobody else is here yet. You may go down alone.' : waiting ? `${waiting} not ready yet. You can start anyway.` : 'All ready.') : d.below ? 'The host starts the run.' : 'The host picks the mission and starts.');
         if (note.textContent !== line) note.textContent = line;
-        if (mode !== !!d.isHost) { mode = !!d.isHost; foot.replaceChildren(...(mode ? [modeRow, picker.el, modeSays, start] : [modeSays, ready])); }
+        if (mode !== !!d.isHost) { mode = !!d.isHost; friendly.hidden = !mode; ffSays.hidden = mode; foot.replaceChildren(...(mode ? [modeRow, picker.el, modeSays, start] : [modeSays, ready])); }
       };
       update(d);
       return { el: plate('lobby', 'Room', () => { call('leave'); }, h('div', { class: 'lob' },
-        paper('slip', h('p', {}, 'Room code'), code, link, copyB, says, h('claude-share', {})),
+        h('div', { class: 'slipside' }, paper('slip', h('p', {}, 'Room code'), code, link, copyB, says, h('claude-share', {})), friendly, ffSays),
         h('div', { class: 'berths' }, crew, h('div', { class: 'hulls', role: 'group', 'aria-label': 'Your hull' }, hulls), hullSays, note, foot))), update, focus: d.isHost ? '.slip .btn' : '.foot .btn', dispose: () => clearTimeout(copied) };
     },
 
@@ -510,7 +514,7 @@ export function createUI(root, handlers = {}) {
     hud() { return {}; },
     pause(d) {
       return { el: plate('pause', 'Paused', null,
-        d.coop && h('p', { class: 'note' }, 'The others are still fighting. Your tank stands idle.'), carried(d.load, d.crew),
+        d.coop && h('p', { class: 'note' }, `The others are still fighting. Your tank stands idle. Friendly fire is ${d.ff === false ? 'off' : 'on'}.`), carried(d.load, d.crew),
         h('div', { class: 'stack' }, h('button', { type: 'button', class: 'btn wax', 'data-back': '', onclick: () => { snd('back'); call('resume'); } }, 'Resume'),
           d.below ? btn('Map', () => call('map')) : !d.coop && btn('Restart mission', () => call('restart')), btn('How to play', () => openSub('howto')), btn('Settings', () => openSub('settings')), d.giveUp && giveUp(), btn(d.coop ? 'Leave the room' : d.below ? 'Save and quit' : 'Quit to title', () => call('quit'), '', 'back'))), focus: '.btn' };
     },
@@ -686,7 +690,7 @@ export function createUI(root, handlers = {}) {
   }
   function hud(d) {
     const id = missionId(d.mission), b0 = d.below;
-    B.hud(b0, root);
+    B.hud(b0, root, d.thing);
     if (b0) { if (changed('mission', b0.title + b0.room)) H.mission.replaceChildren(h('b', {}, b0.title), h('span', {}, b0.room)); }
     else if (changed('mission', id)) H.mission.replaceChildren(h('b', {}, 'Mission ' + id), h('span', {}, missionName(d.mission)));
     if (changed('lives', d.lives)) H.lives.replaceChildren(lanterns(d.lives | 0));

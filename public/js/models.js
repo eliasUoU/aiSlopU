@@ -439,7 +439,7 @@ const blueprints = new Map();
 function blueprint(k, slot = 0, cls = 0, faction = 'trench') {
   const boss = !!FOES[k]?.boss, key = k === 'p' ? 'p' + slot + cls : boss ? k : k + faction; let b = blueprints.get(key); if (b) return b;
   const lv = LIVERY[slot] || LIVERY[0], biome = BIOMES.find(b => b.key === faction) || BIOMES[0];
-  const make = k === 'p' ? DESIGNS.p : (boss ? BOSSES[k] : ARMIES[faction]?.[k]) || DESIGNS[k] || DESIGNS[boss ? 'z' : 'a'];
+  const make = k === 'p' ? DESIGNS.p : (boss ? BOSSES[k] : ARMIES[faction]?.[k] || ARMIES[FOES[k]?.home]?.[k]) || DESIGNS[k] || DESIGNS[boss ? 'z' : 'a'];
   const d = k === 'p' ? make(lv.glow, lv.main, cls) : make(FOES[k].glow, biome);
   b = { ...d, hull: d.hull.build(), turret: d.turret.d.position.length ? d.turret.build() : null, extra: {} };
   for (const n in d.extra || {}) b.extra[n] = { ...d.extra[n], geo: d.extra[n].kit.build(), kit: null };

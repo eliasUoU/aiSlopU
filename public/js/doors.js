@@ -94,9 +94,9 @@ export function createDoors(scene, mats, key, k) {
   const a = G(), b = G(), l = G(); leaf(a, key, false, k); leaf(b, key, true, k); chains(l, k);
   const glass = new THREE.MeshBasicMaterial({ color: 0xffffff }), beam = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), lg = new Geo(1); lg.box(.11, .17, .11, M(0, 0, 0), WHITE, .02);
   const leaves = inst(a.iron.build(), mats.iron, 8, true), great = inst(b.iron.build(), mats.iron, 8, true), locks = inst(l.iron.build(), mats.iron, 4, true), lamps = inst(lg.build(), glass, 8, false), light = inst(lightGeo(), beam, 4, false); own.push(glass, beam);
-  const at = {}, m = new THREE.Matrix4(), sc = new THREE.Matrix4(), q = new THREE.Color(), warm = col(k.flame), red = col(0x7a1408); for (const s of DOOR_SIDES) at[s] = { state: 'none', open: 0, lock: 0, rattle: 0, boss: false, dirty: true };
+  const at = {}, m = new THREE.Matrix4(), sc = new THREE.Matrix4(), q = new THREE.Color(), warm = col(k.flame), red = col(0x7a1408); for (const s of DOOR_SIDES) at[s] = { state: 'none', open: 0, lock: 0, rattle: 0, dim: 0, boss: false, dirty: true };
   return {
-    at, brass: k.brass,
+    at, brass: k.brass, solid: [leaves, great, locks],
     /** What the room says about its doors. now: no motion. Returns the sides that have just changed, as [side, was, is]. */
     set(doors, kinds, now) { const out = []; for (const s of DOOR_SIDES) { const d = at[s], n = doors?.[s] || 'none', boss = kinds?.[s] === 'boss'; d.boss = boss; if (n !== d.state) { if (!now) out.push([s, d.state, n]); d.state = n; d.dirty = true; } if (now) { d.open = n === 'open' ? 1 : 0; d.lock = n === 'locked' ? 1 : 0; d.v = 0; d.dirty = true; } } return out; },
     rattle(s) { if (at[s]) at[s].rattle = .5; },
@@ -108,7 +108,7 @@ export function createDoors(scene, mats, key, k) {
         if (d.lock > 0) { m.copy(F).multiply(M(0, .02 - (1 - d.lock) * .5, LEAFZ, 0, 0, shake * 2)).multiply(sc.makeScale(d.lock, max(.62, ty) * d.lock, 1)); locks.setMatrixAt(nk++, m); }
         const fl = .86 + .1 * sin(t * 9 + F.elements[12]) * sin(t * 4.3), hi = s === 's' ? SPRING * ty + .13 : SPRING * ty * .8, lz = s === 's' ? LEAFZ : LEAFZ + .36;
         for (const e of [-1, 1]) { m.copy(F).multiply(M(e * 1.12, hi, lz)); q.copy(red).multiplyScalar(d.state === 'locked' ? .12 : .8).lerp(TMP.copy(warm).multiplyScalar(2.1 * fl), max(0, o)); lamps.setMatrixAt(nl, m); lamps.setColorAt(nl++, q); }
-        if (o > .02) { m.copy(F); light.setMatrixAt(nb, m); light.setColorAt(nb++, q.copy(d.boss ? BOSS : warm).multiplyScalar(.62 * o * fl)); if (live) { const [x, y] = DOOR_AT[s]; fx.glyph(fx.G_POOL, x, .03, y, 1.5, d.boss ? BOSS : warm, .42 * o * fl); } } }
+        if (d.dim > 0 && live) d.dim = max(0, d.dim - dt * 1.6); if (o > .02 && d.dim < 1) { const fl_ = fl * (1 - d.dim); m.copy(F); light.setMatrixAt(nb, m); light.setColorAt(nb++, q.copy(d.boss ? BOSS : warm).multiplyScalar(.62 * o * fl_)); if (live) { const [x, y] = DOOR_AT[s]; fx.glyph(fx.G_POOL, x, .03, y, 1.5, d.boss ? BOSS : warm, .42 * o * fl_); } } }
       for (const [o, n] of [[leaves, n1], [great, n2], [locks, nk], [lamps, nl], [light, nb]]) { o.count = n; o.visible = n > 0; if (n) { o.instanceMatrix.needsUpdate = true; if (o === lamps || o === light) o.instanceColor.needsUpdate = true; } }
     },
     show(v) { if (!v) for (const o of [leaves, great, locks, lamps, light]) o.visible = false; },
@@ -149,6 +149,7 @@ export function createLift(scene, mats, k) {
   mesh(still.iron, mats.iron, root, true); mesh(still.det, mats.detail, root, false); mesh(lid.iron, mats.iron, car, false); mesh(lid.det, mats.detail, car, false); mesh(bond.iron, mats.iron, locks, true); mesh(lid.glow, mats.glow, lamps, false);
   root.add(car, locks, lamps); root.visible = false; scene.add(root); const at = lamps.userData.at; let free = 1, was = null, glow = 0;
   return {
+    root,
     /** q = { x, y, lit, drop (0..1 on its way down), rise (0..1 since the crew came up) } or null. now: no motion. Returns how deep the lid hangs, for the hulls that stand on it. */
     update(q, dt, t, fx, now) {
       root.visible = !!q; if (!q) { was = null; return 0; }

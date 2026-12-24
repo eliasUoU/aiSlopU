@@ -10,6 +10,8 @@ export const MINE_R = 0.22;
 export const BLAST_R = 1.7;                   // mine blast radius
 export const MINE_FUSE = 9;                   // seconds until a mine goes off by itself
 export const MINE_ARM = 1.0;                  // owner-safe / proximity arming delay
+/** The Brander: seconds of warning (shallow to deep), pace and turn (rad/s) of the charge, longest run, seconds it lies stranded before it bursts, its blast, and the gap between two charges at one player, how much sooner than a gun it may start. */
+export const RAM = { wind: [0.88, 0.66], v: 5.6, turn: 0.42, run: 2.1, strand: 1.1, r: 1.45, gap: 1.2, early: 1.2, near: 1.3, far: 11 };
 export const PLAYER = { speed: 2.7, turn: 7.5, shells: 5, mines: 2, cooldown: 0.16, shellSpeed: 5.2, bounces: 1 };
 export const START_LIVES = 3, LANTERN_EVERY = 5; // extra shared life after missions 5, 10, 15...
 
@@ -44,6 +46,8 @@ export const FOES = {
   u: { name: 'The Buried Qasr', blurb: 'A desert fortress on tracks. Goes under the salt in one place and comes up in another.', speed: 1.2, shells: 10, cooldown: 2.4, shellSpeed: 5, bounces: 1, hp: 26, boss: true, r: 0.85, glow: 0x59d0b8 },
   y: { name: 'The Drowned Bell', blurb: 'Each toll sends out a ring of shells.',           speed: 0.8,  shells: 16, cooldown: 3.4, shellSpeed: 3.8, bounces: 1, hp: 22, boss: true, r: 0.85, glow: 0x4fd6c4 },
   z: { name: 'The Pyre Regent',  blurb: 'Hunts, volleys, mines and calls its court.',      speed: 1.7,  shells: 12, cooldown: 1.6, shellSpeed: 5.6, bounces: 2, mines: 4, hp: 40, boss: true, r: 0.85, glow: 0xff5a1f },
+  // appended: the order of the keys is the wire format. home = the only army that has it.
+  m: { name: 'Brander',    blurb: 'An empty barge packed with powder, its wheel tied straight ahead. When the lantern flares it charges. Step aside, or shoot it among its friends.', speed: 1.7, shells: 0, cooldown: 1.2, shellSpeed: 0, bounces: 0, home: 'tide', glow: 0xff8238 },
 };
 
 // ---------- the run: hulls and the numbers behind items.js (rules in rogue.js, effects in sim.js) ----------

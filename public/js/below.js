@@ -107,9 +107,9 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
     if (changed('how', t.how)) how.textContent = t.how; if (changed('can', !!t.can)) card.classList.toggle('no', !t.can);
     if (changed('hold', Math.round(t.hold * 30))) bar.style.transform = `scaleX(${Math.min(1, t.hold).toFixed(3)})`;
   }
-  function hud(b, root) {
+  function hud(b, root, find = null) {                // find: in the campaign, what lies on the floor there
     if (changed('on', !!b)) { purse.hidden = mapB.hidden = !b; root.classList.toggle('below', !!b); if (!b) { was.plan = was.purse = null; thing(null, root); } }
-    if (!b) return;
+    if (!b) return thing(find, root);
     if (changed('purse', `${b.scrap},${b.keys}`)) purse.replaceChildren(coin('scrap', b.scrap, 'scrap'), coin('key', b.keys, b.keys === 1 ? 'key' : 'keys'));
     if (was.plan !== b.view) { was.plan = b.view; const k = JSON.stringify([b.view.at, b.view.floor, b.view.rooms]); if (changed('planKey', k)) mapB.replaceChildren(plan(b.view, true)); }
     thing(b.thing, root);

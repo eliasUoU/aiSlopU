@@ -2,7 +2,7 @@
 // Invented armies: the look comes from casting, rivets, paint, stowage and weather. Insignia: antlers round a lantern; a knot over a wave line.
 import * as THREE from 'three';
 import { FOES } from './const.js';
-import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, hash, lin, mixHex, C, finish, prism, rect, ngon, box, sheet, sweep, lathe, latheX, cyl, ball, dome, ring, arcWall, Kit, trackFrame, chain } from './kit.js';
+import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, hash, lin, mixHex, C, finish, prism, rect, ngon, box, sheet, sweep, lathe, latheX, cyl, ball, dome, ring, arcWall, Kit, trackFrame, chain, ease } from './kit.js';
 
 // ---------------------------------------------------------------- paint and wear
 const n3 = (x, y, z) => { // value noise
@@ -358,6 +358,30 @@ const TIDE = {
     const t = new Kit(glow, SP); tideTurret(t, { r: 0.145, x: 0.13, H: 0.14, seed: 53, mark: false }); knot(t, [0.16, 0.418, -0.06], 0.5); t.add(sweep([[-0.05, 0.38, -0.1], [0.08, 0.5, -0.19], [0.27, 0.45, -0.12], [0.37, 0.41, -0.02]], 0.02, 0.018, { steps: 7 }), 0x8f4a2a, { ao: false });
     gun(t, [[0.24, 0.06], [0.3, 0.05], [0.42, 0.036], [0.43, 0.06], [0.48, 0.06], [0.49, 0.036], [0.56, 0.08], [0.62, 0.088], [0.62, 0.066], [0.54, 0.03]], C.brass, 0.39, 10); t.light(latheX([[0.565, 0.062], [0.566, 0]], 9), { p: [0, 0.39, 0], g: 1.1, c: 0xff6a18 }); t.light(ball(0.03, 6, 4), { p: [0.615, 0.39, 0], c: 0xffc070, g: 1.5 }); t.add(new THREE.TorusGeometry(0.05, 0.01, 4, 10), S.red, { p: [0.36, 0.47, 0], r: [PI / 2, 0, 0], ao: false });
     return { hull: h, turret: t, tracks: TTR, muzzle: [0.64, 0.4, 0], recoil: 0.02, anim(c) { sway()(c); c.inner.position.y = c.tele * sin(c.t * 43) * 0.004; } };
+  },
+  m(glow) { // Brander: a dead lighter packed with powder. Nobody aboard: a lashed wheel, a harbour lantern, rope wards, and a charge on a spar
+    const tr = { L: 0.82, H: 0.15, w: 0.11, z: 0.225 }, h = new Kit(glow, SP), y = tideHull(h, tr, { L: 0.98, W: 0.4, y: 0.13, H: 0.1, bow: 0.02, seed: 61, ports: 0 }), R = 0xc4ad78, no = { ao: false };
+    const cask = (p, r, H, c, rot = [0, 0, 0]) => h.group(p, rot, () => { h.add(lathe([[0, 0], [r * 0.82, 0], [r, H * 0.35], [r, H * 0.65], [r * 0.82, H], [r * 0.74, H * 0.96], [0, H * 0.96]], 9), c, no); for (const v of [0.17, 0.83]) h.add(cyl(r * 0.92 + 0.007, r * 0.92 + 0.007, 0.016, 9), C.rust, { p: [0, H * v - 0.008, 0], ao: false }); h.add(cyl(0.018, 0.016, 0.012, 6), C.soot, { p: [0, H * 0.96, 0], ao: false }); });
+    for (const [x, z, c] of [[0.12, 0.082, 0x74512c], [0.12, -0.082, 0x5d4024], [-0.045, 0.088, 0x5d4024], [-0.045, -0.088, 0x74512c]]) cask([x, y, z], 0.076, 0.165, c); cask([0.04, y + 0.16, 0], 0.076, 0.165, 0x845c32); cask([0.27, y + 0.062, -0.075], 0.058, 0.15, 0x74512c, [PI / 2, 0, 0]);
+    for (const l of [[[-0.12, y + 0.17, 0.09], [-0.03, y + 0.2, 0.05], [0.04, y + 0.34, 0], [0.13, y + 0.2, -0.05], [0.2, y + 0.12, -0.09]], [[0.04, y + 0.335, 0], [0.16, y + 0.2, 0.06], [0.24, y + 0.1, 0.05], [0.4, y + 0.03, 0]]]) h.add(sweep(l, 0.011, 0.011, { seg: 4, steps: 8 }), 0xb09a68, no); // the fuse runs from cask to cask
+    h.sides(s => { h.add(sweep([[-0.14, y, s * 0.17], [0.03, y + 0.2, s * 0.12], [0.2, y, s * 0.16]], 0.012, 0.012, { seg: 4, steps: 6 }), S.net, no); h.add(sweep([[-0.41, y + 0.17, s * 0.05], [-0.36, y + 0.1, s * 0.12], [-0.3, y + 0.01, s * 0.17]], 0.009, 0.009, { seg: 4, steps: 4 }), R, no); });
+    h.add(prism([[0.36, -0.08], [0.56, -0.012], [0.56, 0.012], [0.36, 0.08]], 0.09, { c: 0.012, tx: 1.03 }), S.dark, { p: [0, y - 0.07, 0], ao: false }); knot(h, [0.33, y + 0.013, 0.05], 0.55); // the ram
+    h.group([-0.4, y + 0.115, 0], [0, 0, 0.35], () => { h.add(new THREE.TorusGeometry(0.075, 0.011, 4, 12), C.wood, { r: [0, PI / 2, 0], ao: false }); for (let i = 0; i < 4; i++) h.add(cyl(0.007, 0.007, 0.19, 4).translate(0, -0.095, 0), C.wood, { r: [i * PI / 4, 0, 0], ao: false }); h.add(ring(0.02, 0.012, 7, 4), R, { p: [0.012, 0.06, 0.03], r: [0.4, 0, 0.5], ao: false }); }); h.add(cyl(0.02, 0.016, 0.12, 6), C.ironDark, { p: [-0.37, y, 0], ao: false }); // the wheel, tied straight ahead
+    const T = y + 0.44, lamp = [-0.105, T - 0.12, 0]; h.add(cyl(0.02, 0.014, 0.45, 6), C.wood, { p: [-0.23, y, 0], ao: false }); h.add(box(0.17, 0.016, 0.02, { c: 0 }), C.wood, { p: [-0.17, T, 0], ao: false });
+    h.group(lamp, [0, 0, 0], () => { h.add(cyl(0.06, 0.06, 0.018, 6), C.brass, { p: [0, -0.075, 0], ao: false }); h.add(cyl(0.078, 0.02, 0.05, 6), C.verdigris, { p: [0, 0.066, 0], ao: false }); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; h.add(box(0.008, 0.13, 0.008, { c: 0 }), C.brass, { p: [cos(a) * 0.056, 0, sin(a) * 0.056], ao: false }); } });
+    barnacles(h, -0.3, y, -0.13, 5, 0.08, 4); kelp(h, [[-0.34, y + 0.01, 0.12], [-0.4, y, 0.2], [-0.42, 0.13, 0.24], [-0.4, 0.03, 0.27]], 0.03);
+    const glass = new Kit(glow); glass.light(lathe([[0, -0.06], [0.036, -0.058], [0.05, 0], [0.036, 0.055], [0, 0.058]], 8), { c: mixHex(glow, 0xffd890, 0.55), g: 1.5 });
+    const wards = new Kit(glow, SP); wards.sides(s => { // blank folded strips on a thick rope: a ward against what the sea sends back
+      wards.add(sweep([[-0.23, T, 0], [-0.05, T - 0.2, s * 0.17], [0.16, y + 0.13, s * 0.19], [0.4, y + 0.05, s * 0.07]], 0.017, 0.013, { seg: 5, steps: 10 }), R, no);
+      for (const p of [[-0.12, T - 0.13, 0.115], [0.03, T - 0.26, 0.182], [0.2, y + 0.115, 0.175]]) wards.group([p[0], p[1], p[2] * s], [s * 0.2, 0, 0], () => { for (let q = 0; q < 3; q++) wards.add(box(0.036, 0.042, 0.007, { c: 0 }), S.cream, { p: [q % 2 ? -0.012 : 0.014, -0.05 - q * 0.036, 0], r: [0, 0, q % 2 ? 0.35 : -0.35], ao: false }); }); });
+    const spar = new Kit(glow, SP); spar.add(latheX([[-0.06, 0.022], [0.4, 0.016], [0.4, 0]], 7), C.wood, no); for (const x of [0.02, 0.2]) spar.add(latheX([[x, 0.02], [x + 0.004, 0.03], [x + 0.03, 0.03], [x + 0.034, 0.02]], 7), C.rust, no);
+    spar.add(latheX([[0.34, 0], [0.34, 0.05], [0.36, 0.066], [0.46, 0.066], [0.485, 0.045], [0.5, 0]], 10), S.dark, no); spar.light(latheX([[0.392, 0.067], [0.395, 0.073], [0.423, 0.073], [0.426, 0.067]], 10), { g: 1.3 }); for (const [u, v] of [[0, 0.03], [0.03, -0.022], [-0.03, -0.022]]) spar.add(cyl(0.011, 0.007, 0.05, 5), C.ironPale, { p: [0.485, v, u], r: [0, 0, -PI / 2], ao: false });
+    return { hull: h, turret: new Kit(glow), tracks: tr, muzzle: [0.84, 0.22, 0], extra: { glass: { kit: glass, p: lamp, noShadow: true }, wards: { kit: wards }, spar: { kit: spar, p: [0.4, y + 0.03, 0] } },
+      anim(c) { // the spar drops and the lantern flares as it winds up; the bow lifts in the run; stranded, it shivers with its nose down
+        const X = c.x, run = X.run = lerp(X.run ?? 0, +(c.st === 2), ease(c.dt, 9)), sunk = X.sunk = lerp(X.sunk ?? 0, +(c.st === 3), ease(c.dt, 8)), k = c.st === 1 ? c.tele : 0, w = X.wards;
+        X.spar.rotation.z = lerp(0.72 + 0.03 * sin(c.t * 1.3 + c.seed), 0.02, c.tele) - 0.18 * sunk; X.glass.scale.setScalar(1 + c.tele * (0.55 + 0.35 * sin(c.t * (c.st === 3 ? 34 : 22))));
+        w.rotation.x = 0.03 * sin(c.t * 1.9 + c.seed) * (1 - run); w.rotation.z = 0.05 * run * (1 + sin(c.t * 31)); w.scale.y = 1 - 0.1 * run;
+        c.body.position.x = k * (0.006 * sin(c.t * 61) - 0.05); c.body.position.y = 0.006 * (k + sunk) * sin(c.t * 73); c.body.rotation.z = 0.075 * run - 0.055 * k - 0.12 * sunk; c.body.rotation.x = 0.02 * sin(c.t * 1.1 + c.seed) + 0.03 * run * sin(c.t * 19); } };
   },
 };
 export const ARMIES_B = { rime: RIME, tide: TIDE };

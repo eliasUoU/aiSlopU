@@ -427,6 +427,13 @@ export function createFx(scene, quality) {
       for (let i = 0; i < 6; i++) { const a = ang + rnd(-1.3, 1.3), v = rnd(.4, 1.3); parts.add(K_SMOKE, x, .06, y, cos(a) * v, rnd(.4, 1.3), sin(a) * v, rnd(.22, .4), rnd(.018, .034), .012, C.blood, 1, .95, .6, 8, .05); }
       decals.pool(x, y, .15, seed, .5); decals.smear(x + cos(ang) * .09, y + sin(ang) * .09, ang, .13, seed, .55); decals.fan(x, y, ang, .15, .42); decals.scorch(x, y, .13, 0, .45);
     },
+    /** A man in the way of a shell, a flame or a saw: he bursts like a sack on a fence. Scraps of cloth and a short dark spray along dir, a flat mark, and over. */
+    shred(x, y, h, dir, coat, seed) {
+      fx.thud(x, y, .09); if (!gore) return; const ca = cos(dir), sa = sin(dir), n = low ? 5 : 8;
+      for (let i = 0; i < n; i++) { const a = dir + rnd(-.7, .7), v = rnd(.8, 3.2); shards.add(x + rnd(-.05, .05), h + rnd(0, .14), y + rnd(-.05, .05), cos(a) * v, rnd(1.2, 3), sin(a) * v, rnd(.035, .075), rnd(.012, .03), rnd(.03, .06), i % 3 ? coat : C.blood, rnd(.8, 1.5)); }
+      for (let i = low ? 5 : 9; i--;) { const a = dir + rnd(-.32, .32), v = rnd(1.2, 4.2); parts.add(K_SMOKE, x, h + .06, y, cos(a) * v, rnd(.3, 1.6), sin(a) * v, rnd(.2, .42), rnd(.02, .045), .014, C.blood, 1, .95, .6, 8, .05); }
+      decals.pool(x + ca * .05, y + sa * .05, .13, seed, .5); decals.fan(x + ca * .08, y + sa * .08, dir, .24, .5);
+    },
     /* a crate on fire: call it every frame while it burns. f: 0..1 of the way; it blackens, sinks a little, and is ash */
     crateFire(x, y, f, dt) {
       const k = min(1, f * 4) * (1 - .3 * f), top = .95 - .3 * f, tongue = (h, ox, oy, z) => parts.add(K_GLOW, x + ox, h, y + oy, rnd(-.15, .15), rnd(1.1, 2.1), rnd(-.15, .15), rnd(.24, .44), z * rnd(.7, 1.25) * k, .03, random() < .3 ? C.hot : C.flame, 1.15, 0, .8, 0, .04);
@@ -451,7 +458,7 @@ export function createFx(scene, quality) {
     clear() { arms.clear(); parts.clear(); shards.clear(); decals.clear(); lights.clear(); trauma = 0; wetT.fill(-1e3); punch.t = punch.hold = 0; for (const r of rings) r.t = 0; },
     setShake(b) { shakeOn = b; if (!b) trauma = 0; },
     glyph: glyphs.add, xray: xray.add, G_POOL, G_RING, G_DOT, G_SHOCK, G_OWN, G_EMBER, G_CONE, G_TAR, G_SIGIL, G_COALS, G_HOLD,
-    trail: arms.trail, shell: arms.shell, coals: arms.coals, aimBomb: arms.aimBomb, aimFire: arms.aimFire, track: arms.track, setUnder(k) { under = k; },
+    trail: arms.trail, shell: arms.shell, coals: arms.coals, burning: arms.burning, aimBomb: arms.aimBomb, aimFire: arms.aimFire, track: arms.track, setUnder(k) { under = k; },
     chimney(x, y, c) { parts.add(K_SMOKE, x, .6, y, rnd(-.1, .1), .6, rnd(-.1, .1), 1.1, .05, .22, C.smoke, .12, .34, 1); if (random() < .22) parts.add(K_GLOW, x, .6, y, rnd(-.2, .2), .9, rnd(-.2, .2), .6, .025, .005, c, 2.5); },
     dustAt(x, y) { parts.add(K_SMOKE, x, .06, y, rnd(-.2, .2), .18, rnd(-.2, .2), .7, .07, .2, C.dust, .09, .15, 1); },
     crateBreak(x, y) { debris(x, y, 14, C.wood, 3.6, .42); debris(x, y, 6, C.bone, 3, .22); smoke(x, .3, y, 7, 1.4, .4, 1.1, C.dust, .45, .8); shake(.12); },
@@ -472,6 +479,7 @@ export function createFx(scene, quality) {
           sparks(px, .5, py, 14, 4.5, C.hot, a, a === null ? PI : 1, 3); parts.add(K_FLASH, px, .6, py, 0, 0, 0, .12, .7, .4, c, 2); smoke(px, .5, py, 3, .6, .25, .7, C.smoke, .45); lights.flash(px, 1.2, py, C.hot, 24, .2, 6); shake(boss ? .26 : .22); break; }
         case 'die': { // the blast itself is the death scene's; this is the strike, the scrap and the scar
           const c = glowOf(ev.k, ev.slot), boss = FOES[ev.k]?.boss, small = ev.k === 'j', r = boss ? 2.3 : small ? .6 : .95;
+          if (ev.k === 'm') { for (let i = 0; i < 2; i++) debris(x, y, 7, i ? C.rust : C.wood, 4.4 - i, .17 - i * .05); decals.scorch(x, y, .8, 0, .9); break; } // staves; the powder brings its own blast
           if (small) { explosion(x, y, .55, c, 5); debris(x, y, 7, C.iron, 4.5, .13); debris(x, y, 5, C.rust, 3.5, .1); decals.scorch(x, y, .5, 0, .7); shake(.18); break; }
           spall(x, .5, y, boss ? 14 : 8, 4.5, C.iron, null, .13); debris(x, y, boss ? 18 : 7, C.iron, boss ? 5 : 3.6, .2); debris(x, y, boss ? 8 : 4, C.rust, 3.4, .17);
           parts.add(K_FLASH, x, .6, y, 0, 0, 0, .1, .7, .4, c, 2.4); decals.scorch(x, y, r * .85, 0, .92); shake(boss ? .6 : ev.k === 'p' ? .5 : .32); if (boss) ring(x, y, .1, .4, 3.4, .6, C.hot, .6); break; }

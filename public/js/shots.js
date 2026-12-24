@@ -202,6 +202,8 @@ export function createShots(X) {
     let f = null; for (const q of fires) if (q.t > 0 && q.id === ev.id) f = q; f ||= take(fires); const p = pose(ev.id); f.id = ev.id; f.k = ev.k; f.x = ev.x; f.y = ev.y; f.a = fin(ev.a); f.r = min(8, max(.3, fin(ev.r, 2.4))); f.t = .17; f.slot = p ? p.slot : -1; f.off = p ? hypot(ev.x - p.x, ev.y - p.y) : 0; if (f.off > 1.6) f.off = 0;
     aim(f); if (random() < .6) lights.flash(f.x + cos(f.a) * f.r * .45, .7, f.y + sin(f.a) * f.r * .45, C.flame, 7 + f.r * 2.4, .2, 3 + f.r);
   }
+  /** Every fire that burns now: f(x, y, angle, reach in seven directions). */
+  const burning = f => { for (const q of fires) if (q.t > 0) f(q.x, q.y, q.a, q.len); };
   const aim = f => { for (let i = 0; i < 7; i++) f.len[i] = reach(f.x, f.y, f.a + (i / 3 - 1) * .4, f.r); };
   function burn(f, dt) {
     if (f.t <= 0) return; f.t -= dt; const p = pose(f.id), own = f.k === 'p', boss = !!FOES[f.k]?.boss; if (p) { f.a = own || boss || f.k === 'l' ? fin(p.ta, f.a) : f.a; const o = max(f.off, own ? .55 : p.r * 1.15); f.x = p.x + cos(f.a) * o; f.y = p.y + sin(f.a) * o; if (floor(time * 12) !== floor((time - dt) * 12)) aim(f); }
@@ -259,9 +261,12 @@ export function createShots(X) {
     else if (ev.k === 3) cracks(x, y, 5, .9, C.dust, 1, .5);
   }
   function deep(ev) { const { x, y } = ev, boss = !!FOES[ev.k]?.boss, k = boss ? 2 : 1, up = ev.e === 'surface'; dirt(x, y, (up ? 22 : 15) * k, up ? 3.6 + k * .8 : 2.4 * k, up ? 1.25 : .9); decals.scorch(x, y, .75 * k, 0, .7); cracks(x, y, 6 + k, 1.1 * k, D.soil, .9, .8); ring(x, y, .05, .2, 1.3 * k, .45, C.dust, 1.1); if (up) for (let i = 0; i < 10 * k; i++) parts.add(K.SMOKE, x, .1, y, rnd(-.7, .7) * k, rnd(2, 5), rnd(-.7, .7) * k, rnd(.7, 1.3), .2 * k, .6 * k, i & 1 ? C.dust : D.soil, .7, .75, 2); shake(boss ? .45 : up ? .22 : .14); }
-  function charge(ev) { const t = pose(ev.id), { x, y } = ev, a = fin(ev.a, t ? t.a : 0), r = t ? t.r : .85; for (const s of [-1, 1]) for (let i = 0; i < 9; i++) parts.add(K.SMOKE, x - sin(a) * s * r * .8, .4, y + cos(a) * s * r * .8, -sin(a) * s * rnd(1.5, 4.5) - cos(a) * rnd(0, 1.5), rnd(.2, .8), cos(a) * s * rnd(1.5, 4.5) - sin(a) * rnd(0, 1.5), rnd(.5, 1), .14, .42, D.steam, .5, .5, 2.6); // steam out of both flanks, dirt scraped back
+  /** The Brander's bow, on the ground: dirt thrown back as its tracks dig in. */
+  function digIn(ev) { const t = pose(ev.id), a = t ? t.a : 0; smoke(ev.x - cos(a) * .4, .1, ev.y - sin(a) * .4, 6, 1.2, .3, .8, C.dust, .5, .4); lights.flash(ev.x, 1, ev.y, C.ember, 12, .25, 4); }
+  function charge(ev) { if (ev.k === 'm') { const t = pose(ev.id), a = t ? t.a : 0; dirt(ev.x - cos(a) * .4, ev.y - sin(a) * .4, 9, 2.6, .7); smoke(ev.x - cos(a) * .45, .15, ev.y - sin(a) * .45, 8, 1.8, .35, .9, C.dust, .5, .5); shake(.1); return; }
+    const t = pose(ev.id), { x, y } = ev, a = fin(ev.a, t ? t.a : 0), r = t ? t.r : .85; for (const s of [-1, 1]) for (let i = 0; i < 9; i++) parts.add(K.SMOKE, x - sin(a) * s * r * .8, .4, y + cos(a) * s * r * .8, -sin(a) * s * rnd(1.5, 4.5) - cos(a) * rnd(0, 1.5), rnd(.2, .8), cos(a) * s * rnd(1.5, 4.5) - sin(a) * rnd(0, 1.5), rnd(.5, 1), .14, .42, D.steam, .5, .5, 2.6); // steam out of both flanks, dirt scraped back
     sparks(x, .3, y, 22, 5, D.red, a + PI, .6, 2.4); dirt(x - cos(a) * r, y - sin(a) * r, 8, 2.4, .7); for (let i = -1; i <= 1; i++) bar(x + cos(a) * r - sin(a) * i * .4, .3, y + sin(a) * r + cos(a) * i * .4, x + cos(a) * (r + 1.6) - sin(a) * i * .4, .3, y + sin(a) * (r + 1.6) + cos(a) * i * .4, .07, .5, D.red, 1.8); lights.flash(x, 1.4, y, D.red, 40, .45, 8); shake(.25); }
-  function crack(ev) { const { x, y } = ev, r = pose(ev.id)?.r || .85; flash(x, .9, y, 1.5 * r, D.zap, 2.4, .16); cracks(x, y, 9, 1.9 * r, D.zap, 1.7, .55); spall(x, .7, y, 16, 4.4, C.iron, null, .16); for (let i = 0; i < 14; i++) { const q = random() * TAU; parts.add(K.SMOKE, x + cos(q) * r * .5, .7, y + sin(q) * r * .5, cos(q) * rnd(.5, 2.4), rnd(1.4, 3.4), sin(q) * rnd(.5, 2.4), rnd(.7, 1.3), .14, .45, D.steam, .5, .5, 2); } lights.flash(x, 1.6, y, D.zap, 44, .4, 8); shake(.32); }
+  function crack(ev) { if (ev.k === 'm') { const t = pose(ev.id), a = t ? t.a : 0, px = ev.x + cos(a) * .55, py = ev.y + sin(a) * .55; spall(px, .4, py, 8, 3, C.rust, a + PI, .13); sparks(px, .35, py, 12, 3.4, C.hot, a + PI, 1, 1.8); smoke(px, .2, py, 6, 1.4, .3, .9, C.dust, .5, .4); shake(.16); return; } const { x, y } = ev, r = pose(ev.id)?.r || .85; flash(x, .9, y, 1.5 * r, D.zap, 2.4, .16); cracks(x, y, 9, 1.9 * r, D.zap, 1.7, .55); spall(x, .7, y, 16, 4.4, C.iron, null, .16); for (let i = 0; i < 14; i++) { const q = random() * TAU; parts.add(K.SMOKE, x + cos(q) * r * .5, .7, y + sin(q) * r * .5, cos(q) * rnd(.5, 2.4), rnd(1.4, 3.4), sin(q) * rnd(.5, 2.4), rnd(.7, 1.3), .14, .45, D.steam, .5, .5, 2); } lights.flash(x, 1.6, y, D.zap, 44, .4, 8); shake(.32); }
   function pull(ev) { Object.assign(take(chains), { t: .7, id: ev.id, by: near(fin(ev.x2, ev.x), fin(ev.y2, ev.y), 1.5, t => t.k === 'p')?.id ?? null, x: ev.x, y: ev.y, x2: fin(ev.x2, ev.x), y2: fin(ev.y2, ev.y) }); spall(ev.x, .5, ev.y, 8, 3, C.iron, null, .11); flash(ev.x, .5, ev.y, .5, C.hot, 2); }
   /** Two halves of a secret find each other: the one place where an invented sigil burns on the floor under a crew. */
   const wakes = Array.from({ length: 4 }, () => ({ t: 0, id: null, x: 0, y: 0 }));
@@ -281,6 +286,10 @@ export function createShots(X) {
       const j = jams.get(t.id); if (j !== undefined) { if (j <= 0) jams.delete(t.id); else { jams.set(t.id, j - dt); const gx = x + cos(t.ta) * r * 1.3, gy = y + sin(t.ta) * r * 1.3; if (chance(dt, 18)) sparks(gx, .5, gy, 2, 1.8, C.hot, null, PI, 1.6); if (chance(dt, 9)) parts.add(K.SMOKE, gx, .5, gy, 0, .8, 0, .7, .05, .2, D.soot, .7, .6, 1); } }
     }
     if (under > .25 && (md > .002 || chance(dt, 8))) { const q = r * 1.25; glyphs.add(G.DOT, x, .03, y, q * 1.15, D.black, 0, .5, .75); for (let i = dt * 110 + random() | 0; i > 0; i--) shards.add(x + rnd(-q, q) * .6, .08, y + rnd(-q, q) * .6, rnd(-.5, .5), rnd(.8, 2), rnd(-.5, .5), rnd(.14, .27) * r / .42, rnd(.08, .16) * r / .42, rnd(.14, .25) * r / .42, random() < .6 ? D.soil : C.dust, rnd(.35, .75)); if (chance(dt, 26)) smoke(x, .06, y, 1, .5, .34 * r / .42, .8, D.soil, .5, .4); } // a furrow on the move
+    if (t.k === 'm' && t.st) { // the fuse: sparks from the casks, thicker in the run, spitting where it lies
+      const hot = t.st === 1 ? 34 : 60, c = cos(t.a), s = sin(t.a); if (chance(dt, hot)) sparks(x + c * .08, .6, y + s * .08, 2, t.st === 3 ? 3 : 1.8, C.hot, null, PI, 2); if (chance(dt, 16)) smoke(x - c * .2, .7, y - s * .2, 1, .5, .14, .8, D.soot, .55, .7);
+      if (t.st < 3 && chance(dt, 26)) smoke(x - c * r, .1, y - s * r, 1, 1.2, .24, .6, C.dust, .5, .5);
+    }
     if (t.k !== 'p') { if (FOES[t.k]?.boss && md > dt * 4 && md < 1.5) { if (chance(dt, 45)) smoke(x - mx / md * r, .15, y - my / md * r, 1, .8, .5, .9, C.dust, .55, .5); if (chance(dt, 18)) sparks(x + mx / md * r, .2, y + my / md * r, 3, 4, C.hot, atan2(my, mx) + PI, .9, 1.4); } return; }
     if (t.act > 0) {
       if (t.cls === 0) { const n = 7; glyphs.add(G.SIGIL, x, .027, y, 1.28, D.bone, .55, t.slot, 0, time * .25); for (let i = 0; i < n; i++) { const a = i / n * TAU + time * .7; candle(x + cos(a) * 1.08, .04 + .03 * abs(sin(time * 6 + i)), y + sin(a) * 1.08, .34, D.gold, i * 1.7 + t.slot); } // the procession walks round the hearse
@@ -295,11 +304,11 @@ export function createShots(X) {
   }
 
   return {
-    trail, shell, coals, aimBomb, aimFire, burst, bounce, fizzle,
+    trail, shell, coals, burning, aimBomb, aimFire, burst, bounce, fizzle,
     fire(ev, slot, me) { if (ev.k === 'p') muzzle(ev, slot, me); else foeMuzzle(ev); },
     /** Once a frame, before the shells: who stands where, and what stops fire. */
     track(list, dt, stops) { hit = stops; tanks.clear(); for (const t of list) if (t.alive) tanks.set(t.id, t); for (const t of tanks.values()) state(t, dt); for (const id of was.keys()) if (!tanks.has(id)) { was.delete(id); jams.delete(id); spins.delete(id); stitches.delete(id); } },
-    event(ev) { switch (ev.e) { case 'flame': return flame(ev); case 'lob': return lob(ev); case 'mark': return mark(ev); case 'pas': return passive(ev); case 'skill': return skill(ev); case 'burrow': case 'surface': return deep(ev); case 'charge': return charge(ev); case 'crack': return crack(ev); case 'pull': return pull(ev); case 'pair': return pair(ev); case 'pick': return pick(ev); case 'spent': return spent(ev); } },
+    event(ev) { switch (ev.e) { case 'flame': return flame(ev); case 'lob': return lob(ev); case 'mark': return mark(ev); case 'pas': return passive(ev); case 'skill': return skill(ev); case 'burrow': case 'surface': return deep(ev); case 'fuse': return digIn(ev); case 'charge': return charge(ev); case 'crack': return crack(ev); case 'pull': return pull(ev); case 'pair': return pair(ev); case 'pick': return pick(ev); case 'spent': return spent(ev); } },
     update(dt, t) {
       time = t; for (const f of fires) burn(f, dt); fall(dt); for (const b of crows) if (b.t > 0) crowNow(b, dt);
       for (const c of chains) if (c.t > 0) { const f = pose(c.id), o = c.by && pose(c.by); if (f) { c.x = f.x; c.y = f.y; } else c.t = min(c.t, .12); if (o) { c.x2 = o.x; c.y2 = o.y; } const k = min(1, c.t * 6); c.t -= dt; line(K.CHAIN, c.x2, .5, c.y2, c.x, .5, c.y, .085, D.chain, 1.05 * k, k); if (f && chance(dt, 30)) { sparks(c.x, .15, c.y, 2, 2.4, C.hot); smoke(c.x, .08, c.y, 1, .5, .3, .6, C.dust, .4, .2); } }

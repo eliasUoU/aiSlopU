@@ -10,7 +10,7 @@ const MAX = 8, LIMBS = 5, K = .45, SIZE = 1.36 * K, FAT = 1.5, BODY = .1, HEDGE 
 export const WEAR = { trench: [0xb4bc94, 0x4a4e42], rime: [0x9c7f5c, 0x54402e], tide: [0x86b4c6, 0xd8cca4], dune: [0xe6dcc4, 0x2c6446, 1], pyre: [0xc47a4c, 0x3a3432] };
 export const wearOf = (faction, slot = -1) => slot >= 0 ? [mixHex(LIVERY[slot & 3].main, 0x8a8070, .42), 0x3a342c] : WEAR[faction] || WEAR.trench;
 let blood = true;
-/** Off: nobody bleeds, and nobody is run over; they jump aside. */
+/** Off: nobody bleeds, and nobody is run over or shot; they jump aside. */
 export const setBlood = b => { blood = !!b; };
 const SKIN = 0xb08a6c, HOT = new THREE.Color(1, .42, .12), CHAR = new THREE.Color(.05, .042, .036);
 
@@ -105,6 +105,15 @@ export function createCrew(scene) {
     part(m); m.flat = true; m.running = false; to(m, 'flat'); m.burn = 0; m.char = max(m.char, .66); m.fade = 0; m.kx = m.ky = m.hop = 0; m.dir = dir + (cos(m.dir - dir) < 0 ? PI : 0) + (m.r - .5) * .7; m.pitch = 1.54; m.roll = 0; m.hip = .05; m.squash = .4; m.aL = 2.5; m.aR = .7; m.spread = .8; m.lL = .22; m.lR = -.3; m.h = m.hip * K;
     fx.crush(m.x, m.y, dir, m.r * 40); if (api.onCrush) api.onCrush(k.id, m.x, m.y);
   }
+  /* ---- shells, fire and saws. They pass over him and know nothing of it: only the picture does. ---- */
+  const exposed = m => m.on && !m.flat && (m.st === 'act' || m.st === 'trip' || m.st === 'fall' || m.st === 'lie' || m.st === 'scale' || m.st === 'gone' && m.fade < .7), lying = m => m.pitch > 1 || m.st === 'lie' || m.st === 'fall';
+  /** Something has passed over m, on its way in direction dir; side: which side of its line he is on (its sign). */
+  function struck(m, dir, side) {
+    if (m.friend) { if (m.st === 'trip') m.s = min(m.s, .6); else if (!lying(m) && m.st !== 'gone') duck(m); return; } // the crew's own: down flat, and up again when it is over
+    if (blood && !m.calm) { part(m); if (FX) FX.shred(m.x, m.y, m.h, dir, m.coat, m.r * 40); off(m); if (api.onShred) api.onShred(m.x, m.y); return; }
+    if (m.hop > 0 || lying(m)) return; let g = side >= 0 ? 1 : -1; if (!clear(m.x - sin(dir) * g * .5, m.y + cos(dir) * g * .5)) g = -g; m.kx = -sin(dir) * g * 3; m.ky = cos(dir) * g * 3; m.hop = .3; m.think = 0; if (m.r < .5 && m.st === 'act') duck(m);
+  }
+  function duck(m) { part(m); m.running = false; m.cower = false; to(m, 'trip'); }
   function stride(m, sp, dt, wide = 1) { m.gait += dt * sp * 14; const g = sin(m.gait); m.lL = g * .85 * wide; m.lR = -g * .85 * wide; m.hip = .27 + abs(cos(m.gait)) * .05; return g; }
   function drop(m, kneel) { m.running = false; m.kneel = kneel; m.hip0 = m.hip; m.pitch0 = m.pitch; to(m, 'fall'); }
   function steer(m, dt, keep) { if ((m.think -= dt) > 0) return; m.think = .14; const l = look(m, m.want, keep); m.blocked = l < .2 ? (m.blocked | 0) + 1 : 0; m.want = bestDir; }
@@ -148,16 +157,20 @@ export function createCrew(scene) {
       P.addScaledVector(U, .19 * SIZE); setCol(limbs, nL, m.skin, m); write(limbs, nL++, F, U, S, P, 1.35 * SIZE, .075 * SIZE, 1.35 * SIZE); P.addScaledVector(U, .052 * SIZE); const cap = m.helm ? helms : hats, n = m.helm ? nV++ : nH++; setCol(cap, n, m.hat, m); write(cap, n, F, U, S, P, SIZE * FAT, SIZE * 1.1, SIZE * FAT); }
   }
   const flush = (mesh, n) => { mesh.count = n; mesh.visible = n > 0; if (!n) return; for (const a of [mesh.instanceMatrix, mesh.instanceColor, mesh.fade]) a.needsUpdate = true; };
-  const NONE = [], DARK = new THREE.Color(0), speeds = new Map(); let clock = 0;
+  const NONE = [], DARK = new THREE.Color(0), speeds = new Map(); let clock = 0, FX = null;
   function pace(dt) { clock++; for (const k of hulls) { let v = speeds.get(k.id); if (!v) speeds.set(k.id, v = { x: k.x, y: k.y, vx: 0, vy: 0, n: clock }); if (dt > 0 && v.n !== clock) { const far = v.n < clock - 1 || hypot(k.x - v.x, k.y - v.y) > .8; v.vx = far ? 0 : (k.x - v.x) / dt; v.vy = far ? 0 : (k.y - v.y) / dt; } v.x = k.x; v.y = k.y; v.n = clock; } } // measured here: a guest's picture carries no speeds
   const api = {
-    men, spawn, onCrush: null, get alive() { return alive; }, get room() { return limit - alive; },
+    men, spawn, onCrush: null, onShred: null, get alive() { return alive; }, get room() { return limit - alive; },
     /** isOpen(x, y): ground a man can stand on; tileAt(x, y): its letter, for cover and walls */
     setup(isOpen, low, tileAt) { if (isOpen) open = isOpen; if (tileAt) tile = tileAt; limit = low ? 4 : MAX; },
     /** hulks: what lies about, { x, y, r } */
-    update(dt, tanks, fx, hulks) { if (!alive && !coats.visible && !limbs.visible) return; hulls = tanks || NONE; wrecks = hulks || NONE; pace(dt); nT = nL = nH = nV = 0; for (const m of men) { if (!m.on) continue; if (fx) live(m, dt, fx); if (m.on && m.t >= m.wait && m.st !== 'wait') draw(m); } flush(coats, nT); flush(limbs, nL); flush(hats, nH); flush(helms, nV); },
+    update(dt, tanks, fx, hulks) { if (!alive && !coats.visible && !limbs.visible) return; FX = fx; hulls = tanks || NONE; wrecks = hulks || NONE; pace(dt); nT = nL = nH = nV = 0; for (const m of men) { if (!m.on) continue; if (fx) live(m, dt, fx); if (m.on && m.t >= m.wait && m.st !== 'wait') draw(m); } flush(coats, nT); flush(limbs, nL); flush(hats, nH); flush(helms, nV); },
+    /** Something has flown from (x0, y0) to (x1, y1) since the last frame, r wide: everybody on that line is met, however fast it was. dir: for a saw, which way its teeth throw. */
+    sweep(x0, y0, x1, y1, r, dir) { if (!alive) return; const dx = x1 - x0, dy = y1 - y0, l = dx * dx + dy * dy, a = dir ?? Math.atan2(dy, dx); for (const m of men) { if (!exposed(m)) continue; const mx = m.x - x0, my = m.y - y0, k = l > 1e-9 ? clamp((mx * dx + my * dy) / l, 0, 1) : 0; if (hypot(mx - dx * k, my - dy * k) < r + BODY) struck(m, a, my * cos(a) - mx * sin(a)); } },
+    /** A breath of fire from (x, y): len holds how far it reaches in seven directions, .4 to either side of a. */
+    scorch(x, y, a, len) { if (!alive) return; for (const m of men) { if (!exposed(m)) continue; const dx = m.x - x, dy = m.y - y, d = hypot(dx, dy); let q = (Math.atan2(dy, dx) - a) % TAU; if (q > PI) q -= TAU; if (q < -PI) q += TAU; if (abs(q) > .46 && d > .25 || d > len[Math.round(clamp((q / .4 + 1) * 3, 0, 6))]) continue; m.char = max(m.char, .7); struck(m, a + q, q); } },
     /** A shell bursts at (x, y): whoever stands within r is thrown down. */
-    burst(x, y, r) { if (alive) for (const m of men) { if (!m.on || m.flat || m.st !== 'act' && m.st !== 'scale') continue; const dx = m.x - x, dy = m.y - y, d = hypot(dx, dy); if (d >= r) continue; const k = 1 - d / r, a = d > .01 ? Math.atan2(dy, dx) : m.dir; m.kx = cos(a) * (1.2 + 2.6 * k); m.ky = sin(a) * (1.2 + 2.6 * k); m.hop = .3; m.dir = a; part(m); if (m.role === 'mate') continue; if (k > .5 && blood && !m.calm) drop(m, .06); else { m.running = false; to(m, 'trip'); } } },
+    burst(x, y, r) { if (alive) for (const m of men) { if (!exposed(m)) continue; const dx = m.x - x, dy = m.y - y, d = hypot(dx, dy); if (d >= r) continue; const k = 1 - d / r, a = d > .01 ? Math.atan2(dy, dx) : m.dir; if (k > .6 && blood && !m.calm) { struck(m, a, 0); continue; } if (m.st !== 'act' && m.st !== 'scale') continue; m.kx = cos(a) * (1.2 + 2.6 * k); m.ky = sin(a) * (1.2 + 2.6 * k); m.hop = .3; m.dir = a; part(m); if (m.role === 'mate') continue; if (k > .5 && blood && !m.calm) drop(m, .06); else { m.running = false; to(m, 'trip'); } } },
     leave(owner) { for (const m of men) if (m.on && m.owner === owner) off(m); },
     clear() { for (const m of men) off(m); speeds.clear(); for (const m of [coats, limbs, hats, helms]) { m.count = 0; m.visible = false; } },
   };
