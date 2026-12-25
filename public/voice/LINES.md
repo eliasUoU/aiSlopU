@@ -69,18 +69,18 @@ Pitch: median and range (5th to 95th percentile) of the finished clip. Arousal: 
 | 10 | (سعال) | (coughing) | cough | 2 | `[cough] [cough] [gasp] [cough]` | 1.07 s | 100 Hz, 0 st | +4.1 | - |
 | 11 | (أنين) | (groaning) | groan | 3 | `[gasp] [groan] Aah...` | 1.2 s | 253 Hz, 12 st | +2.0 | - |
 
-## The Pyre Guard (`pyre`): Latin
+## The Pyre Guard (`pyre`): Italian
 
 | # | Line | English | About | Who | Exaggeration | Length | Pitch | Arousal | Heard |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Ignis! Exite, exite! | Fire! Get out, get out! | fire | 1 | 1.55 | 2.14 s | 266 Hz, 17 st | +2.9 | Ignis, exite, exite. (100%) |
-| 2 | Ardeo! Ardeo! Adiuvate me! | I'm burning! I'm burning! Help me! | fire | 3 | 1.55 | 2.33 s | 225 Hz, 11 st | +0.8 | Ardeo, ardeo, aiuate me! (95%) |
-| 3 | Porta clausa est! Aperite, aperite! | The hatch is shut! Open it, open it! | hatch | 1 | 1.1 | 2.83 s | 229 Hz, 18 st | +2.5 | Porta clausa est, aperite, aperite! (100%) |
-| 4 | Oculi mei! Nihil video... nihil! | My eyes! I see nothing... nothing! | blind | 1 | 1.1 | 2.23 s | 283 Hz, 20 st | +2.9 | Occuli mei, nikil video, nikil. (89%) |
-| 5 | Mater... mater mea... mater... | Mother... my mother... mother... | mother | 2 | 1.55 | 1.91 s | 243 Hz, 17 st | +1.8 | Mater, mater mia, mater (94%) |
-| 6 | Non possum... spirare non possum! | I can't... I can't breathe! | air | 1 | 1.55 | 2.23 s | 262 Hz, 16 st | +1.9 | Non possum! Spirare non possum! (100%) |
-| 7 | Nolo mori! Nolo... nolo mori! | I don't want to die! I don't... I don't want to die! | nodie | 2 | 1.55 | 1.79 s | 261 Hz, 15 st | +0.6 | Nolo mori! Nolo, nolo mori! (100%) |
-| 8 | Crus meum! Ah, crus meum! | My leg! Ah, my leg! | leg | 3 | 1.55 | 2.38 s | 269 Hz, 15 st | +1.3 | Crus meum, a crus meum. (97%) |
-| 9 | Aaaah! | (a scream) | scream | 1 | `[fear] AAAAAAAAH!` | 1.29 s | 335 Hz, 12 st | +1.7 | - |
-| 10 | (tussis) | (coughing) | cough | 3 | `[cough] [cough] [gasp] [cough]` | 1.54 s | 228 Hz, 16 st | +3.6 | - |
-| 11 | (gemitus) | (groaning) | groan | 3 | `[crying] Uuuh... [groan]` | 1.52 s | 217 Hz, 13 st | +0.7 | - |
+| 1 | Al fuoco! Fuori, fuori! | Fire! Get out, get out! | fire | 3 | 1.1 | 2.2 s | 232 Hz, 13 st | +1.0 | Al fuoco! Fuori! Fuori! (100%) |
+| 2 | Brucio! Brucio! Aiutatemi! | I'm burning! I'm burning! Help me! | fire | 1 | 1.55 | 2.6 s | 281 Hz, 22 st | +2.5 | Brucio! Brucio! Aiutatemi! (100%) |
+| 3 | Il portello è bloccato! Aprite, aprite! | The hatch is jammed! Open it, open it! | hatch | 2 | 1.1 | 2.55 s | 267 Hz, 18 st | +2.9 | Il portello è bloccato. Aprite, aprite. (100%) |
+| 4 | I miei occhi! Non vedo niente... niente! | My eyes! I see nothing... nothing! | blind | 2 | 1.55 | 2.9 s | 295 Hz, 20 st | +2.4 | i miei occhi non vedo niente niente (100%) |
+| 5 | Mamma... voglio la mamma... mamma... | Mama... I want my mama... mama... | mother | 1 | 1.55 | 2.48 s | 266 Hz, 17 st | +1.8 | Mamma! Voglio la mamma! Mamma! (100%) |
+| 6 | Non riesco... non riesco a respirare! | I can't... I can't breathe! | air | 3 | 1.1 | 2.58 s | 275 Hz, 14 st | +1.7 | non riesco non riesco a respirare (100%) |
+| 7 | Non voglio morire! Non... non voglio morire! | I don't want to die! I don't... I don't want to die! | nodie | 2 | 1.55 | 2.9 s | 309 Hz, 17 st | +2.3 | Non voglio morire! Non! Non voglio morire! (100%) |
+| 8 | La gamba! Ah, la mia gamba! | My leg! Ah, my leg! | leg | 2 | 1.55 | 2.36 s | 311 Hz, 18 st | +2.7 | La gamba! Ah, la mia gamba! (100%) |
+| 9 | Aaaah! | (a scream) | scream | 1 | 1.3 | 2.4 s | 316 Hz, 21 st | +2.2 | - |
+| 10 | (tosse) | (coughing) | cough | 2 | `[cough] [cough] [gasp] [cough]` | 1.13 s | 371 Hz, 24 st | +5.4 | - |
+| 11 | (gemito) | (groaning) | groan | 3 | `[gasp] [groan] Aah...` | 1.2 s | 234 Hz, 13 st | +2.1 | - |
