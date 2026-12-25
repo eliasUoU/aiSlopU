@@ -41,7 +41,7 @@ const FIELD = {
   trench(g, w, h, hang) { // red, a white band edged in black, the straight-armed cross on it
     const red = '#8e1f1b', white = '#d3cdbd', blk = '#1a1917', s = min(w, h); g.fillStyle = red; g.fillRect(0, 0, w, h);
     const y0 = hang ? h * .15 : h * .2, b = hang ? h * .34 : h * .6; g.fillStyle = blk; g.fillRect(0, y0 - s * .05, w, b + s * .1); g.fillStyle = white; g.fillRect(0, y0, w, b);
-    const x = w * .5, y = y0 + b / 2, r = s * (hang ? .36 : .27); put(g, plus(.5, 1), x, y, r, blk); put(g, plus(.43, 1), x, y, r, white); put(g, plus(.27, 1), x, y, r, blk); },
+    const x = w * .5, y = y0 + b / 2, r = s * (hang ? .36 : .27); put(g, plus(.27, 1), x, y, r, blk); },
   rime(g, w, h, hang) { g.fillStyle = '#98231c'; g.fillRect(0, 0, w, h); const s = min(w, h); put(g, star5(), hang ? w / 2 : w * .2, hang ? h * .24 : h * .3, s * (hang ? .27 : .19), '#c79a3c'); },
   tide(g, w, h, hang) { g.fillStyle = '#d6d0c0'; g.fillRect(0, 0, w, h); disc(g, w / 2, hang ? h * .3 : h / 2, min(w, h) * (hang ? .34 : .3), '#a3231f'); },
   dune(g, w, h, hang) { g.fillStyle = '#23603c'; g.fillRect(0, 0, w, h); const s = min(w, h); for (const p of sabre()) put(g, p, w / 2, hang ? h * .3 : h * .52, s * (hang ? .4 : .5), '#d8d4c6'); },

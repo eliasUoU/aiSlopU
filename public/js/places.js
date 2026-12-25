@@ -237,3 +237,16 @@ export function plug(G, key, side) { const p = P_[key], { r } = G; if (key !== '
 export function lane(G, key, at) { const { g, r } = G, p = P_[key], wood = p.beam; for (const s of [-1, 1]) { let q = null; for (const z of [-1.7, -2.6, -3.45]) { const x = s * (1.32 + r() * .06), b = at(x, .2, z, (r() - .5) * .1, 0, (r() - .5) * .1); g.box(.05, .46, .05, b, vary(G, wood, .2), .006); const c = [x, .36, z]; if (q) for (const y of [0, -.14]) rod(g, at(0, 0, 0), [q[0], q[1] + y, q[2]], [c[0], c[1] + y - .02, c[2]], .005, p.rust, 3); q = c; } } }
 /** What tells a crate that holds something from the others: a steel chest on top with a padlock and a white stencilled bar. */
 export function hintGeo(g) { const st = paint(0x5a5f50, L.PLAIN, .05, .1), pale = paint(0xc8c6ba, L.PLAIN), br = paint(0xb09650, L.PLAIN); g.box(.5, .17, .34, M(0, .94, 0), st, .012); g.box(.52, .035, .36, M(0, 1.02, 0), shade(st, .85), .01); for (const s of [-1, 1]) { g.box(.035, .19, .37, M(s * .17, .945, 0), shade(st, .6), .004); g.box(.02, .03, .12, M(s * .262, .97, 0), shade(st, .5)); } g.box(.24, .006, .055, M(0, 1.041, -.05), pale); g.box(.055, .006, .16, M(0, 1.0412, -.05), pale); g.box(.075, .085, .035, M(0, .955, .195), br, .012); for (const s of [-1, 1]) g.box(.012, .05, .012, M(s * .022, 1.01, .195), pale); g.box(.056, .012, .012, M(0, 1.035, .195), pale); return g; }
+
+/** The army's colours: long banners on poles along the far side, flags at the two flanks. They stand on the edge and lean outward, so nothing on the field is covered. */
+export function raiseFlags(G) {
+  const { g, r, flags } = G, wood = paint(0x4c4236, L.WOOD, .2, .3), iron = paint(0x3a3c3c, L.PLAIN, .2, .5);
+  for (const x of [2.4, 7.6, 16.4, 21.6]) {
+    const z = .06, top = 1.7, w = .7, h = 1.42, ph = r() * 6; rod(g, null, [x, 0, z - .03], [x, top + .12, z - .03], .026, wood, 6, .018); rod(g, null, [x - w / 2 - .05, top, z], [x + w / 2 + .05, top, z], .014, iron, 5);
+    flags.add('A', (u, v) => [x + (u - .5) * w, top - v * h, z + .03 + (.02 + .05 * v) * sin(u * 7 + ph) + .05 * v], { nx: 8, ny: 10, loose: (u, v) => v * v * .8 });
+  }
+  for (const s of [-1, 1]) for (const z of [3.6, 12.2]) {
+    const x = s < 0 ? -.12 : W + .12, top = 2.35, w = 1.35, h = .82, ph = r() * 6; rod(g, null, [x, 0, z], [x, top + .06, z], .03, wood, 6, .016);
+    flags.add('B', (u, v) => [x + s * u * w, top - v * h - u * u * .16, z + .02 + .10 * u * sin(u * 8 + v + ph)], { nx: 14, ny: 7, loose: (u) => u * 1.6, flip: s < 0 });
+  }
+}

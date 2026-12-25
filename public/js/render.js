@@ -9,7 +9,7 @@ import { PASSIVES } from './items.js';
 import { Geo, M, mulM, paint, rng } from './props.js';
 import { Cloth, bakeBanners, clothMaterial } from './banners.js';
 import { createGround, createLand } from './land.js';
-import { THEMES, buildRound, buildWall, buildWalls, crateGeo, groundsheet, hintGeo as lockGeo, outerHeight, wreck } from './places.js';
+import { THEMES, buildRound, buildWall, buildWalls, crateGeo, groundsheet, hintGeo as lockGeo, outerHeight, raiseFlags, wreck } from './places.js';
 import { createGear } from './gear.js';
 import { createPickups } from './pickups.js';
 import { DOOR_AT, DOOR_SIDES, FRAME, cellsOf, createDoors, createLift, createShaft, pourDoor, sideOf } from './doors.js';
@@ -212,7 +212,7 @@ export function createRenderer(canvas, opts = {}) {
         if (cracked) { const from = [G.g.i.length, G.f.i.length], c = cellsOf(s), x0 = min(c[0] % W, c[1] % W), y0 = floor(min(...c) / W), v = s === 'e' || s === 'w'; buildWall(G, key, x0, y0, x0 + (v ? 1 : 2), y0 + (v ? 2 : 1), s); walled.set(s, [[0, from[0], G.g.i.length], [1, from[1], G.f.i.length]].filter(q => q[2] > q[1])); } yield; }
       const used = new Uint8Array(W * H), free = (x, y) => T(x, y) === 'W' && !used[y * W + x]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { if (!free(x, y)) continue; let nx = 1, ny = 1; while (nx < 3 && free(x + nx, y)) nx++; while (ny < 3 && free(x, y + ny)) ny++; const z = ny > nx, n = z ? ny : nx; for (let k = 0; k < n; k++) used[z ? (y + k) * W + x : y * W + x + k] = 1; wreck(G, key, x + (z ? .5 : n / 2), y + (z ? n / 2 : .5), n, z); yield; }
     }
-    if (!inRoom) { for (const _ of buildRound(G, key, part)) yield; if (part) openGaps([G.g, G.f, G.glow], flames, pools, spots); const om = kit ? kit.outer : floorMaterial(maps.outer, true); if (!kit) own.push(om); for (const m of outerMeshes(om, own)) root.add(m); yield; }
+    if (!inRoom) { for (const _ of buildRound(G, key, part)) yield; raiseFlags(G); if (part) openGaps([G.g, G.f, G.glow], flames, pools, spots); const om = kit ? kit.outer : floorMaterial(maps.outer, true); if (!kit) own.push(om); for (const m of outerMeshes(om, own)) root.add(m); yield; }
     if (G.flags.i.length) { const g = G.flags.build(), t = kit ? null : new THREE.CanvasTexture(sheet); if (t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; cloths.map = t; own.push(t); } const m = new THREE.Mesh(g, cloths); m.userData.twice = true; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.renderOrder = -2; root.add(m); own.push(g); }
     yield; pour(G, root, own, solid); yield;
     // crates
