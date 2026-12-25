@@ -56,7 +56,7 @@ const U = createUI(document.getElementById('ui'), {
   copyInvite: () => {},
 });
 const HC = createHitcam(document.getElementById('ui'));
-const R = createRenderer(canvas, { quality: U.settings.quality });
+const R = createRenderer(canvas, { quality: U.settings.quality, textures: U.settings.textures });
 R.onSound = ev => A.event(ev);                  // what a hull does after its death: a lid, fists, the shells going
 const I = createInput(canvas, () => {
   const t = myTank(); return t ? R.project(t.x, t.y, 0.45) : null;
@@ -85,7 +85,7 @@ const lobbyLink = code => inviteLink(window.claude?.use ? HOSTED_URL : location.
 function applySettings(s) {
   setPadMap(s.pad, s.padSwap); HC.on = s.hitcam !== false;
   A.setVolume({ master: s.master, music: s.music, sfx: s.sfx });
-  R.setQuality(s.quality); R.setShake(s.shake); R.setGore(s.gore !== false); A.setGore(s.gore !== false);
+  R.setQuality(s.quality, s.textures); R.setShake(s.shake); R.setGore(s.gore !== false); A.setGore(s.gore !== false);
   if (run?.role === 'solo' && run.ff !== ffAlone()) { run.ff = ffAlone(); if (run.g) run.g.ff = run.ff; }
   if (run?.role === 'solo' && run.below) run.level = run.below.level = levelAlone();                 // counts from the next room; in the campaign from the next mission
 }

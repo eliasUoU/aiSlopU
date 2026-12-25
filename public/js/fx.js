@@ -341,10 +341,10 @@ function createLights(scene, low, glow) {
 }
 
 /* ---------- facade ---------- */
-export function createFx(scene, quality) {
+export function createFx(scene, quality, ppc = quality === 'low' ? 44 : 88) {
   const low = quality === 'low';
   const parts = createParticles(low ? 700 : 1600), shards = createShards(low ? 90 : 220), glyphs = createGlyphs(520, false), xray = createGlyphs(140, true);
-  const flames = createFlames(120), dust = createDust(260), decals = createDecals(low ? 40 : 72), lights = createLights(scene, low, (x, y, r, c, k) => glyphs.add(G_POOL, x, .032, y, r, c, k));
+  const flames = createFlames(120), dust = createDust(260), decals = createDecals(min(ppc, 128)), lights = createLights(scene, low, (x, y, r, c, k) => glyphs.add(G_POOL, x, .032, y, r, c, k));
   parts.setBudget(low ? .55 : 1);
   scene.add(parts.mesh, shards.mesh, glyphs.mesh, xray.mesh, flames.mesh, dust.mesh);
   const C = { ember: lin(0xff8a35), hot: lin(0xffd9a0), white: lin(0xffffff), smoke: lin(0x2e281f), dust: lin(0x7a6c56), bone: lin(0xa89c80), iron: lin(0x3a332c), rust: lin(0x4e2c18), wood: lin(0x6b4a2c), stone: lin(0x6f6656), red: lin(0xff3322), teal: lin(0x58e0cf), soil: lin(0x4a3825), grey: lin(0x8a8069), blood: lin(0x4c0d09), flame: lin(0xff7a1c), char: lin(0x17130f) };

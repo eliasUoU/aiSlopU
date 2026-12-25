@@ -4,14 +4,14 @@
 import * as THREE from 'three';
 import { GRID_W as W, GRID_H as H } from './const.js';
 
-const { min, max, floor, ceil } = Math, mix = (a, b, t) => a + (b - a) * t;
+const { min, max, floor, ceil, sin, cos } = Math, mix = (a, b, t) => a + (b - a) * t;
 /** Layers of the stack. SPAN: how many cells one tile of it covers. */
 export const L = { PLAIN: 0, BRICK: 1, PLASTER: 2, CONC: 3, WOOD: 4, TILE: 5, CORR: 6, STONE: 7, EARTH: 8, BAG: 9, RUBBLE: 10, SNOW: 11, ADOBE: 12, THATCH: 13, RUST: 14, BARK: 15, LEAF: 16, FIR: 17, PALM: 18, GRASS: 19 };
 export const SPAN = [1, 1.1, 2.2, 2, 1, 1.1, 1.2, 1.3, 1.6, .45, 1.15, 2, 1.6, .8, 1, .7, 1, 1, 1, 1];
 const DEPTH = 20;
 /** Which of them a place needs: only those are drawn. */
 const COMMON = [0, 1, 2, 3, 4, 7, 8, 9, 10, 14, 15, 19];
-const NEEDS = { trench: [5, 16, 13], rime: [11, 13, 17, 16], tide: [5, 6, 13, 16, 18], dune: [12, 13, 18, 16], pyre: [5, 6, 16] };
+const NEEDS = { trench: [5, 16, 13], rime: [11, 13, 17, 16], tide: [5, 6, 13, 16, 18], dune: [11, 12, 13, 18, 16], pyre: [5, 6, 16] };
 
 /* ---------- noise: R and G lumps from a quarter of the sheet down, B distance to the next crack, A one value per flake ---------- */
 const NS = 256; let noise = null;
@@ -179,7 +179,7 @@ const blur = (src, w, h, r, times) => { let a = src, b = new Float32Array(w * h)
   for (let t = 0; t < times; t++) for (let pass = 0; pass < 2; pass++) { const sx = pass ? w : 1, n = pass ? h : w, m = pass ? w : h, st = pass ? 1 : w; for (let j = 0; j < m; j++) { let s = 0; const o = j * st; for (let k = -r; k <= r; k++) s += a[o + lim(k, n - 1) * sx]; for (let i = 0; i < n; i++) { b[o + i * sx] = s / (2 * r + 1); s += a[o + min(n - 1, i + r + 1) * sx] - a[o + max(0, i - r) * sx]; } } const q = a; a = b; b = q; } return a; };
 /** One picture of the ground. rect: x, y, w, h in cells. sheets: { D, E } canvases from groundsheet(). Its maps go to a floor material; run() works them out for a set of cells. */
 export function createGround(renderer, key, rect, ppc, sheets, inside) {
-  const w = rect[2] * ppc, h = rect[3] * ppc, o = { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: min(4, renderer.capabilities.getMaxAnisotropy()) }, rt = new THREE.WebGLRenderTarget(w, h, { ...o, count: 2 }), rn = new THREE.WebGLRenderTarget(w, h, o); rt.textures[0].colorSpace = THREE.SRGBColorSpace;
+  const w = rect[2] * ppc, h = rect[3] * ppc, o = { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: min(ppc > 100 ? 8 : 4, renderer.capabilities.getMaxAnisotropy()) }, rt = new THREE.WebGLRenderTarget(w, h, { ...o, count: 2 }), rn = new THREE.WebGLRenderTarget(w, h, o); rt.textures[0].colorSpace = THREE.SRGBColorSpace;
   const G = 8, gw = W * G, gh = H * G, a = new Uint8Array(gw * gh * 4), b = new Uint8Array(gw * gh * 4), small = d => { const t = new THREE.DataTexture(d, gw, gh); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; }, tA = small(a), tB = small(b), cv = c => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.premultiplyAlpha = true; return t; }, tD = cv(sheets.D), tE = cv(sheets.E); tE.premultiplyAlpha = false; tD.colorSpace = THREE.NoColorSpace;
   const q = { glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: VS }, mat = new THREE.ShaderMaterial({ ...q, uniforms: { nz: { value: noiseTexture() }, tD: { value: tD }, tE: { value: tE }, mA: { value: tA }, mB: { value: tB }, uR: { value: new THREE.Vector4(...rect) }, uF: { value: new THREE.Vector2() }, uIn: { value: inside ? 1 : 0 } }, fragmentShader: ground(key) });
   const nm = new THREE.ShaderMaterial({ ...q, uniforms: { a: { value: rt.textures[1] }, uK: { value: ppc / 1.6 / 2 } }, fragmentShader: NORMAL_FS }), draw = flat(renderer); let ready = '';
@@ -194,6 +194,22 @@ export function createGround(renderer, key, rect, ppc, sheets, inside) {
     /** The sheets are only needed while the picture is worked out. */
     settle() { tD.dispose(); tE.dispose(); },
     dispose() { rt.dispose(); rn.dispose(); tA.dispose(); tB.dispose(); tD.dispose(); tE.dispose(); mat.dispose(); nm.dispose(); draw.dispose(); } };
+}
+
+/* ---------- close-up detail of the ground, laid over the baked picture by the floor shader: R blades of grass, G soil and pebbles, B grains; mid grey changes nothing. One sheet spans TURF cells. ---------- */
+export const TURF = 4.4;
+export function turfTexture(size) {
+  const S = size, k = S / 1024, layer = () => { const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#808080'; g.fillRect(0, 0, S, S); return g; };
+  let s = 77; const r = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const wrap = (x, y, m, f) => { for (const a of x < m ? [0, S] : x > S - m ? [0, -S] : [0]) for (const b of y < m ? [0, S] : y > S - m ? [0, -S] : [0]) f(x + a, y + b); };
+  const R = layer(), G = layer(), B = layer(); R.lineCap = 'round';
+  for (let i = 0; i < 15000; i++) { // blades in tufts that lean the same way, dark ones first
+    const t = i / 15000, x = r() * S, y = r() * S, a = 6.283 * (sin(x / S * 6.283 * 2 + 1) * .11 + sin(y / S * 6.283 * 3) * .09 + .62) + (r() - .5) * 1.9, l = (16 + r() * 30) * k, v = 40 + t * 130 + r() * 60 | 0, b = (r() - .5) * l * .5;
+    R.lineWidth = (1.2 + r() * 1.7) * k; R.strokeStyle = `rgba(${v},${v},${v},.85)`; wrap(x, y, 50 * k, (x, y) => { R.beginPath(); R.moveTo(x, y); R.quadraticCurveTo(x + cos(a) * l * .5 - sin(a) * b, y + sin(a) * l * .5 + cos(a) * b, x + cos(a) * l, y + sin(a) * l); R.stroke(); }); }
+  for (let i = 0; i < 9000; i++) { const x = r() * S, y = r() * S, q = (1.5 + r() * r() * r() * 15) * k, v = 74 + r() * 110 | 0, a = r() * 6.283, e = .55 + r() * .45; wrap(x, y, 24 * k, (x, y) => { G.fillStyle = 'rgba(30,30,30,.55)'; G.beginPath(); G.ellipse(x + q * .3, y + q * .35, q, q * e, a, 0, 6.3); G.fill(); G.fillStyle = `rgb(${v},${v},${v})`; G.beginPath(); G.ellipse(x, y, q, q * e, a, 0, 6.3); G.fill(); if (q > 4 * k) { G.fillStyle = 'rgba(255,255,255,.16)'; G.beginPath(); G.ellipse(x - q * .25, y - q * .28, q * .5, q * .35 * e, a, 0, 6.3); G.fill(); } }); }
+  for (let i = 0; i < 26000; i++) { const x = r() * S, y = r() * S, q = (1 + r() * 2.2) * k, v = 84 + r() * 100 | 0; B.fillStyle = `rgba(${v},${v},${v},.7)`; wrap(x, y, 4 * k, (x, y) => B.fillRect(x, y, q, q)); }
+  const [a, b, c] = [R, G, B].map(g => g.getImageData(0, 0, S, S).data), d = new Uint8Array(S * S * 4); for (const [q, o] of [[a, 0], [b, 1], [c, 2]]) { let m = 0; for (let i = 0; i < q.length; i += 4) m += q[i]; m = m / (S * S) - 128; for (let i = 0; i < q.length; i += 4) d[i + o] = max(0, min(255, q[i] - m)); }
+  const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
 }
 
 /** Everything one renderer shares: the stack, the two materials of what stands and grows, and how leaves throw their shadow. */

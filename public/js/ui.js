@@ -77,7 +77,7 @@ export function createUI(root, handlers = {}) {
   const call = (n, ...a) => { const f = handlers[n]; if (f) return f(...a); };
   const snd = n => call('uiSound', n);
 
-  const settings = Object.assign({ master: 0.8, music: 0.6, sfx: 0.8, quality: currentDevice() === 'touch' ? 'low' : 'high', shake: true, aimLine: true, hitcam: true, gore: true, allFire: false, level: 1 }, store.get('settings', {}));
+  const settings = Object.assign({ master: 0.8, music: 0.6, sfx: 0.8, quality: currentDevice() === 'touch' ? 'low' : 'high', textures: currentDevice() === 'touch' ? 0 : 2, shake: true, aimLine: true, hitcam: true, gore: true, allFire: false, level: 1 }, store.get('settings', {}));
   const met = new Set(store.get('met', []));
   const strings = v => new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
   const kept = store.get('record', {}), found = { w: strings(kept?.w), p: strings(kept?.p), r: strings(kept?.r), pairs: strings(kept?.pairs) };
@@ -267,6 +267,7 @@ export function createUI(root, handlers = {}) {
           flag('allFire', 'Full friendly fire', 'Enemy shots also hurt other enemies.')),
         h('div', {},
           toggle('Rich lighting', 'Turn off if the game stutters.', () => settings.quality === 'high', v => { settings.quality = v ? 'high' : 'low'; changed(); }),
+          choices('Textures', [[0, 'Low', 'For weak graphics chips. Loads fastest.'], [1, 'Medium', 'Sharp with the whole map in view.'], [2, 'High', 'Sharp when you zoom in. Needs about half a gigabyte of graphics memory.']], () => settings.textures, v => { settings.textures = v; changed(); }),
           flag('shake', 'Screen shake', 'Blasts jolt the view.'),
           flag('gore', 'Blood', 'Off leaves only smoke and sparks.'),
           flag('aimLine', 'Aim line', 'Shows where your shell will travel.'),

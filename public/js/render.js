@@ -8,7 +8,7 @@ import { GRID_W as W, GRID_H as H, FOES, LIVERY, BLAST_R, SPINDLE } from './cons
 import { PASSIVES } from './items.js';
 import { Geo, M, mulM, paint, rng } from './props.js';
 import { Cloth, bakeBanners, clothMaterial } from './banners.js';
-import { createGround, createLand } from './land.js';
+import { TURF, createGround, createLand, turfTexture } from './land.js';
 import { THEMES, buildRound, buildWall, buildWalls, crateGeo, groundsheet, hintGeo as lockGeo, outerHeight, raiseFlags, wreck } from './places.js';
 import { createGear } from './gear.js';
 import { createPickups } from './pickups.js';
@@ -79,11 +79,12 @@ export { THEMES };
 /* ================= renderer ================= */
 export const ZOOM = 2;
 export function createRenderer(canvas, opts = {}) {
-  let quality = opts.quality || 'high';
+  let quality = opts.quality || 'high', sharp = opts.textures ?? 2; // sharp: 0 to 2, how finely the ground is drawn
+  const PPC = [44, 88, 160], PPC_OUT = [14, 28, 44], finer = () => quality === 'low' ? min(sharp, 1) : sharp;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'low', powerPreference: 'high-performance', stencil: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.enabled = true; renderer.info.autoReset = false;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 16 / 9, 8, 140), aniso = min(quality === 'low' ? 1 : 4, renderer.capabilities.getMaxAnisotropy());
-  const uni = { uT: { value: 0 }, uDecal: { value: null }, uHaze: { value: col(0) } }, land = createLand(renderer, quality, cuts, uni.uHaze);
+  const uni = { uT: { value: 0 }, uDecal: { value: null }, uHaze: { value: col(0) } }, land = createLand(renderer, quality, cuts, uni.uHaze), uTurf = { value: turfTexture(quality === 'low' ? 512 : 1024) };
   const moon = new THREE.DirectionalLight(0xffffff, 3); moon.castShadow = true; moon.position.set(2, 20, -8); moon.target.position.set(W / 2, 0, H / 2);
   moon.shadow.normalBias = .035; moon.shadow.intensity = .95; const cast = { x: 0, z: 0 }; // cast: which way shadows fall, for the soft patches under hulls
   /** The moon's own camera: as wide as the floor needs from this angle, as deep as whatever may throw a shadow on it. It never moves during a fight, so no edge ever crawls. */
@@ -111,7 +112,7 @@ export function createRenderer(canvas, opts = {}) {
     }; }
   const freeShadows = () => { if (moon.shadow.map) moon.shadow.map.dispose(); if (still.map) still.map.dispose(); moon.shadow.map = still.map = null; still.stale = true; };
   const stand = (...roots) => { still.roots = roots; for (const r of roots) r.traverse(o => o.layers.enable(1)); still.stale = true; };
-  let fx = createFx(scene, quality), th = THEMES.trench, themeKey = 'trench', arena = null, mission = null, tiles = null, kit = null, inRooms = false, time = 0, scale = 1, shakeOn = true, goreOn = true;
+  let fx = createFx(scene, quality, PPC[finer()]), th = THEMES.trench, themeKey = 'trench', arena = null, mission = null, tiles = null, kit = null, inRooms = false, time = 0, scale = 1, shakeOn = true, goreOn = true;
   const tanks = new Map(), shells = new Map(), mines = new Map(), wrecks = createRemains(scene), state = { me: false, slot: -1, k: null }, mood = { v: 0, to: 0, warm: 0 };
   /* A dome of a few colours gives metal and wet stone something to reflect. Its light on a surface facing up, sideways and down is summed once here; the shader blends between the three. */
   const probe = new THREE.LightProbe(), MOON_AT = new THREE.Vector3(-.45, .8, -.4).normalize(); scene.add(probe);
@@ -127,11 +128,13 @@ export function createRenderer(canvas, opts = {}) {
   function floorMaterial({ outer: _, ...maps }, outer) {
     const m = new THREE.MeshStandardMaterial({ ...maps, metalness: 0, normalScale: new THREE.Vector2(1, 1) }); m.defines = { ...m.defines, ...(outer ? { GT_OUTER: 1 } : {}) };
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, uni, { uN: land.u.uN });
+      Object.assign(s.uniforms, uni, { uN: land.u.uN, uTurf });
       s.uniforms.uCut = uCut; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vA; ${outer ? HALF.vs : ''}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvA=position;').replace('#include <project_vertex>', `#include <project_vertex>\n${outer ? HALF.at : ''}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vA; uniform sampler2D uDecal; uniform sampler2DArray uN; uniform vec3 uHaze;' + (outer ? HALF.fs : ''))
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vA; uniform sampler2D uDecal; uniform sampler2DArray uN; uniform sampler2D uTurf; uniform vec3 uHaze;' + (outer ? HALF.fs : ''))
         .replace('#include <map_fragment>', `${outer ? HALF.off : ''}\n#include <map_fragment>
           vec2 gq=mat2(1.07,.71,-.71,1.07)*vA.xz; vec4 grit=texture(uN,vec3(gq,8.)); grit.b-=texture(uN,vec3(gq,8.),4.).b; diffuseColor.rgb*=1.+.6*grit.b;
+          // seen from close by: blades where it is green, pebbles where it is soil, grains where it is pale. Two sheets of different size, so that no pattern shows
+          vec3 tf=texture2D(uTurf,vA.xz/${TURF.toFixed(2)}).rgb*.62+texture2D(uTurf,mat2(.54,.84,-.84,.54)*vA.xz/${(TURF * 1.73).toFixed(2)}).rgb*.38-.5; { vec3 q=diffuseColor.rgb; float lum=dot(q,vec3(.3,.6,.1)), green=smoothstep(.94,1.10,q.g/max(q.r,.001))*step(q.b,q.g*.8), pale=smoothstep(.16,.42,lum); diffuseColor.rgb*=max(.15,1.+mix(mix(tf.g*1.5,tf.b*.7,pale),tf.r*2.6,green)); }
           #ifndef GT_OUTER
             vec4 dc=texture2D(uDecal,vA.xz/vec2(24.,16.)); diffuseColor.rgb*=1.-.62*dc.r; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.013,.012),dc.g*.8); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.060,.008,.006),vec3(.024,.005,.004),smoothstep(.3,.75,dc.b)),smoothstep(.12,.34,dc.b)*.9);
           #endif
@@ -171,7 +174,7 @@ export function createRenderer(canvas, opts = {}) {
   // whose hull is whose: a thin arc of the crew's colour on the ground below it, one draw for all
   const arcs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, vertexShader: 'varying vec2 vQ; varying vec3 vC; void main(){ vQ=position.xz; vC=instanceColor; gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.); }',
     fragmentShader: `varying vec2 vQ; varying vec3 vC; void main(){ float d=length(vQ),w=fwidth(d); float a=smoothstep(.90-w,.90+w,d)*(1.-smoothstep(.97-w,.97+w,d))*smoothstep(.60,.72,vQ.y/max(d,.01)); if(a<.01) discard; gl_FragColor=vec4(vC,a*.5); ${OUT} }` }), 4); arcs.frustumCulled = false; arcs.renderOrder = .5; arcs.count = 0; for (let i = 0; i < 4; i++) arcs.setColorAt(i, col(0xffffff)); scene.add(arcs);
-  const shadeKey = () => mission.id + themeKey + quality;
+  const shadeKey = () => mission.id + themeKey + quality + sharp;
   /** An army's own machine, burnt out: its geometry is already made for the living ones. */
   const dead = {}; const deadOf = (key, k) => dead[key + k] ||= (() => { const u = Models.makeWreck(k, { faction: key }).userData, t = u.turret?.children[0]; return { hull: u.hull.geometry, turret: t?.geometry }; })();
   const paintBox = (theme, r, flames, pools, spots) => ({ g: new Geo(), f: new Geo(), glow: new Geo(), r, key: theme, dead: k => deadOf(theme, k), low: quality === 'low',
@@ -290,7 +293,7 @@ export function createRenderer(canvas, opts = {}) {
   }
   function resize() {
     rect = canvas.getBoundingClientRect(); const w = max(1, Math.round(rect.width || innerWidth)), h = max(1, Math.round(rect.height || innerHeight)), dpr = globalThis.devicePixelRatio || 1; cw = w; ch = h;
-    let pr = quality === 'low' ? min(dpr, 1.6) : min(dpr, 2); pr = min(pr, Math.sqrt((quality === 'low' ? .9e6 : 2.1e6) / (w * h))) * scale; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); bufW = canvas.width; bufH = canvas.height; if (post) post.resize(bufW, bufH); frameCamera();
+    let pr = quality === 'low' ? min(dpr, 1.6) : min(dpr, 2); pr = min(pr, Math.sqrt((quality === 'low' ? .9e6 : sharp > 1 ? 3.7e6 : 2.1e6) / (w * h))) * scale; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); bufW = canvas.width; bufH = canvas.height; if (post) post.resize(bufW, bufH); frameCamera();
   }
 
   function applyQuality() {
@@ -421,7 +424,7 @@ export function createRenderer(canvas, opts = {}) {
   /** The two pictures of the ground for an arena of its own: the floor, and the country round it. */
   function* survey() {
     const seed = 500 + (mission.id || 1) * 17, low = quality === 'low', made = [], one = function* (rect, ppc, inside) { const q = createGround(renderer, themeKey, rect, ppc, yield* groundsheet(themeKey, tiles, rect, ppc, seed), inside); made.push(q); yield* q.ahead(tiles); yield; q.run(tiles); q.settle(); yield; return q; };
-    const a = yield* one([0, 0, W, H], low ? 44 : 72, true), b = yield* one(OUTER, low ? 14 : 24, false); return { ...a.maps, outer: b.maps, dispose() { for (const q of made) q.dispose(); } };
+    const a = yield* one([0, 0, W, H], PPC[finer()], true), b = yield* one(OUTER, PPC_OUT[finer()], false); return { ...a.maps, outer: b.maps, dispose() { for (const q of made) q.dispose(); } };
   }
   function* warmUp(kinds) {
     const warm = new THREE.Group(), things = []; let bit = null; if (inRooms || loot.size) warm.add(roomThings().warm()); if (inRooms) { { const q = new THREE.Mesh(kit.pan.pic.geometry, kit.pan.pic.material); warm.add(q); } bit = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2], ['edge', 1], ['mt', 3]]) bit.setAttribute(n, new THREE.Float32BufferAttribute(new Float32Array(k * 3), k)); for (const m of [...Object.values(mats), liquid]) { const o = new THREE.Mesh(bit, m); o.receiveShadow = m !== mats.glow; warm.add(o); } const c = new THREE.InstancedMesh(bit, mats.land, 1); c.setColorAt(0, col(0xffffff)); c.receiveShadow = true; warm.add(c); things.push(c); } // what later rooms may hold and this one does not
@@ -431,12 +434,12 @@ export function createRenderer(canvas, opts = {}) {
   }
   /* ---- The Long Below: one kit per descent (floor sheets, border, crates, doors), and what a room adds to it. A room costs a few milliseconds of building, done ahead when a hull nears an open door (prepare). */
   const rooms = new Map(); let things = null, warmed = ''; // at most two: where the crew is, and where it is about to go
-  const kitKey = () => themeKey + quality, sigOf = (t, m = mission) => t.map(c => c === 'x' ? '.' : c === '~' || c === 'i' ? '.' : c === 'C' || c === '_' ? 'D' : c).join('') + JSON.stringify(kindsOf(m)) + m.kind;
+  const kitKey = () => themeKey + quality + sharp, sigOf = (t, m = mission) => t.map(c => c === 'x' ? '.' : c === '~' || c === 'i' ? '.' : c === 'C' || c === '_' ? 'D' : c).join('') + JSON.stringify(kindsOf(m)) + m.kind;
   function forget(k) { const e = rooms.get(k); rooms.delete(k); scene.remove(e.root); for (const o of e.own) o.dispose(); }
   function dropKit() { endPan(); unprepare(); warmed = ''; for (const k of [...rooms.keys()]) forget(k); if (!kit) return; if (kit.border) { scene.remove(kit.border.root); for (const o of kit.border.own) o.dispose(); } kit.pan?.dispose(); for (const o of kit.own) o.dispose(); kit = null; }
   function* makeKit() {
     const k = kit = { key: '', own: [], crate: [] }; yield* land.need(themeKey); const sheet = yield* bakeBanners(themeKey), low = quality === 'low', seed = 500 + key0(themeKey), rect = [0, 0, W, H], ground = (at, ppc, sheets, inside) => { const q = createGround(renderer, themeKey, at, ppc, sheets, inside); k.own.push(q); return q; };
-    k.composer = ground(rect, low ? 44 : 72, yield* groundsheet(themeKey, OPEN, rect, low ? 44 : 72, seed), true); k.floor = floorMaterial(k.composer.maps); const far = ground(OUTER, low ? 14 : 24, yield* groundsheet(themeKey, OPEN, OUTER, low ? 14 : 24, seed), false); far.run(OPEN); far.settle(); k.outer = floorMaterial(far.maps, true); k.own.push(k.floor, k.outer); yield;
+    k.composer = ground(rect, PPC[finer()], yield* groundsheet(themeKey, OPEN, rect, PPC[finer()], seed), true); k.floor = floorMaterial(k.composer.maps); const far = ground(OUTER, PPC_OUT[finer()], yield* groundsheet(themeKey, OPEN, OUTER, PPC_OUT[finer()], seed), false); far.run(OPEN); far.settle(); k.outer = floorMaterial(far.maps, true); k.own.push(k.floor, k.outer); yield;
     k.border = yield* build(null, sheet, 'border', OPEN, k); k.border.root.add(weatherMesh(k.border.own)); k.border.root.visible = false; scene.add(k.border.root); yield; { const paths = {}; for (const s of DOOR_SIDES) { paths[s] = wayOf(s); yield; } k.pan = createPan(scene, renderer, mats, low, k.border.root, paths); k.pan.solid(k.border.root); }
     for (const v of [0, 1]) { k.crate.push(crateGeo(new Geo(), themeKey, v, rng(v + 5)).build()); k.own.push(k.crate[v]); yield; }
     k.doors = createDoors(scene, mats); k.shaft = createShaft(scene, mats); k.lift = createLift(scene, mats); k.own.push(k.doors, k.shaft, k.lift); k.pan.solid(k.shaft.g); k.pan.solid(k.lift.root); for (const o of k.doors.solid) k.pan.solid(o); k.sheet = sheet; k.key = kitKey(); lightUp();
@@ -460,7 +463,7 @@ export function createRenderer(canvas, opts = {}) {
     syncTanks(v, 0); syncSmall(v, 0); syncRoom(v, 0); fx.update(0, time); if (zoom.lens !== 1) project0(); camera.position.copy(view.pos); camera.lookAt(view.target); camera.updateMatrixWorld();
     renderer.autoClear = true; renderer.setRenderTarget(post ? post.main : null); renderer.render(scene, camera); kit.pan.keep(camera, post?.main); for (const p of crew) p.visible = true;
   }
-  const canPan = theme => !!(arena?.room && !job && shown && lastV && kit?.pan && kit.key === theme + quality && warmed === kit.key && !globalThis.document?.hidden);
+  const canPan = theme => !!(arena?.room && !job && shown && lastV && kit?.pan && kit.key === theme + quality + sharp && warmed === kit.key && !globalThis.document?.hidden);
   function startPan(o) { const D = kit.pan.start(o.fade ? null : o.from); pan = { t: 0, secs: o.secs, from: o.fade ? null : o.from, D, ghosts: new Map() }; if (pan.from) kit.doors.at[pan.from].dim = 1; }
   let dolly = 0; const DOLLY_S = 1.8; // an arena of the campaign: the camera settles down on it while its card is up
   function endPan() { if (!pan) return; pan = null; kit?.pan?.stop(); for (const e of tanks.values()) e.from = null; }
@@ -513,7 +516,7 @@ export function createRenderer(canvas, opts = {}) {
     setTiles(tl) { for (let i = 0; i < W * H; i++) { const a = tiles[i], b = tl[i]; if (a === b) continue; if (a === 'x') { tiles[i] = '.'; removeCrate(i); } else if ('DC_'.includes(a) && 'DC_.'.includes(b)) { tiles[i] = b; if (a === 'C') collapse(sideOf(i)); } } },
     /** A room the crew may soon drive into: built a slice per frame. Does nothing when it is there already, and never for another floor. */
     prepare(ms, tl, theme, opt = {}) {
-      if (!inRooms || job || pan || !kit || kit.key !== theme + quality || warmed !== kit.key) return; const id = String(opt.key); if (prep?.id === id) return; unprepare();
+      if (!inRooms || job || pan || !kit || kit.key !== theme + quality + sharp || warmed !== kit.key) return; const id = String(opt.key); if (prep?.id === id) return; unprepare();
       const m = { ...ms, roomKey: id, doorKinds: opt.doorKinds }; prep = { id, mission: m, loot: new Set(opt.loot || []), tiles: Array.from(tl), sig: sigOf(tl, m), it: null }; prep.it = ahead(prep);
     },
     get panning() { return !!pan; }, get prepared() { return prep && !prep.it ? prep.id : null; }, get alive() { return rooms.size + (prep?.it && !rooms.has(prep.id) ? 1 : 0); }, hull: id => tanks.get(id)?.m.root.position,
@@ -546,8 +549,8 @@ export function createRenderer(canvas, opts = {}) {
     /** 1: the whole arena. ZOOM: a quarter of it, about our own hull. */
     get zoom() { return zoom.to; }, set zoom(z) { zoom.to = min(ZOOM, max(1, +z || 1)); },
     resize, setGore(b) { setGore(b); fx.setGore(b); goreOn = !!b; }, setShake(b) { shakeOn = !!b; fx.setShake(shakeOn); },
-    setQuality(q) { if (q === quality) return; endPan(); quality = q; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perf.flat = false; perfReset(); fx.dispose(); fx = createFx(scene, q); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
-    dispose() { if (job) job.it.return(); job = null; clearEntities(); if (arena) arena.dispose(); inRooms = false; dropKit(); if (things) things.dispose(); hintGeo?.dispose(); fx.dispose(); if (post) post.dispose(); land.dispose(); arcs.geometry.dispose(); arcs.material.dispose(); arcs.dispose(); cloths.dispose(); depthOnly.dispose(); freeShadows(); renderer.dispose(); },
+    setQuality(q, t = sharp) { if (q === quality && t === sharp) return; endPan(); quality = q; sharp = t; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perf.flat = false; perfReset(); fx.dispose(); fx = createFx(scene, q, PPC[finer()]); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
+    dispose() { if (job) job.it.return(); job = null; clearEntities(); if (arena) arena.dispose(); inRooms = false; dropKit(); if (things) things.dispose(); hintGeo?.dispose(); fx.dispose(); if (post) post.dispose(); land.dispose(); uTurf.value.dispose(); arcs.geometry.dispose(); arcs.material.dispose(); arcs.dispose(); cloths.dispose(); depthOnly.dispose(); freeShadows(); renderer.dispose(); },
   };
   applyQuality(); resize(); return R;
 }
