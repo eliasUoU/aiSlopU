@@ -87,8 +87,8 @@ export function statsOf(t) {
     pairs, pair,
     // exploration, for the mode to come. scrap and prices multiply, alms is added per room
     scrapMul: (n('tithe') ? 1.5 + 0.5 * n('tithe') : 1) * (1 - by('pawn', 0.15, 0.2, 0.23)), priceMul: (1 + by('tithe', 0.25, 0.32, 0.36)) * (1 - by('pawn', 0.25, 0.4, 0.5)), alms: n('alms'),
-    showMap: !!n('blind') || n('map') > 1, showSecrets: !!n('blind') || n('map') > 2, showNear: !!(n('map') || n('blind')), noAim: n('blind') === 1 || n('blind') === 2,
-    freeDoors: n('key'), canary: !!n('canary'), canaryR: by('canary', 6, 11, 99), notice: Math.max(by('shroud', 1, 1.7, 2.4), by('blind', 0, 0.6, 1.2)), pickupR: by('magnet', 5, 9, 99), mend: by('root', 0.35, 0.6, 0.85), revive: !!n('lantern'),
+    showMap: !!n('blind') || n('map') > 1, showNear: !!(n('map') || n('blind')), noAim: n('blind') === 1 || n('blind') === 2,
+    freeDoors: n('key'), canary: !!(n('canary') || n('blind') || n('map') > 2), canaryR: n('blind') || n('map') > 2 ? 99 : by('canary', 6, 11, 99), notice: Math.max(by('shroud', 1, 1.7, 2.4), by('blind', 0, 0.6, 1.2)), pickupR: by('magnet', 5, 9, 99), mend: by('root', 0.35, 0.6, 0.85), revive: !!n('lantern'),
   };
   s.life = s.flame ? s.flame / s.shellSpeed : g.life ?? 0; // so that shellSpeed * life is the reach of every short gun
   t.statR = r; t.statP = p; t.statG = pg; t.statC = cls; t.statW = w; t.statL = wg; t.stat = s;
@@ -154,6 +154,8 @@ function deal(kind, rng, load, crew, depth, n, { deep = false, fine: least = isB
  * For guns the one in hand comes first: taking it raises its grade, and so does doing nothing.
  */
 export const offer = (kind, rng, load, crew = 1, depth = 0) => (kind === 'w' ? [load.w, ...deal('w', rng, load, crew, depth, 2, { not: [load.w] })] : deal(kind, rng, load, crew, depth, 3));
+/** Three cards after a fight in The Long Below, exploration items among them. */
+export const offerBelow = (kind, rng, load, crew = 1, depth = 0) => (kind === 'w' ? offer('w', rng, load, crew, depth) : deal(kind, rng, load, crew, depth, 3, { deep: true }));
 /** One card for The Long Below, exploration items included: fine = lowest grade wanted, not = indices already on show. -1 when nothing is left. */
 export const dealOne = (kind, rng, load, crew, depth, fine = 0, not = []) => deal(kind, rng, load, crew, depth, 1, { deep: true, fine, not })[0] ?? -1;
 export const offerRelics = (rng, load, crew, depth) => offer('r', rng, load, crew, depth);

@@ -1,6 +1,6 @@
 // Wires everything together: menus, solo runs, co-op hosting and joining, the frame loop.
 // The host (or solo player) runs the simulation; guests draw the host's snapshots and predict only their own tank.
-import { TICK, FOES, CLASSES, BIOMES, START_LIVES, LANTERN_EVERY, SNAP_HZ } from './const.js';
+import { TICK, FOES, CLASSES, BIOMES, START_LIVES, LANTERN_EVERY, SNAP_HZ, LEVELS } from './const.js';
 import { MISSIONS, CHAPTERS, foeOf } from './levels.js';
 import { createGame, step, moveTank, castShell, packSnap, unpackSnap, wrapAngle, statsOf, speedOf, useSkill, tickSkill, lobSpot, loose, canTake, DOOR_AT } from './sim.js';
 import { lootIn } from './loot.js';
@@ -9,9 +9,9 @@ import { GUNS, PASSIVES, ITEMS, PAIRS, CREWS } from './items.js';
 import { newLoadout, cleanLoadout, mulberry, roundsAfter, offer, take, dealRun, dealRelics, statsFor, fanOf, CHOICE_S, QUICK_PICKS } from './rogue.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
-import { createVoices } from './voices.js';
+import { createVoices, createCues } from './voices.js';
 import { createUI } from './ui.js';
-import { createInput, currentDevice } from './input.js';
+import { createInput, currentDevice, setPadMap } from './input.js';
 import { createNet, cleanName, inviteLink, joinCodeFromHash, onJoinHash } from './net.js';
 
 // Inside claude.ai the page runs in a frame and cannot see its own public address, so invites use this one.
@@ -36,7 +36,8 @@ const U = createUI(document.getElementById('ui'), {
   solo: soloStart, pick: choose, pickClass: setClass,
   host: hostRoom, join: joinRoom, leave: toTitle,
   startCoop: (m, below) => below ? startBelow(true) : startRun(m, true),
-  mode: b => { lobbyBelow = !!b; if (N.role === 'host') { tellRoom(); showLobby(); } }, friendly: b => { if (N.role === 'host' && inLobby) { store.set('ff', !!b); tellRoom(); showLobby(); } },
+  mode: b => { lobbyBelow = !!b; if (N.role === 'host') { tellRoom(); showLobby(); } }, friendly: v => { if (N.role === 'host' && inLobby) { store.set('ff', v); tellRoom(); showLobby(); } },
+  level: v => { if (N.role === 'host' && inLobby) { store.set('level', v); tellRoom(); showLobby(); } },
   below: go => { if (go) { const d = savedBelow(); if (d) return startBelow(false, d); } pickAt = 'below'; N.leave(); U.show('pick', { kind: 'class', cls: myCls }); },
   deeper: () => { if (run?.below && run.role !== 'guest' && run.phase === 'victory') descend(run); },
   giveUp, ride: rideTo, map: () => setPaused(!(paused && U.screen === 'map'), 'map'),
@@ -63,8 +64,11 @@ const N = createNet({ onStatus: s => {
 } });
 
 let pickAt = 1;       // where the hull being picked will start: a mission, or 'below'
-let lobbyBelow = false;   // host: the room goes to The Long Below; guests read it from the host's pick: [hull, below 0|1, friendly fire off 0|1]
-const ffOn = () => store.get('ff', true) !== false, tellRoom = () => N.setPick([myCls, lobbyBelow ? 1 : 0, ffOn() ? 0 : 1, 0]);
+let lobbyBelow = false;   // host: the room goes to The Long Below; guests read it from the host's pick: [hull, below 0|1, friendly fire 0 on | 1 off | 2 full, difficulty]
+/** Friendly fire: true (as ever), false, or 'full' (foes shoot each other down as well). A room goes by the host's choice, whoever plays alone by their own settings. */
+const ffRoom = () => { const v = store.get('ff', true); return v === 'full' ? v : v !== false; }, ffAlone = () => U.settings.allFire ? 'full' : true, ffCode = v => v === 'full' ? 2 : v === false ? 0 : 1, ffFrom = n => n === 2 ? 'full' : n !== 0;
+const tellRoom = () => N.setPick([myCls, lobbyBelow ? 1 : 0, [1, 0, 2][ffCode(ffRoom())], levelRoom()]);
+const levelOf = v => LEVELS[v] ? v : 1, levelRoom = () => levelOf(store.get('level', 1)), levelAlone = () => levelOf(U.settings.level), levelHost = () => levelOf(N.players().find(p => p.slot === 0)?.pick?.[3]);
 let myCls = Math.min(CLASSES.length - 1, Math.max(0, store.get('cls', 0) | 0));
 N.setPick([myCls, 0, 0]);
 /** Our hull for the next run; in a room everyone sees it. */
@@ -76,8 +80,11 @@ const chapterOf = m => CHAPTERS[m.chapter];
 const lobbyLink = code => inviteLink(window.claude?.use ? HOSTED_URL : location.href, code);
 
 function applySettings(s) {
+  setPadMap(s.pad, s.padSwap);
   A.setVolume({ master: s.master, music: s.music, sfx: s.sfx });
   R.setQuality(s.quality); R.setShake(s.shake); R.setGore(s.gore !== false); A.setGore(s.gore !== false);
+  if (run?.role === 'solo' && run.ff !== ffAlone()) { run.ff = ffAlone(); if (run.g) run.g.ff = run.ff; }
+  if (run?.role === 'solo' && run.below) run.level = run.below.level = levelAlone();                 // counts from the next room; in the campaign from the next mission
 }
 
 // ---------- title and lobby ----------
@@ -110,8 +117,8 @@ function showLobby() {
   const note = net.kind === 'room' && N.role === 'host' && N.players().length < 2
     ? 'Friends must be signed in to Claude and able to open this page. Share it with them first.' : '';
   const below = N.role === 'host' ? lobbyBelow : N.players().find(p => p.slot === 0)?.pick?.[1] === 1;
-  const ff = N.role === 'host' ? ffOn() : N.players().find(p => p.slot === 0)?.pick?.[2] !== 1;
-  U.show('lobby', { below, ff, code: N.code, link: lobbyLink(N.code), isHost: N.role === 'host', players: N.players(), note, maxMission: best, cls: myCls });
+  const ff = N.role === 'host' ? ffRoom() : [true, false, 'full'][N.players().find(p => p.slot === 0)?.pick?.[2]] ?? true;
+  U.show('lobby', { below, ff, level: N.role === 'host' ? levelRoom() : levelHost(), code: N.code, link: lobbyLink(N.code), isHost: N.role === 'host', players: N.players(), note, maxMission: best, cls: myCls });
 }
 N.on('players', () => { if (inLobby && N.role) showLobby(); });
 N.on('joined', p => {
@@ -150,9 +157,10 @@ function tryAgain(r) {
 }
 function startRun(mission, coop, { hist = {}, loads = {} } = {}) {
   A.unlock(); inLobby = false; paused = false; guest = null;
-  run = { role: coop ? 'host' : 'solo', coop, m: Math.min(MISSIONS.length, Math.max(1, mission | 0)), lives: START_LIVES,
+  run = { role: coop ? 'host' : 'solo', coop, m: Math.min(MISSIONS.length, Math.max(1, mission | 0)), level: coop ? levelRoom() : levelAlone(), lives: 0,
     stamp: (Math.random() * 1e9) | 0, skip: [], kills: {}, names: {}, time: 0, attempt: 0, n: 0, log: [],
-    ff: !coop || ffOn(), load: {}, hist, queue: [], choice: null, round: (Math.random() * 8000) | 0, rng: mulberry((Math.random() * 1e9) | 0) };
+    ff: coop ? ffRoom() : ffAlone(), load: {}, hist, queue: [], choice: null, round: (Math.random() * 8000) | 0, rng: mulberry((Math.random() * 1e9) | 0) };
+  run.lives = START_LIVES + LEVELS[run.level].lives;
   const r = run, crew = r.coop ? N.players() : [{ slot: 0 }], byHand = hist[r.m] ? [] : quickPicks(r.m);
   for (const p of crew) {
     const kept = hist[r.m]?.[p.slot];
@@ -160,7 +168,7 @@ function startRun(mission, coop, { hist = {}, loads = {} } = {}) {
     if (!kept) dealRun(r.rng, r.load[p.slot], r.m, crew.length, byHand);
   }
   r.queue = [...byHand];
-  if (!r.ff) U.toast(FF_OFF);
+  tellFire(r);
   if (r.queue.length) prepare(r);
   else beginMission();
 }
@@ -182,13 +190,14 @@ function prepare(r) { beginMission(); nextChoice(r); }
 function nextChoice(r) {
   if (!r.queue.length) {
     r.choice = null;
+    if (r.below) return afterCards(r);
     if (r.won) { r.m++; r.skip = []; }
     return beginMission();
   }
-  const kind = r.queue.shift(), offers = {}, crew = r.coop ? N.players() : [{ slot: 0 }];
-  for (const p of crew) { const o = offer(kind, r.rng, loadOf(r, p), crew.length, r.won ? r.m : r.m - 1); if (o.length) offers[p.slot] = o; }
+  const kind = r.queue.shift(), crew = r.coop ? N.players() : [{ slot: 0 }], offers = r.below ? D.cards(r.below, crew.map(p => p.slot)).offers : {};
+  if (!r.below) for (const p of crew) { const o = offer(kind, r.rng, loadOf(r, p), crew.length, r.won ? r.m : r.m - 1); if (o.length) offers[p.slot] = o; }
   if (!Object.keys(offers).length) return nextChoice(r);
-  r.round = r.round % 9998 + 1;
+  r.round = (r.round ?? 0) % 9998 + 1;
   r.choice = { id: r.round, kind, offers, picked: {}, into: {}, closing: false };
   r.phase = 'choice'; r.left = r.coop ? CHOICE_S : 1e9; I.enabled = false; U.countdown(null);
   showChoice(r);
@@ -236,18 +245,19 @@ function beginMission() {
   const r = run, ms = MISSIONS[r.m - 1];
   const roster = r.coop ? N.players() : [{ slot: 0, name: U.name || 'You' }];
   for (const p of roster) { r.names[p.slot] = p.name; loadOf(r, p); }
-  r.won = false;
+  r.won = false; if (!r.coop && !r.skip.length) r.level = levelAlone();
   if (!r.queue.length && r.here !== r.m) {                       // what each of us carried when we first came here
     r.here = r.m; r.hist[r.m] = JSON.parse(JSON.stringify(r.load));
     if (!r.coop) store.set('loads', { ...store.get('loads', {}), [r.m]: r.load[0] });
   }
   if (r.found?.m !== r.m) r.found = { m: r.m, spent: [], things: [] };                     // crates that gave something up stay open for as long as this mission is tried
   r.attempt++; r.at = { found: structuredClone(r.found), load: structuredClone(r.load), skip: [...r.skip], kills: { ...r.kills }, time: r.time };
-  r.g = createGame({ mission: ms, players: roster.map(p => ({ slot: p.slot, name: p.name, load: r.load[p.slot] })), skipFoes: r.skip, seed: (Math.random() * 1e9) | 0, loot: lootIn(ms), spent: r.found.spent, things: structuredClone(r.found.things), ff: r.ff });
+  r.g = createGame({ mission: ms, players: roster.map(p => ({ slot: p.slot, name: p.name, load: r.load[p.slot] })), skipFoes: r.skip, seed: (Math.random() * 1e9) | 0, loot: lootIn(ms), spent: r.found.spent, things: structuredClone(r.found.things), ff: r.ff, level: r.level });
   r.acc = 0; r.pend = { fire: false, mine: false, skill: false };
   enterMission(r, ms, r.g.tiles, foeList(r.g.tanks));
 }
-const FF_OFF = 'Friendly fire is off: nothing a comrade fires or lays harms you.';
+const FF_OFF = 'Friendly fire is off: nothing a comrade fires or lays harms you.', FF_FULL = 'Full friendly fire: every shot hurts whoever it hits. Let them shoot each other.';
+function tellFire(r) { if (r.ff !== true) U.toast(r.ff ? FF_FULL : FF_OFF); }
 /** The crates still standing that hold something: every machine knows them by itself. A shell that strikes one makes it rattle. */
 function hide(r, loot, tiles) { r.hidden = new Set(loot.map(l => l.i).filter(i => tiles[i] === 'x')); }
 function rattle(r, ev) {
@@ -336,13 +346,14 @@ function setPaused(b, screen = 'pause') {
   if (run.below) run.riding = b && screen === 'map' && ridesOf(run).length > 0;
   if (!run.coop) A.engine(-1);
   const me = myTank();
-  U.show(b ? screen : 'hud', { ff: run.ff, below: !!run.below, giveUp: !!run.below && run.role !== 'guest', view: run.below && viewOf(run), travel: !!run.riding, coop: run.coop, load: me && loadOn(me), crew: run.coop ? playersNow().filter(t => t.slot !== me?.slot).map(t => ({ slot: t.slot, name: t.name, load: loadOn(t) })) : [] });
+  U.show(b ? screen : 'hud', { ff: run.ff, level: run.role === 'guest' ? levelHost() : run.level, below: !!run.below, giveUp: !!run.below && run.role !== 'guest', view: run.below && viewOf(run), travel: !!run.riding, coop: run.coop, load: me && loadOn(me), crew: run.coop ? playersNow().filter(t => t.slot !== me?.slot).map(t => ({ slot: t.slot, name: t.name, load: loadOn(t) })) : [] });
 }
 I.onPause(() => setPaused(!paused)); I.onMap(() => setPaused(true, 'map'));
+I.onZoom(() => { if (run && !paused && U.screen === 'hud') R.zoom = R.zoom < 1.25 ? 1.5 : R.zoom < 1.75 ? 2 : 1; });          // one button: closer, closest, all of it
 
 // ---------- The Long Below ----------
 // run.below holds the run itself (js/delve.js) on every machine: the host's own, or what the guests unpacked from its packets (gd).
-const FLOOR_S = 2.6, DARK_S = 0.12, READY_S = 0.6, LOST_S = 2, SLOW_S = 2.5, RIDE_S = 0.34, RISE_S = 0.3, STILL_S = 0.5, PAN_S = 0.85, FADE_S = 0.25, NEAR_DOOR = 4.5;      // SLOW_S: how much longer a room may take to build before the fight begins without its picture
+const FLOOR_S = 2.6, DARK_S = 0.12, READY_S = 0.6, LOST_S = 2, SLOW_S = 2.5, RIDE_S = 0.34, RISE_S = 0.3, STILL_S = 0.5, PAN_S = 0.85, FADE_S = 0.25, NEAR_DOOR = 4.5, CALM_S = 1.1;      // SLOW_S: how much longer a room may take to build before the fight begins without its picture
 const crewOf = r => r.coop ? N.players() : [{ slot: 0, name: U.name || 'You' }];
 /** One run waits in storage, solo only. Anything that is not a run in good order counts as none. */
 function savedBelow() { try { const d = D.unpackDelve(store.get('below', null)); return d?.loads[0] && d.lives > 0 && !d.over ? d : null; } catch { return null; } }
@@ -369,9 +380,10 @@ function killsBelow(r) {
 function startBelow(coop, kept = null) {
   A.unlock(); inLobby = false; paused = false; guest = null;
   const crew = coop ? N.players() : [{ slot: 0 }], d = kept ?? D.newRun((Math.random() * 2 ** 32) >>> 0, crew.length);
-  if (!kept) { d.loads = {}; for (const p of crew) d.loads[p.slot] = newLoadout(coop ? p.pick?.[0] : myCls); }
-  run = { role: coop ? 'host' : 'solo', coop, ff: !coop || ffOn(), below: d, m: 1, lives: d.lives, stamp: (Math.random() * 1e9) | 0, skip: [], kills: {}, names: {}, time: d.time, attempt: 0, n: 0, log: [], rng: mulberry((Math.random() * 1e9) | 0) };
-  if (!run.ff) U.toast(FF_OFF);
+  d.level = coop ? levelRoom() : levelAlone();
+  if (!kept) { d.lives += LEVELS[d.level].lives; d.loads = {}; for (const p of crew) d.loads[p.slot] = newLoadout(coop ? p.pick?.[0] : myCls); }
+  run = { role: coop ? 'host' : 'solo', coop, ff: coop ? ffRoom() : ffAlone(), level: d.level, below: d, m: 1, lives: d.lives, stamp: (Math.random() * 1e9) | 0, skip: [], kills: {}, names: {}, time: d.time, attempt: 0, n: 0, log: [], rng: mulberry((Math.random() * 1e9) | 0) };
+  tellFire(run);
   roomUp(run, D.roomGame(d, d.at, d.from, dealIn(run)), true);
 }
 /** Everyone who is here for the next room. Newcomers get about as many items as the others carry. */
@@ -438,7 +450,7 @@ function showRoom(r, ms, tiles, tanks, card, was = null, left = PAN_S) {
 }
 const belowScore = (r, foes) => r.boss && foes ? 'boss-' + r.boss : r.kind === 'shop' ? 'shop' : 'below-' + D.floorOf(r.below).biome;
 /** The map as this player may see it, not older than a fifth of a second. */
-function viewOf(r) { const t = performance.now(); if (!r.view || !r.viewAt || t - r.viewAt > 200) { r.viewAt = t; r.view = D.view(r.below, r.role === 'guest' ? N.mySlot : 0); } return r.view; }
+function viewOf(r) { const t = performance.now(); if (!r.view || !r.viewAt || t - r.viewAt > 200) { r.viewAt = t; r.view = D.view(r.below, r.role === 'guest' ? N.mySlot : 0); for (const q of r.view.rooms) if (q.name) q.ground = D.ground(r.below, q.id); } return r.view; }
 
 function tickBelow(r, dt) {        // solo and host only
   r.left -= dt;
@@ -446,12 +458,25 @@ function tickBelow(r, dt) {        // solo and host only
   if ((r.phase === 'card' || r.phase === 'dark') && r.left <= 0 && built) enterPhase(r, r.quiet || r.way ? 'play' : 'count', READY_S);      // whoever has driven in has seen the room come
   else if (r.phase === 'count' && r.left <= 0) enterPhase(r, 'play', 0);
   else if (r.phase === 'lift' && r.left <= 0) { const crew = dealIn(r); return roomUp(r, D.ride(r.below, r.g, r.to, crew)); }
+  else if (r.phase === 'choice') tickChoice(r);
+  else if (r.phase === 'play' && r.quiet && r.below.owed && (r.calm = (r.calm ?? 0) + dt) > CALM_S) belowCards(r);
   else if (r.phase === 'play' && r.coop && r.quiet) hearRides(r);
   else if (r.phase === 'over' && r.left <= 0) {
     const g = D.retry(r.below, r.g, dealIn(r));
     if (!g) { r.phase = 'gameover'; r.lives = 0; r.dirty = performance.now(); return showEnd(r); }
     roomUp(r, g); U.toast(`A life is spent. ${r.lives === 1 ? 'This is the last one.' : r.lives + ' are left.'}`);
   }
+}
+/** A won fight, and a moment to see it: everybody chooses a card, then the room goes on as it was. */
+function belowCards(r) {
+  r.calm = 0; r.load = r.below.loads; r.queue = [D.cards(r.below, []).kind]; r.dirty = performance.now();
+  if (paused) paused = false;
+  A.engine(-1); nextChoice(r);
+}
+function afterCards(r) {
+  D.dealt(r.below, r.g); r.dirty = performance.now(); saveBelow(r);
+  const t = r.g.tanks.find(t => t.slot === 0); if (t) A.setPlayer({ slot: 0, cls: t.cls, w: t.w, p: t.p });
+  enterPhase(r, 'play', 0);
 }
 /** After every step: pays, opens, ends or leaves the room. True when the room is not the one it was. */
 function belowStep(r) {
@@ -465,6 +490,7 @@ function belowStep(r) {
     if (!r.coop) { if (d.lives > 1) { d.lives--; saveBelow(r); d.lives++; } else store.set('below', null); }     // closing the page now does not undo it
     return false;
   }
+  if (g.exit && d.owed) { r.calm = CALM_S; return false; }           // nobody drives off without a card; the way on is still there afterwards
   if (g.exit) {
     if (g.exit.door === 'down' && d.floor === D.FLOORS - 1) { r.phase = 'victory'; r.won = true; r.dirty = performance.now(); saveBelow(r); showEnd(r); } else descend(r);
     return true;
@@ -479,7 +505,7 @@ function descend(r) { const down = r.g.exit.door === 'down', crew = dealIn(r); r
 function ridesOf(r) { return r.phase === 'play' && r.quiet && r.below.at === r.room && D.inCage(r.lift, myTank()) ? D.liftsFrom(r.below) : []; }
 /** Host and solo: the lid goes down, the whole crew with it. */
 function startRide(r, to, slot) {
-  if (r.phase !== 'play' || !D.mayRide(r.below, r.g, slot, to)) return false;
+  if (r.phase !== 'play' || r.below.owed || !D.mayRide(r.below, r.g, slot, to)) return false;
   hostEvent(r, { e: 'lift', x: r.lift.x, y: r.lift.y, slot, i: to });
   r.phase = 'lift'; r.left = RIDE_S; r.to = to; dropLid(r); return true;
 }
@@ -538,7 +564,7 @@ function belowEvent(ev) {
   if (ev.e === 'door' && ev.i === 1) U.toast('Unlocked.');
   if (ev.e === 'door' && ev.i === 2) U.toast('The wall falls. There is a way behind it.');
   if (ev.e === 'door' && ev.i === 3) U.toast('Locked. You need a key.');
-  if (ev.e === 'canary' && mine) U.toast('The canary falls silent. A hidden wall is near.');
+  if (ev.e === 'canary' && mine) U.toast('All at once it is too quiet. A hidden wall is near.');
 }
 /** What we carry has changed: into the record with it, and say what a bargain or a contract took. */
 function watchLoad(r, me) {
@@ -560,9 +586,9 @@ function thingNear(r, v, me) {
   return { ...i, id: `${q.id},${q.kind},${q.i},${i.price},${i.rarity},${i.swaps},${poor}`, kind: q.kind, sign: CARDS[q.kind]?.[q.i]?.key ?? q.kind, how, poor, can: i.can && !mineYet, hold: q.hold || 0, low: q.y < 8.5 };
 }
 function belowHud(r, v, me) {
-  const view = viewOf(r), bank = v.bank ?? r.below, here = view.rooms.find(q => q.id === r.room), fight = !here || here.kind === 'fight' || here.kind === 'start';
-  if (paused && U.screen === 'map') U.show('map', { view, coop: r.coop, travel: r.riding });
-  return { title: `Floor ${view.floor + 1 + view.deep * D.FLOORS}`, room: fight ? D.floorOf(r.below).rooms[r.room]?.name ?? '' : D.KIND_NAMES[here.kind], scrap: bank.scrap, keys: bank.keys, view, quiet: v.over === 'win', thing: thingNear(r, v, me) ?? liftCard(r, me) };
+  const view = viewOf(r), dots = v.tanks.filter(t => t.slot >= 0 && t.alive && Number.isFinite(t.x + t.y)).map(t => ({ slot: t.slot, x: t.x, y: t.y })), bank = v.bank ?? r.below, here = view.rooms.find(q => q.id === r.room), fight = !here || here.kind === 'fight' || here.kind === 'start';
+  if (paused && U.screen === 'map') U.show('map', { view, dots, coop: r.coop, travel: r.riding });
+  return { title: `Floor ${view.floor + 1 + view.deep * D.FLOORS}`, room: fight ? D.floorOf(r.below).rooms[r.room]?.name ?? '' : D.KIND_NAMES[here.kind], scrap: bank.scrap, keys: bank.keys, view, dots, quiet: v.over === 'win', thing: thingNear(r, v, me) ?? liftCard(r, me) };
 }
 /** The run for the guests: for a while after every change, and now and then for whoever missed it. */
 function belowWire(r, seq) {
@@ -623,7 +649,7 @@ function advance(dt, input) {
       if (live) inputs[0] = { ...input, fire: r.pend.fire, mine: r.pend.mine, skill: r.pend.skill };
       r.pend.fire = input.fire && live; r.pend.mine = r.pend.skill = false;
       step(r.g, inputs, TICK);
-      for (const ev of r.g.events.splice(0)) hostEvent(r, ev);
+      const evs = r.g.events.splice(0); dealLines(r, evs); for (const ev of evs) hostEvent(r, ev);
       if (r.below && belowStep(r)) break;
     }
   }
@@ -661,7 +687,7 @@ function hostState(r) {
   let evs = r.log.map(e => e.ev);
   const done = ENDS.includes(r.phase), room = N.stateRoom(), seq = ++r.n;     // names travel here only for the tally
   const make = () => ({ a: r.attempt, id: r.stamp, ph: r.phase, l: +Math.max(0, r.left).toFixed(2), m: r.m, lv: r.lives, w: r.won ? 1 : 0,
-    ...(!r.ff && { ff: 0 }), k: tally(r).map(p => done ? [p.slot, p.n, p.name] : [p.slot, p.n]), tm: Math.round(r.time), ...(r.phase === 'choice' && { c: packChoice(r) }), ...(r.below && { b: 1, ...(pack && { d: pack }) }), s: packSnap(r.g, evs, seq) });
+    ...(r.ff !== true && { ff: ffCode(r.ff) }), k: tally(r).map(p => done ? [p.slot, p.n, p.name] : [p.slot, p.n]), tm: Math.round(r.time), ...(r.phase === 'choice' && { c: packChoice(r) }), ...(r.below && { b: 1, ...(pack && { d: pack }) }), s: packSnap(r.g, evs, seq) });
   let pack = r.below ? belowWire(r, seq) : '', s = make();
   while (evs.length && enc.encode(JSON.stringify(s)).length > room) {
     const calm = evs.filter(e => !COSMETIC.has(e.e));
@@ -673,6 +699,13 @@ function hostState(r) {
 }
 const enc = new TextEncoder(), ENDS = ['result', 'gameover', 'victory'];
 let evN = 0;
+const cues = createCues();
+/** Which line a dying crew cries is settled here, once for everybody in the room. The last foe and a boss never go without words. */
+function dealLines(r, evs) {
+  const won = evs.some(e => e.e === 'win'); let mute = null, any = false; const key = BIOMES[r.g.mission.chapter]?.key, t = performance.now() / 1000;
+  for (const ev of evs) if (ev.e === 'die' && !(ev.slot >= 0)) { ev.say = cues.cue(key, ev.k, t, !!FOES[ev.k]?.boss); if (ev.say) any = true; else mute = ev; }
+  if (won && !any && mute) mute.say = cues.cue(key, mute.k, t, true);
+}
 function hostEvent(r, ev) {
   if (ev.e === 'die' && ev.slot < 0) {
     if (ev.id[0] === 'e') r.skip.push(ev.id);
@@ -718,7 +751,7 @@ function saneSnap(snap) {
   return snap;
 }
 const NEAR = [-3, 27], ID = /^([pem]\d{1,5})?$/;            // positions: the arena and a little beyond
-const FIELDS = { x: NEAR, y: NEAR, x2: NEAR, y2: NEAR, a: [-7, 7], r: [0, 8], t: [0, 10], hp: [0, 9999] }, WHOLE = { slot: [-1, 3], w: [0, GUNS.length - 1], i: [0, 9999], plate: [0, 9], phase: [0, 9] };
+const FIELDS = { x: NEAR, y: NEAR, x2: NEAR, y2: NEAR, a: [-7, 7], r: [0, 8], t: [0, 10], hp: [0, 9999] }, WHOLE = { slot: [-1, 3], w: [0, GUNS.length - 1], i: [0, 9999], plate: [0, 9], phase: [0, 9], say: [0, 11] };
 /** Copies the fields we know, each within its bounds; anything else about the event makes it void. */
 function saneEvent(e) {
   if (!e || !EVENTS.has(e.e) || !Number.isSafeInteger(e.n)) return null;
@@ -750,14 +783,14 @@ function guestState(s) {
   if (fresh) {
     const same = guest?.id === s.id, place = same ? placeOf(run) : null;
     guest = { id: s.id, a: s.a, born: now, snaps: [], evs: [], seen: same ? guest.seen : -1, off: null, offTo: 0, offs: [], me: null, hist: [], ex: 0, ey: 0, cd: 0, shots: [], dashes: [], skillTo: 0, ghosts: [], known: new Set(), gap: 0.05 };
-    run = { role: 'guest', coop: true, below, room: raw.room, chapter: same ? run.chapter : undefined, awake: same ? run.awake : undefined, names: same ? run.names : {}, kills: {}, ff: s.ff !== 0, g: null, m: s.m, lives: int(s.lv, 0, 99), phase: '' };
+    run = { role: 'guest', coop: true, below, room: raw.room, chapter: same ? run.chapter : undefined, awake: same ? run.awake : undefined, names: same ? run.names : {}, kills: {}, ff: ffFrom(s.ff), g: null, m: s.m, lives: int(s.lv, 0, 99), phase: '' };
     inLobby = false;
     if (below) { run.quiet = snap.over === 'win'; run.kind = D.floorOf(below).rooms[raw.room].kind; showRoom(run, guestRoom(below, snap, s.m), snap.tiles, snap.tanks, s.ph === 'card', place, left); }
     else enterMission(run, ms, snap.tiles, foeList(snap.tanks));
-    if (!same && !run.ff) U.toast(FF_OFF);
+    if (!same) tellFire(run);
     if (guest.seen < 0) guest.seen = Math.max(-1, ...snap.events.map(e => e.n));
   }
-  const g = guest, r = run; r.ff = s.ff !== 0;
+  const g = guest, r = run; r.ff = ffFrom(s.ff);
   if (below) { r.below = below; r.quiet = snap.over === 'win'; }
   r.lives = int(s.lv, 0, 99); r.won = s.w === 1; r.time = Number.isFinite(s.tm) ? Math.max(0, s.tm) : 0; r.left = left;
   for (const t of snap.tanks) if (t.slot >= 0) r.names[t.slot] = cleanName(t.name);
@@ -1027,6 +1060,7 @@ try {
   w.onmessage = hiddenTick; w.onerror = slowTick;
 } catch { slowTick(); }
 
+addEventListener('wheel', e => { if (e.ctrlKey || !run || paused || U.screen !== 'hud' || !e.deltaY) return; R.zoom *= Math.exp(-Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY) * (e.deltaMode ? 33 : 1)) * 0.0015); }, { passive: true });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (run && !run.coop && run.phase === 'play' && !paused) setPaused(true); if (!run?.coop) A.suspend(true); }
   else A.suspend(false);

@@ -736,10 +736,10 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     return { voice, under(from, until) { dips.forEach((d, i) => { d.gain.cancelScheduledValues(now()); d.gain.setTargetAtTime(DIP[i][2], Math.max(now(), from - 0.06), 0.03); d.gain.setTargetAtTime(0, until - 0.05, 0.12); }); } };
   }
   /** Voice lines, if any were handed over: the line's mood ('fire', 'hatch', ... 'any') when one is being said. */
-  function speak(kind, pan, delay = 0, force = false) {
-    if (!say) return false;
+  function speak(kind, pan, delay = 0, force = false, line) { // line: from the event, the same for the whole crew (0 = none this time); undefined = our own draw
+    if (!say || line === 0) return false;
     try {
-      if (say(biome, kind, { pan: pan * 0.8, muffle: 0.08, delay, force }) !== true) return false;
+      if (say(biome, kind, { pan: pan * 0.8, muffle: 0.08, delay, force, line }) !== true) return false;
       const t = now(), s = crew.span?.() || { from: t + delay, until: t + delay + 1.2 }; stage?.under(s.from, s.until); return s.mood || 'any';
     } catch (err) { say = null; console.warn('voices:', err); return false; }
   }
@@ -767,10 +767,10 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     v.noise('bandpass', 380, 260, 3, 2.6, 0.5, { at: 0.7, attack: 0.9 });
     v.play('clang', 0.16, { at: 1.75, rate: 0.6 });
   }
-  function bossDeath(k, pan) {                          // three seconds in stages: holed, coming apart, gone. Returns the mood of the line
+  function bossDeath(k, pan, line) {                          // three seconds in stages: holed, coming apart, gone. Returns the mood of the line
     let mood;
     const v = voice('dieboss', 10, pan * 0.6, 1, 0.5, 0.2);
-    if (!v) return;
+    if (!v) return gore && line ? speak(k, pan * 0.6, 0.4, true, line) : undefined;
     duck(0.6, 2.7);
     v.play('hit.boss', 1, { rate: 0.85 }); v.play('end_' + k, 0.72, { at: 0.07 });
     const last = { v: 2.2, w: 2.05, y: 1.95, u: 2.35, z: 2.1 }[k];
@@ -778,7 +778,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     v.play('cook', 1, { at: last, rate: 0.6, i: 2, dur: 2 }); v.tone(64, 21, 1.3, 0.55, { at: last, fall: 0.8 });
     v.play('debris', 0.45, { at: last + 0.2, rate: 0.6, dur: 2 });
     const a = fresh('cry', TAKES);
-    if (gore) { if (!(mood = speak(k, pan * 0.6, 0.4, true))) v.play('cry_' + biome, 0.5, { at: 0.38, i: 6 + a, rate: 0.9 }); v.play('cry_' + biome, 0.3, { at: last - 0.35, i: 6 + (a + 1) % TAKES, rate: 0.84 }); }
+    if (gore) { if (!(mood = speak(k, pan * 0.6, 0.4, true, line))) v.play('cry_' + biome, 0.5, { at: 0.38, i: 6 + a, rate: 0.9 }); v.play('cry_' + biome, 0.3, { at: last - 0.35, i: 6 + (a + 1) % TAKES, rate: 0.84 }); }
     if (k === 'y') v.sample(kit.bell(65.4), 0.5, 1.6, 0.05);
     if (k === 'w' || k === 'y') v.play(k === 'w' ? 'ice' : 'splash', 0.7, { at: last, rate: 0.55 });
     return mood;
@@ -928,12 +928,13 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
         hushFuse(ev.id); const v = voice('die', 6, pan, 0.85, 0.3, 0.04, 6); if (v) { v.play('hit.light', 0.4, { rate: 0.8 }); v.play('debris', 0.5, { at: 0.03, rate: 0.9 }); v.play('gear', 0.35, { at: 0.06, rate: 0.75 }); } return;
       }
       if (slot >= 0) return slot === me ? ownDeath(pan) : allyDeath(pan);
-      if (k.length === 1 && BOSS.includes(k)) return bossDeath(k, pan);
+      if (k.length === 1 && BOSS.includes(k)) return bossDeath(k, pan, ev.say);
       const t = now(), mite = k === 'j', heavy = HEAVY.includes(k), light = LIGHT.includes(k);
       while (deaths.length && t - deaths[0] > 0.7) deaths.shift();
-      const crowd = deaths.length; if (crowd > 7) return;        // a wall of noise already
+      const crowd = deaths.length; const lone = () => gore && ev.say ? speak(k, pan, 0.4, false, ev.say) : undefined;   // its line is heard everywhere or nowhere
+      if (crowd > 7) return lone();        // a wall of noise already
       const v = voice('die', 7, pan, (mite ? 0.75 : heavy ? 1.12 : 1) * Math.pow(0.86, crowd), 0.4, 0.04, 6);
-      if (!v) return;
+      if (!v) return lone();
       deaths.push(t);
       const p = (heavy ? 0.82 : light ? 1.12 : 1) * (0.95 + rnd() * 0.1);
       if (mite) {                                                  // nobody in there
@@ -948,13 +949,13 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       v.play(armourOf(k), heavy ? 0.7 : 0.95, { rate: 0.96 + (p - 1) * 0.4 });
       v.play('cook', 0.95 * r[2], { at, i: r[1], rate: p * r[8] });
       const [air, close] = [rnd(), rnd()];                         // drawn either way, so gore on and off stay in step
-      const take = fresh('cry', TAKES), wet = fresh('wet', VARIANTS.wet), top = at + BIGGEST[r[1]] / (p * r[8]);           // when the loudest blast lands
+      const take = ev.say === undefined ? fresh('cry', TAKES) : (parseInt(String(ev.id).slice(1)) || 0) % TAKES, wet = fresh('wet', VARIANTS.wet), top = at + BIGGEST[r[1]] / (p * r[8]);           // when the loudest blast lands
       while (cries.length && t - cries[0] > 0.9) cries.shift();
       if (gore && k === 'h') v.play('cry_shade', 0.6, { at: at + 0.16, i: take, rate: 0.94 + close * 0.12 });
       else if (gore) {
-        const when = top + 0.28 + 0.07 * air, spoken = mood = speak(k, pan, when);        // a real line, or else the army's wordless cry
+        const when = top + 0.28 + 0.07 * air, spoken = mood = speak(k, pan, when, false, ev.say);        // a real line, or else the army's wordless cry
         let g = null; if (!spoken && cries.length < 2) { cries.push(t); g = v.play('cry_' + biome, 0.62 + air * 0.12, { at: at + r[5], i: (heavy ? 6 : light ? 0 : 3) + take, rate: 0.96 + close * 0.08 }); }
-        lastWords = spoken ? null : { t, k, pan, when, g };
+        lastWords = spoken || ev.say !== undefined ? null : { t, k, pan, when, g };
         if (full) v.play('wet', 0.3, { at: at + 0.03, i: wet });
       }
       v.play('debris', 0.42 * r[4], { at: at + 0.14, rate: p });

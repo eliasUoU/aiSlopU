@@ -263,7 +263,7 @@ function* bakeFloor(tiles, th, ppc, seed, aniso, sheet, { plain = false, loose =
   yield;
   for (let y = 0; y < h; y++) { if ((y & 15) === 15) yield; for (let x = 0; x < w; x++) {
     const i = y * w + x, i4 = i * 4, u = x * inv, v = y * inv, n1 = smp(noiseA, u * 37, v * 37), n2 = smp(noiseB, u * 88, v * 88), lo = smp(noiseA, u * 7.3 + 50, v * 7.3 + 20), lo2 = smp(noiseB, u * 9.1 + 10, v * 9.1 + 90);
-    const a = gs(ao, u, v), fl = gs(film, u, v), p = gs(pr, u, v), shade = (1 - .74 * sstep(.03, .72, a)) * (1 - .44 * sstep(.05, .6, fl)); let c0, c1, c2, hh, gls, e = 0, wtr = 0, wet = 0;
+    const a = gs(ao, u, v), fl = gs(film, u, v), p = gs(pr, u, v), shade = (1 - .74 * sstep(.03, .72, a)) * (1 - .44 * sstep(.05, .6, fl)); let c0, c1, c2, hh, gls, e = 0, wet = 0;
     if (gk === 1) { // black lake ice, white fractures, thin blown snow
       const cell = smp(noiseC, u * 26 + n1 * 14, v * 26 + n2 * 9), crk = (1 - sstep(.012, .05 + lo2 * .03, cell)) * sstep(.52, .74, lo2 + (n1 - .5) * .2) * .9, fine = line[i4] / 255, bub = sstep(.74, .84, n2) * sstep(.5, .7, lo);
       const deep = sstep(.3, .75, lo * .6 + n1 * .4), q = .72 + n1 * .5; c0 = mix(f0, v0, deep) * q; c1 = mix(f1, v1, deep) * q; c2 = mix(f2, v2, deep) * q; const wh = clamp(crk * .8 + fine * .55 + bub * .3, 0, 1); c0 = mix(c0, .30, wh); c1 = mix(c1, .40, wh); c2 = mix(c2, .48, wh);
@@ -306,16 +306,17 @@ function* bakeFloor(tiles, th, ppc, seed, aniso, sheet, { plain = false, loose =
     hh += (rel[i4] - 128) * .02; const gz = rel[i4 + 1] / 255, da = dirt[i4 + 3] / 255 * (.72 + n1 * .5); if (da > 0) { const k = min(1, da), q = (.62 + n2 * .75) * (1 - .4 * a); c0 = mix(c0, LIN[dirt[i4]] * q, k); c1 = mix(c1, LIN[dirt[i4 + 1]] * q, k); c2 = mix(c2, LIN[dirt[i4 + 2]] * q, k); }
     gls = clamp(gls - gz * .3, 0, 1); if (gz > .5) gls = mix(gls, .12, gz * .5);
     if (slow) { const q = gs(slow, u, v) + (n1 - .5) * .42 + (lo2 - .5) * .24 + .03, m = sstep(.40, .56, q), rim = sstep(.26, .44, q) * (1 - sstep(.46, .66, q)), t = shade * .4 + .6; if (m > 0 || rim > 0) { let s0, s1, s2, sh_, sg_ = .9, cov = .97; const wv = sin((u * .8 + v * 2.1) * 8.5 + lo * 13 + n1 * 3.4) * .5 + .5;
-      if (gk === 0) { const rut = smp(noiseB, u * 26 + n1 * 9, v * 60), pool = sstep(.50, .60, smp(noiseA, u * 16, v * 16 + 30) * .7 + (1 - rut) * .32); s0 = mix(.034 + rut * .040, .080, pool); s1 = mix(.020 + rut * .025, .078, pool); s2 = mix(.010 + rut * .011, .054, pool); sh_ = mix(rut * 1.7 + n1 * .6, .1, pool); sg_ = mix(.34, .06, pool); wtr = m * pool * .5; s0 *= .85; e = 0; }
+      if (gk === 0 || gk === 2) { // mud, never open water: churned into ridges, the hollows darker and a little wet; redder at the quay, or the green light there makes stone of it
+        const rut = smp(noiseB, u * 26 + n1 * 9, v * 60), hol = sstep(.46, .62, smp(noiseA, u * 16, v * 16 + 30) * .7 + (1 - rut) * .32), k = (.62 + rut * .75 + n2 * .28) * (1 - hol * .42), g = gk === 2 ? 1 : 0;
+        s0 = mix(.076, .092, g) * k; s1 = mix(.049, .044, g) * k; s2 = mix(.026, .015, g) * k; sh_ = rut * 1.9 + n1 * .7 - hol * .5; sg_ = mix(.62, .40, hol); e = 0; }
       else if (gk === 1) { const lump = .80 + n1 * .20 + lo * .12; const hol = 1 - .30 * sstep(.48, .75, smp(noiseB, u * 19, v * 27)); s0 = .47 * lump * hol; s1 = .56 * lump * hol; s2 = .67 * lump * (hol * .8 + .2); sh_ = 1.3 + n1 * 1.6 + smp(noiseA, u * 22, v * 22) * 1.8; sg_ = .95; }
-      else if (gk === 2) { const dp = sstep(.45, 1, gs(slow, u, v)), cau = smp(noiseB, u * 20 + n1 * 6, v * 20); s0 = mix(.030, .010, dp) + cau * .014; s1 = mix(.120, .064, dp) + cau * .040; s2 = mix(.108, .066, dp) + cau * .036; sh_ = .2; sg_ = .06; cov = .82; wtr = m; }
       else if (gk === 3) { s0 = mix(.33, .50, wv); s1 = mix(.195, .325, wv); s2 = mix(.080, .155, wv); sh_ = .9 + wv * 1.1 + n1 * .4; }
       else { const lump = .62 + n1 * .5 + n2 * .16; s0 = .185 * lump; s1 = .172 * lump; s2 = .165 * lump; sh_ = 1 + n1 * 1.8 + n2 * .5; e *= 1 - m; }
       c0 = mix(c0, s0 * t, m * cov); c1 = mix(c1, s1 * t, m * cov); c2 = mix(c2, s2 * t, m * cov); hh = mix(hh, sh_, m); gls = mix(gls, sg_, m); wet *= 1 - m;
-      if (gk === 2) { const f = rim * sstep(.42, .62, n2 * .5 + n1 * .5) * .8; c0 = mix(c0, .34, f); c1 = mix(c1, .43, f); c2 = mix(c2, .38, f); } else { const k = 1 - rim * (gk === 3 ? .25 : .5); c0 *= k; c1 *= k; c2 *= k; hh += rim * .7; } } }
+      const k = 1 - rim * (gk === 3 ? .25 : .5); c0 *= k; c1 *= k; c2 *= k; hh += rim * .7; } }
     if (ice) { const q = gs(ice, u, v) + (n1 - .5) * .26 + (lo - .5) * .2 + .03, m = sstep(.42, .5, q); if (m > 0) { const rim = 1 - sstep(.5, .66, q), cell = smp(noiseC, u * 17 + n2 * 5, v * 17), ck = (1 - sstep(.006, .03, cell)) * .8, scr = sstep(.70, .76, smp(noiseB, u * 9 + v * 50, v * 9 - u * 50)) * sstep(.45, .6, lo2) * .45, wh = clamp(ck + scr + rim * .9, 0, 1), t = (.82 + n1 * .28) * (shade * .4 + .6), bl = sstep(.3, .7, lo * .5 + n1 * .5);
       c0 = mix(c0, mix(mix(.045, .100, bl), .50, wh) * t, m); c1 = mix(c1, mix(mix(.150, .245, bl), .62, wh) * t, m); c2 = mix(c2, mix(mix(.215, .325, bl), .70, wh) * t, m); hh = mix(hh, .7 - ck * .3 + rim * .5, m); gls = mix(gls, .07 + wh * .4, m); e *= 1 - m; wet = max(wet, m * .5); } }
-    al[i4] = enc(c0); al[i4 + 1] = enc(c1); al[i4 + 2] = enc(c2); al[i4 + 3] = 255 - 255 * wtr; ht[i] = hh;
+    al[i4] = enc(c0); al[i4 + 1] = enc(c1); al[i4 + 2] = enc(c2); al[i4 + 3] = 255; ht[i] = hh;
     orm[i4] = 255 * clamp(e, 0, 1); orm[i4 + 1] = 255 * clamp(gls, 0, 1); orm[i4 + 2] = 255 * clamp(p * 2.2, 0, 1); orm[i4 + 3] = 255;
   } }
   yield;
@@ -338,7 +339,7 @@ function createComposer(renderer, w, h, aniso, th, base, slow, ice) {
         c.rgb=mix(c.rgb,uD.rgb*(.55+n1*.6+n2*.25),dr); o.g=mix(o.g,.88,dr*.8); n=mix(n,normalize(vec3((n1-.5)*.7,(n2-.5)*.7,1.)),dr*.7); o.r*=1.-dr; c.rgb*=shade*(uG==1.?.5:1.)+(uG==1.?.5:0.);
         if(uE>0.){ o.r=max(o.r,smoothstep(.25,.9,a.b)*smoothstep(.55,.8,n2+a.b*.3)*.7); }
         float w=q.r+(n1-.5)*.42+(lo2-.5)*.24+.03, m=smoothstep(.40,.56,w)*step(.02,q.r), rim=smoothstep(.26,.44,w)*(1.-smoothstep(.46,.66,w))*step(.02,q.r);
-        if(m+rim>0.){ vec4 s=texture(sM,vU); s.rgb*=shade*.4+.6; if(uG==2.) s.rgb*=1.+1.1*(1.-smoothstep(.45,1.,q.r)); c=mix(c,s,m); n=mix(n,texture(sN,vU).xyz*2.-1.,m); vec3 so=texture(sO,vU).rgb; if(uG==0.) so.g=max(so.g,.36); o=mix(o,so,m); if(uG==2.) c.rgb=mix(c.rgb,vec3(.34,.43,.38),rim*smoothstep(.42,.62,n2*.5+n1*.5)*.8); else c.rgb*=1.-rim*(uG==3.?.25:.5); }
+        if(m+rim>0.){ vec4 s=texture(sM,vU); s.rgb*=shade*.4+.6; c=mix(c,s,m); n=mix(n,texture(sN,vU).xyz*2.-1.,m); vec3 so=texture(sO,vU).rgb; if(uG==0.||uG==2.) so.g=max(so.g,.36); o=mix(o,so,m); c.rgb*=1.-rim*(uG==3.?.25:.5); }
         #ifdef ICE
         w=q.g+(n1-.5)*.26+(lo-.5)*.2+.03; m=smoothstep(.42,.5,w)*step(.02,q.g); if(m>0.){ vec4 s=texture(iM,vU); s.rgb=mix(s.rgb,vec3(.42,.52,.58),(1.-smoothstep(.5,.66,w))*.85)*(shade*.4+.6); c=mix(c,vec4(s.rgb,1.),m); n=mix(n,texture(iN,vU).xyz*2.-1.,m); o=mix(o,texture(iO,vU).rgb,m); }
         #endif
@@ -360,6 +361,7 @@ function createComposer(renderer, w, h, aniso, th, base, slow, ice) {
 }
 
 /* ================= renderer ================= */
+export const ZOOM = 2;
 export function createRenderer(canvas, opts = {}) {
   let quality = opts.quality || 'high';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'low', powerPreference: 'high-performance', stencil: false });
@@ -416,7 +418,7 @@ export function createRenderer(canvas, opts = {}) {
   const stand = (...roots) => { still.roots = roots; for (const r of roots) r.traverse(o => o.layers.enable(1)); still.stale = true; };
   let fx = createFx(scene, quality), th = THEMES.trench, themeKey = 'trench', arena = null, mission = null, tiles = null, kit = null, inRooms = false, time = 0, scale = 1, shakeOn = true, goreOn = true;
   const tanks = new Map(), shells = new Map(), mines = new Map(), wrecks = createRemains(scene), state = { me: false, slot: -1, k: null }, mood = { v: 0, to: 0, warm: 0 };
-  const uni = { uT: { value: 0 }, uDecal: { value: null }, uEmber: { value: col(0) }, uProx: { value: col(0) }, uProxK: { value: 0 }, uCaustic: { value: 0 }, uFoam: { value: col(0) } };
+  const uni = { uT: { value: 0 }, uDecal: { value: null }, uEmber: { value: col(0) }, uProx: { value: col(0) }, uProxK: { value: 0 }, uCaustic: { value: 0 } };
 
   /* A dome of a few colours gives metal and wet stone something to reflect. Its light on a surface facing up, sideways and down is summed once here; the shader blends between the three. */
   const probe = new THREE.LightProbe(), MOON_AT = new THREE.Vector3(-.45, .8, -.4).normalize(); scene.add(probe);
@@ -434,7 +436,7 @@ export function createRenderer(canvas, opts = {}) {
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uni);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vA;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvA=position.xz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vA; uniform float uT,uProxK,uCaustic; uniform sampler2D uDecal; uniform vec3 uEmber,uProx,uFoam; ${NOISE}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vA; uniform float uT,uProxK,uCaustic; uniform sampler2D uDecal; uniform vec3 uEmber,uProx; ${NOISE}`)
         .replace('#include <map_fragment>', '#include <map_fragment>\nvec4 dc=texture2D(uDecal,vA/vec2(24.,16.)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.2,dc.r); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.010,.009,.009),dc.g*.86); float spill=smoothstep(.12,.34,dc.b); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.072,.007,.005),vec3(.026,.004,.003),smoothstep(.3,.75,dc.b)),spill*.94);')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor,.95,max(dc.r*.5,dc.g)),.42,smoothstep(.45,.8,dc.b)*(1.-dc.g));')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -446,7 +448,6 @@ export function createRenderer(canvas, opts = {}) {
           #endif
           totalEmissiveRadiance+=uEmber*em*2.6*(1.-dc.g); totalEmissiveRadiance+=vec3(.42,.38,.72)*dc.a*(1.-dc.g)*.55; totalEmissiveRadiance+=vec3(1.,.26,.05)*dc.a*dc.g*hs*.85;
           float ca=1.; if(uCaustic>0.&&texelRoughness.b>.004){ vec2 q=vA*1.7; q+=vec2(sin(q.y*1.7+uT*.9),cos(q.x*1.5-uT*.8))*.5; float a=abs(sin(q.x*1.9+uT*.5)+sin(q.y*2.1-uT*.6)); ca=.35+pow(max(1.-a*.55,0.),3.)*3.; }
-          float wt=1.-sampledDiffuseColor.a; if(wt>.02){ vec2 q=vA*2.3+vec2(sin(vA.y*2.1+uT*.7),cos(vA.x*1.9-uT*.6))*.45; float a=abs(sin(q.x*1.7+uT*.6)+sin(q.y*2.3-uT*.5)+.6*sin((q.x+q.y)*1.3+uT*.4)); totalEmissiveRadiance+=uFoam*wt*(pow(max(1.-a*.8,0.),4.)*.42+.06); } // light walking on shallow water
           totalEmissiveRadiance+=uProx*uProxK*texelRoughness.b*ca*(diffuseColor.rgb*4.+.03)*(.85+.15*sin(uT*2.1+vA.x));`);
     };
     return m;
@@ -637,7 +638,7 @@ export function createRenderer(canvas, opts = {}) {
   function unhint(e, i) { const h = e.hints.get(i); if (!h) return; e.hints.delete(i); h.im.setMatrixAt(h.k, ZERO); h.im.instanceMatrix.needsUpdate = true; }
   function pickSpots(spots) { const pick = []; for (let n = 0; n < 3 && spots.length; n++) { let best = null, bs = -1; for (const s of spots) { let d = 9; for (const q of pick) d = min(d, hypot(q.x - s.x, q.z - s.z)); const inside = s.x > 0 && s.x < W && s.z > 0 && s.z < H ? 1.35 : 1, v = d * (1 + s.w * .22) * inside; if (v > bs) { bs = v; best = s; } } pick.push(best); } return pick; }
   function lightUp(key) {
-    uni.uDecal.value = fx.decals.texture; uni.uEmber.value.set(th.emberCol); uni.uProx.value.set(th.proximity); uni.uProxK.value = th.proxK * 10; uni.uCaustic.value = th.pit === 1 ? 1 : 0; uni.uFoam.value.set(key === 'tide' ? 0x8fd0c0 : 0x6a7060).multiplyScalar(key === 'tide' ? .42 : .12);
+    uni.uDecal.value = fx.decals.texture; uni.uEmber.value.set(th.emberCol); uni.uProx.value.set(th.proximity); uni.uProxK.value = th.proxK * 10; uni.uCaustic.value = th.pit === 1 ? 1 : 0;
     liquid.uniforms.uA.value.set(th.pitA); liquid.uniforms.uB.value.set(th.pitB); liquid.uniforms.uM.value = th.pit; liquid.uniforms.uMoon.value.set(th.moon); mist.uniforms.uC.value.set(th.mist);
   }
 
@@ -756,9 +757,19 @@ export function createRenderer(canvas, opts = {}) {
   function frameCamera() {
     const asp = cw / ch, tilt = mix(1.05, 1.22, sstep(1.25, .6, asp)); camera.aspect = asp; camera.fov = asp < 1 ? 30 : 24; const mt = .995, mb = .995, mx = .995; let lo = 10, hi = 130, y0, y1;
     const test = d => { place(d, tilt); let ax = 0; y0 = 9; y1 = -9; for (const c of corners) { _v.set(c[0], c[1], c[2]).project(camera); ax = max(ax, abs(_v.x)); y0 = min(y0, _v.y); y1 = max(y1, _v.y); } return ax <= mx && (y1 - y0) / 2 <= (mt + mb) / 2; };
-    for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; test(m) ? hi = m : lo = m; } test(hi); view.pos.copy(camera.position); view.dist = hi; const portrait = sstep(1.1, .7, asp); view.shift = (y0 + y1) / 2 - portrait * .16; camera.near = max(4, hi - 26); camera.far = hi + 45; project0();
+    for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; test(m) ? hi = m : lo = m; } test(hi); view.pos.copy(camera.position); view.dist = hi; const portrait = sstep(1.1, .7, asp); view.shift = (y0 + y1) / 2 - portrait * .16; camera.far = hi + 45; project0();
   }
-  function project0() { camera.updateProjectionMatrix(); camera.projectionMatrix.elements[9] += view.shift; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); }
+  /* The wheel: from the whole arena (1) down to a quarter of it (ZOOM: half as wide, half as high) with the player's own hull in the middle. */
+  const zoom = { to: 1, z: 1, lens: 0, x: W / 2, y: H / 2, home: new THREE.Vector3() }, held = z => sstep(1, 1.3, z); // held: how far the hull has taken the middle over from the arena
+  function project0(z = 1) { zoom.lens = z; camera.near = max(z > 1 ? 1.5 : 4, view.dist / z - 26); camera.updateProjectionMatrix(); camera.projectionMatrix.elements[9] += view.shift * (1 - held(z)); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); }
+  /** Where the camera stands for this frame, once zoomed in. me: our hull as the rules have it; it is drawn elsewhere while the crew is on its way. */
+  function zoomCamera(me, dt) {
+    const on = me && me.alive, want = on ? zoom.to : 1; zoom.z += (want - zoom.z) * (1 - Math.exp(-dt * 12)); if (abs(zoom.z - want) < .002) zoom.z = want; const z = zoom.z, k = held(z);
+    if (zoom.lens !== z) project0(z); if (on) { const p = tanks.get(me.id)?.m.root.position; zoom.x = p ? p.x : me.x; zoom.y = p ? p.z : me.y; }
+    if (z === 1) { zoom.home.copy(view.pos); return; }
+    _v.copy(view.pos).sub(view.target).divideScalar(z); zoom.home.set(mix(view.target.x, on ? me.x : zoom.x, k), 0, mix(view.target.z, on ? me.y : zoom.y, k)).add(_v); // _w: the middle of the picture without zoom
+    _w.set(mix(_w.x, zoom.x, k), 0, mix(_w.z, zoom.y, k)); camera.position.copy(_w).add(_v); camera.lookAt(_w);
+  }
   function resize() {
     rect = canvas.getBoundingClientRect(); const w = max(1, Math.round(rect.width || innerWidth)), h = max(1, Math.round(rect.height || innerHeight)), dpr = globalThis.devicePixelRatio || 1; cw = w; ch = h;
     let pr = quality === 'low' ? min(dpr, 1.6) : min(dpr, 2); pr = min(pr, Math.sqrt((quality === 'low' ? .9e6 : 2.1e6) / (w * h))) * scale; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); bufW = canvas.width; bufH = canvas.height; if (post) post.resize(bufW, bufH); frameCamera();
@@ -938,7 +949,7 @@ export function createRenderer(canvas, opts = {}) {
   function shoot() {
     const v = { ...lastV, tanks: lastV.tanks.filter(t => !(t.slot >= 0)), mySlot: -1, aimLine: null, aimAt: null }, crew = []; stamp++;
     for (const [id, e] of tanks) if (id[0] === 'p' && !e.dead) { const p = e.m.root; e.seen = stamp; e.from = { x: p.position.x, y: p.position.z, a: -p.rotation.y, ta: -p.rotation.y - e.m.turret.rotation.y }; crew.push(p); p.visible = false; }
-    syncTanks(v, 0); syncSmall(v, 0); syncRoom(v, 0); fx.update(0, time); camera.position.copy(view.pos); camera.lookAt(view.target); camera.updateMatrixWorld();
+    syncTanks(v, 0); syncSmall(v, 0); syncRoom(v, 0); fx.update(0, time); if (zoom.lens !== 1) project0(); camera.position.copy(view.pos); camera.lookAt(view.target); camera.updateMatrixWorld();
     renderer.autoClear = true; renderer.setRenderTarget(post ? post.main : null); renderer.render(scene, camera); kit.pan.keep(camera, post?.main); for (const p of crew) p.visible = true;
   }
   const canPan = theme => !!(arena?.room && !job && shown && lastV && kit?.pan && kit.key === theme + quality && warmed === kit.key && !globalThis.document?.hidden);
@@ -1008,11 +1019,11 @@ export function createRenderer(canvas, opts = {}) {
     get panning() { return !!pan; }, get prepared() { return prep && !prep.it ? prep.id : null; }, get alive() { return rooms.size + (prep?.it && !rooms.has(prep.id) ? 1 : 0); }, hull: id => tanks.get(id)?.m.root.position,
     get busy() { return !!job; }, get scale() { return scale; },
     frame(v, dt) {
-      if (job) pump(); if (job || !arena) return; dt = min(dt, .1); if (pan) v = panView(v, dt); else { lastV = v; if (prep?.it) pumpPrep(SLICE); } time += dt; stamp++; uni.uT.value = time; renderer.info.reset(); state.me = false; const b = canvas.clientWidth, h = canvas.clientHeight; if (b && (b !== cw || h !== ch)) resize();
+      if (job) pump(); if (job || !arena) return; dt = min(dt, .1); const own = v.mySlot >= 0 && !v.attract ? v.tanks.find(t => t.slot === v.mySlot) : null; if (pan) v = panView(v, dt); else { lastV = v; if (prep?.it) pumpPrep(SLICE); } time += dt; stamp++; uni.uT.value = time; renderer.info.reset(); state.me = false; const b = canvas.clientWidth, h = canvas.clientHeight; if (b && (b !== cw || h !== ch)) resize();
       R.meId = v.mySlot >= 0 ? 'p' + v.mySlot : null; syncTanks(v, dt); syncSmall(v, dt); if (arena.room) syncRoom(v, dt); else if (things || v.things?.length) roomThings().sync(v.things, dt, time, fx, v.tanks); if (arena.hints.size) hintsLive(dt); if (!state.me) fx.lights.lantern(0, 0, null, 0); if (v.aimLine && v.aimLine.length > 1) aimDots(v.aimLine, glowOf('p', v.mySlot));
       if (!shown) { shown = true; canvas.style.transition = 'opacity .5s'; canvas.style.opacity = 1; }
       mood.v += (mood.to - mood.v) * min(1, dt * 1.4); { const q = fx.hold(dt); wrecks.update(q, v.tanks, fx); if (alight.size) burnCrates(q); fx.update(q, time); } fx.decals.render(renderer, dt);
-      camera.position.copy(view.pos); if (v.attract) { const a = sin(time * .09) * .22, k = .9; _v.copy(view.pos).sub(view.target); camera.position.set(view.target.x + _v.z * sin(a) * k, view.pos.y * k + sin(time * .13) * .8, view.target.z + _v.z * cos(a) * k); } if (pan?.from) { const [ox, oy] = OUTWARD[pan.from], k = pan.D * (1 - glide(pan.t)); _w.set(ox * k, 0, oy * k); camera.position.add(_w); _w.add(view.target); camera.lookAt(_w); } else { if (dolly > 0) { const k = dolly * dolly * dolly * .075; camera.position.addScaledVector(_v.copy(view.pos).sub(view.target), k); dolly = max(0, dolly - dt / DOLLY_S); } camera.lookAt(view.target); } fx.applyShake(camera, time); camera.updateMatrixWorld();
+      camera.position.copy(view.pos); if (v.attract) { const a = sin(time * .09) * .22, k = .9; _v.copy(view.pos).sub(view.target); camera.position.set(view.target.x + _v.z * sin(a) * k, view.pos.y * k + sin(time * .13) * .8, view.target.z + _v.z * cos(a) * k); } if (pan?.from) { const [ox, oy] = OUTWARD[pan.from], k = pan.D * (1 - glide(pan.t)); _w.set(ox * k, 0, oy * k); camera.position.add(_w); _w.add(view.target); camera.lookAt(_w); } else { _w.copy(view.target); if (dolly > 0) { const k = dolly * dolly * dolly * .075; camera.position.addScaledVector(dir.copy(view.pos).sub(view.target), k); dolly = max(0, dolly - dt / DOLLY_S); } camera.lookAt(view.target); } zoomCamera(own, v.attract ? 1 : dt); fx.applyShake(camera, time); camera.updateMatrixWorld();
       const only = plain(), half = perf.step > 0; if (only !== still.only) { still.only = only; still.stale = true; } renderer.shadowMap.autoUpdate = !half && !only; // half-rate shadows
       if (only) { if (still.stale) renderer.shadowMap.needsUpdate = true; still.stale = false; } else if (half) renderer.shadowMap.needsUpdate = (stamp & 1) === 1;
       if (post) { post.fin.uniforms.uMood.value = mood.v; renderer.setRenderTarget(post.main); renderer.autoClear = true; renderer.render(scene, camera); post.run(); } else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
@@ -1030,8 +1041,10 @@ export function createRenderer(canvas, opts = {}) {
       const e = ev.id !== undefined ? tanks.get(ev.id) : null; state.slot = ev.slot ?? (typeof ev.id === 'string' && ev.id[0] === 'p' ? +ev.id.slice(1) : 0); state.k = e ? e.k : null; const wasMe = state.me; state.me = ev.id !== undefined && ev.id === R.meId; if (ev.e === 'hit' && e && e.m.flash) e.m.flash();
       if (ev.e === 'die') { if (e && !e.dead) { const p = e.m.root.position; die({ k: e.k, cls: e.cls, slot: ev.slot ?? -1, x: p.x, y: p.z }, -e.m.root.rotation.y, -e.m.root.rotation.y - e.m.turret.rotation.y, ev.mood, ev.scene); e.dead = time || 1e-3; scene.remove(e.m.root); } if (ev.by && ev.by === R.meId && ev.id !== R.meId) fx.kick(ev.x, ev.y); } if (ev.e === 'pas' && e && e.gear) e.gear.fire(ev.k, ev.x, ev.y); if (ev.e === 'phase' && ev.x === undefined && e) { ev = { ...ev, x: e.lx, y: e.ly }; } if (ev.e === 'boom') ev = { ...ev, how: burstOf(ev.x, ev.y) }; if (ev.e === 'bounce' && (ev.w === 9 || ev.w === 16)) smashAt(ev); if (ev.k === 'p' && ev.e === 'bounce') state.slot = ownerOf(ev); fx.event(ev, state); state.me = wasMe;
     },
-    pick(px, py) { _v.set((px - rect.left) / rect.width * 2 - 1, 1 - (py - rect.top) / rect.height * 2, .5).unproject(camera); _w.copy(_v).sub(camera.position); const k = (.45 - camera.position.y) / _w.y, h = pan?.from ? view.pos : camera.position; return { x: h.x + _w.x * k, y: h.z + _w.z * k }; },
+    pick(px, py) { _v.set((px - rect.left) / rect.width * 2 - 1, 1 - (py - rect.top) / rect.height * 2, .5).unproject(camera); _w.copy(_v).sub(camera.position); const k = (.45 - camera.position.y) / _w.y, h = pan?.from ? zoom.home : camera.position; return { x: h.x + _w.x * k, y: h.z + _w.z * k }; },
     project(x, y, h = 0) { _v.set(x, h, y).project(camera); return { x: rect.left + (_v.x + 1) / 2 * cw, y: rect.top + (1 - _v.y) / 2 * ch }; },
+    /** 1: the whole arena. ZOOM: a quarter of it, about our own hull. */
+    get zoom() { return zoom.to; }, set zoom(z) { zoom.to = min(ZOOM, max(1, +z || 1)); },
     resize, setGore(b) { setGore(b); fx.setGore(b); goreOn = !!b; }, setShake(b) { shakeOn = !!b; fx.setShake(shakeOn); },
     setQuality(q) { if (q === quality) return; endPan(); quality = q; scale = LADDER[perf.step = 0]; perf.wait = 8; perf.lock = 0; perf.flat = false; perfReset(); fx.dispose(); fx = createFx(scene, q); fx.setShake(shakeOn); fx.setGore(goreOn); applyQuality(); if (mission) { const ms = mission, tl = tiles; clearEntities(); applyTheme(); mission = ms; tiles = tl; begin(); } resize(); },
     dispose() { if (job) job.it.return(); job = null; clearEntities(); if (arena) arena.dispose(); inRooms = false; dropKit(); if (things) things.dispose(); hintGeo?.dispose(); fx.dispose(); if (post) post.dispose(); tex.grime.dispose(); for (const k in seals) seals[k].dispose(); sealMat.dispose(); seal.dispose(); cloths.dispose(); depthOnly.dispose(); freeShadows(); renderer.dispose(); },

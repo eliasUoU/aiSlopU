@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 
 const coarse = () => { try { return matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; } catch { return false; } };
 let device = coarse() ? 'touch' : 'keys';            // 'keys' | 'pad' | 'touch'
-const deviceSubs = new Set(), pauseSubs = new Set(), mapSubs = new Set();
+const deviceSubs = new Set(), pauseSubs = new Set(), mapSubs = new Set(), zoomSubs = new Set();
 const stamp = () => { document.documentElement.dataset.device = device; };
 function setDevice(d) { if (d === device) return; device = d; stamp(); for (const f of deviceSubs) f(d); }
 stamp();
@@ -36,7 +36,29 @@ const KEYS = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const FIRE_BTN = [7, 5, 0], MINE_BTN = [6, 2], SKILL_BTN = [4, 1], PAUSE_BTN = 9, MAP_BTN = 8;
+/** What the buttons of a pad do unless told otherwise: numbers of the standard layout. */
+export const PAD_DEFAULT = Object.freeze({ fire: [7, 5, 0], mine: [6, 2], skill: [4, 1], zoom: [11], map: [8], pause: [9] });
+export const PAD_ACTIONS = Object.keys(PAD_DEFAULT);
+const XBOX = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start', 'Left stick click', 'Right stick click', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home'];
+const SONY = ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Share', 'Options', 'L3', 'R3', ...XBOX.slice(12, 16), 'PS'];
+/** The name of a button on the pad that is plugged in. */
+export const padName = i => (/054c|playstation|dualshock|dualsense|wireless controller/i.test(readPad()?.id ?? '') ? SONY : XBOX)[i] ?? 'Button ' + (i + 1);
+/** A stored mapping, or whatever claims to be one, made whole: every action has a button, no button does two things. */
+export function cleanPadMap(m) {
+  const used = new Set(), out = {};
+  for (const a of PAD_ACTIONS) out[a] = (Array.isArray(m?.[a]) ? m[a] : PAD_DEFAULT[a]).filter(i => Number.isInteger(i) && i >= 0 && i < 32 && !used.has(i) && used.add(i)).slice(0, 3);
+  for (const a of PAD_ACTIONS) if (!out[a].length) return m === PAD_DEFAULT ? out : cleanPadMap(PAD_DEFAULT);
+  return out;
+}
+/** The mapping with one button given to an action. Whatever it did before gets the button that this frees, if it would be left with none. */
+export function bindPad(m, action, button) {
+  const out = cleanPadMap(m), old = out[action], from = PAD_ACTIONS.find(a => a !== action && out[a].includes(button));
+  out[action] = [button];
+  if (from) { out[from] = out[from].filter(i => i !== button); if (!out[from].length) out[from] = [old.find(i => i !== button)]; }
+  return out;
+}
+let padMap = cleanPadMap(PAD_DEFAULT), padSwap = false;
+export function setPadMap(m, swap = false) { padMap = cleanPadMap(m ?? PAD_DEFAULT); padSwap = !!swap; }
 const typing = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
 export function createInput(canvas, getAimOrigin) {
@@ -143,17 +165,19 @@ export function createInput(canvas, getAimOrigin) {
     // buttons already held when play (re)starts are ignored until let go
     for (const i of padMuted) if (!down[i]) padMuted.delete(i);
     const on = i => down[i] && !padMuted.has(i), edge = i => on(i) && !padPrev[i];
-    let x = p.axes[0] || 0, y = p.axes[1] || 0, m = Math.hypot(x, y);
+    const L0 = padSwap ? 2 : 0, R0 = 2 - L0, taken = i => PAD_ACTIONS.some(a => padMap[a].includes(i));
+    let x = p.axes[L0] || 0, y = p.axes[L0 + 1] || 0, m = Math.hypot(x, y);
     if (m > DEAD) { const k = Math.min(1, (m - DEAD) / (0.95 - DEAD)) / m; out.mx = x * k; out.my = y * k; }
-    if (on(14)) out.mx = -1; if (on(15)) out.mx = 1; if (on(12)) out.my = -1; if (on(13)) out.my = 1;
-    x = p.axes[2] || 0; y = p.axes[3] || 0;
+    const way = i => on(i) && !taken(i);                         // the D-pad drives, but for what has been given another job
+    if (way(14)) out.mx = -1; if (way(15)) out.mx = 1; if (way(12)) out.my = -1; if (way(13)) out.my = 1;
+    x = p.axes[R0] || 0; y = p.axes[R0 + 1] || 0;
     m = Math.hypot(x, y); if (m > AIM_DEAD) { aim = Math.atan2(y, x); aimed = true; reach = Math.min(1, m); }
-    if (FIRE_BTN.some(on)) out.fire = true;
-    if (MINE_BTN.some(edge)) out.mine = true;
-    if (SKILL_BTN.some(edge)) out.skill = true;
-    const pause = edge(PAUSE_BTN), map = edge(MAP_BTN);
+    if (padMap.fire.some(on)) out.fire = true;
+    if (padMap.mine.some(edge)) out.mine = true;
+    if (padMap.skill.some(edge)) out.skill = true;
+    const pause = padMap.pause.some(edge), map = padMap.map.some(edge), zoom = padMap.zoom.some(edge);
     padPrev = down;
-    if (pause) requestPause(); else if (map) for (const f of mapSubs) f();
+    if (pause) requestPause(); else if (map) for (const f of mapSubs) f(); else if (zoom) for (const f of zoomSubs) f();
   }
 
   let shown = '';
@@ -173,6 +197,8 @@ export function createInput(canvas, getAimOrigin) {
     },
     /** cb fires on Esc, P, Start or the HUD's pause button, and only while enabled (the HUD button always). */
     onPause(cb) { pauseSubs.add(cb); return () => pauseSubs.delete(cb); },
+    /** cb fires on the pad's zoom button, while enabled. */
+    onZoom(cb) { zoomSubs.add(cb); return () => zoomSubs.delete(cb); },
     /** cb fires on M, Tab or the pad's select button, while enabled. */
     onMap(cb) { mapSubs.add(cb); return () => mapSubs.delete(cb); },
     /** mine, skill, and a fire press shorter than a step, are consumed by the read that reports them. */

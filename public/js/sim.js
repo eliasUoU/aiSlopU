@@ -1,7 +1,6 @@
 // Gravetread simulation. Pure JS: no DOM, no three. See dev/CONTRACT.md.
 import {
-  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE, RAM,
-} from './const.js';
+  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE, RAM, LEVELS } from './const.js';
 import { PASSIVES } from './items.js';
 import { statsOf, statsFor, cleanLoadout, fanOf, mulberry, relic, take, copiesOf, ARMS_MOST, IDX, NO_RELICS } from './rogue.js';
 import { reveal } from './loot.js';
@@ -13,7 +12,7 @@ export const SNAP_LIMIT = 3400;
 const FOE_GRACE = 1.2;       // seconds before a hatched foe may fire
 const OPEN_GRACE = 3.3;      // the same for foes that were there when the mission began
 // Co-op, per extra player: tougher bosses, slightly faster reloads, and more walking foes.
-const CREW_HP = 0.65, CREW_HASTE = 0.15, CREW_FOES = 1.2;
+const CREW_HP = 0.65, CREW_HASTE = 0.15;
 const CREW_PUSH = 0.08; // and quicker shells
 const MERCY = 0.25;
 const MITE_BLAST = 1.1;
@@ -32,7 +31,7 @@ const HEAT = 0.32;          // foes at the bottom reload this much faster and sh
 const HUSH = 0.5;            // Martyr: how fast foes and their shells run while time is slowed
 const FIRE_KILL = 0.3;       // seconds in a flame that make one hit
 const KINDLE_S = 0.35, BURN_S = 1.2, SPREAD_S = 0.75, NEAR_COAL = 0.25; // crates: flame until one catches, how long it burns, when it lights those it touches, reach of coals on the floor
-const MUD = 0.6;             // speed left in shallow water, deep mud, snow or sand
+const MUD = 0.6;             // speed left in deep mud, snow, sand or ash
 const GRIP = 2.2, FOE_GRIP = 5; // how quickly a hull on ice comes round to where it is steered (1/s)
 const BELL_R = 4, BELL_S = 1.6; // Widow Bell: reach and seconds of stun
 const HOOK_V = 7, HOOK_S = 0.9; // Gaff: how fast and how long it drags
@@ -99,13 +98,16 @@ function makeTank(g, id, k, slot, name, x, y, a) {
  * things, got (group -> slots served), shaft {x,y}|null, peace (no fight), visit }. mission may add deep (loops done), hp (factor on boss hp), grace (s).
  * loot = what hides in crates (js/loot.js) and spent = the cells among them that were broken before: those stay open. things = what lies on the floor of a campaign mission.
  * ff = false: nothing from another player harms a player, and shells of the crew fly through each other and through its hulls.
+ * ff = 'full': sides no longer count. Every shell, flame and blast harms whoever it meets, foes among themselves and the crew too.
+ * level = index into LEVELS. It has to stay the same while a mission is tried again, or skipFoes means other foes.
  */
-export function createGame({ mission, players = [], skipFoes = [], seed = 1, delve = null, loot = null, spent = [], things = [], ff = true }) {
+export function createGame({ mission, players = [], skipFoes = [], seed = 1, delve = null, loot = null, spent = [], things = [], ff = true, level = 1 }) {
+  const hard = LEVELS[level] ?? LEVELS[1];
   const g = {
     t: 0, mission, w: GRID_W, h: GRID_H, tiles: new Array(GRID_W * GRID_H).fill('.'), tileRev: 0,
     tanks: [], shells: [], mines: [], lobs: [], marks: [], powder: [], embers: [], kindling: {}, burning: [], events: [], over: null, overT: 0, rng: mulberry(seed),
     nextId: 1, nextHatch: 0, crew: Math.max(1, Math.min(4, players.length)), haste: 1, push: 1, shroud: 0, hush: 0, hushCd: 0,
-    grace: mission.grace ?? OPEN_GRACE, ff, loot: new Map(), spent: [], things: null, taken: [], got: {},
+    grace: mission.grace ?? OPEN_GRACE, ff, wits: hard.wits, loot: new Map(), spent: [], things: null, taken: [], got: {},
   };
   if (loot) { g.things = things; for (const l of loot) if (!spent.includes(l.i)) g.loot.set(l.i, l); }
   if (delve) Object.assign(g, { bank: delve.bank, doors: { ...delve.doors }, things: delve.things ?? [], got: delve.got ?? {}, shaft: delve.shaft ?? null, peace: !!delve.peace, visit: delve.visit ?? 1, exit: null, doorT: 0 });
@@ -139,13 +141,15 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
   g.haste = (1 - CREW_HASTE * (g.crew - 1)) * (1 - HEAT * depth) * (1 + 0.07 * chill) / (1 + hurry);
   if (mission.deep) { const q = Math.min(6, mission.deep); g.push *= 1 + 0.08 * q; g.haste *= 0.9 ** q; } // further down than the bottom
   if (mission.haste) g.haste *= mission.haste;
-  reinforce(g, foes, Object.values(spawns));
+  g.push *= hard.push; g.haste *= hard.haste;
+  thin(foes, hard.foes);
+  reinforce(g, foes, Object.values(spawns), hard);
   const skip = new Set(skipFoes);
   foes.forEach((f, n) => {
     const id = 'e' + n;
     if (skip.has(id)) return;
     const t = makeTank(g, id, f.k, -1, FOES[f.k].name, f.x, f.y, facing(f.x, f.y));
-    if (FOES[f.k].boss) t.hp = t.maxHp = Math.round(t.maxHp * (mission.hp ?? 1) * (1 + CREW_HP * (g.crew - 1)));
+    if (FOES[f.k].boss) t.hp = t.maxHp = Math.round(t.maxHp * (mission.hp ?? 1) * hard.hp * (1 + CREW_HP * (g.crew - 1)));
     settle(g, t);
     t.cd = g.grace + g.shroud + g.rng() * 0.8 - (f.k === 'm' ? RAM.early : 0);
     g.tanks.push(t);
@@ -170,11 +174,20 @@ export function equip(g, t, load) {
   for (const i of st.pairs) if (!load.k?.includes(i)) { (load.k ??= []).push(i); g.events.push({ e: 'pair', id: t.id, slot: t.slot, i }); }
 }
 
-/** Co-op and the deeper missions: walking foes of the map bring company, listed after the map's own so ids stay put across retries. */
-function reinforce(g, foes, spawns) {
+/** An easy fight leaves some of the map's foes out: always one of those there are most of, never a boss, never the last of all. */
+function thin(foes, share) {
+  for (let n = foes.length - Math.max(1, Math.round(foes.length * share)); n > 0; n--) {
+    const many = {}; for (const f of foes) if (!FOES[f.k].boss) many[f.k] = (many[f.k] ?? 0) + 1;
+    const k = Object.keys(many).sort((a, b) => many[b] - many[a])[0]; if (!k) return;
+    foes.splice(foes.findLastIndex((f) => f.k === k), 1);
+  }
+}
+
+/** Co-op, the harder levels and the deeper missions: walking foes of the map bring company, listed after the map's own so ids stay put across retries. */
+function reinforce(g, foes, spawns, hard) {
   const own = foes.length, walkers = foes.filter((f) => { const d = FOES[f.k]; return d.speed && !d.boss && !d.brood && !d.small && !d.home; }); // a crew gets company, not a swarm of Branders
   const id = g.bank ? 0 : g.mission.id ?? 1, deep = foes.some((f) => FOES[f.k].boss) ? 0 : DEEP_FOES.filter((m) => id >= m).length;
-  const want = Math.min(MAX_FOES - 1 - own, deep + Math.ceil((g.crew - 1) * Math.max(1, own * CREW_FOES)));
+  const want = Math.min(MAX_FOES - 1 - own, deep + (own > 1 ? Math.round(own * Math.max(0, hard.foes - 1)) : 0) + Math.ceil((g.crew - 1) * Math.max(1, own * hard.crew)));
   for (let n = 0; n < want && walkers.length; n++) {
     const f = walkers[(n * 2 + (n >= walkers.length / 2 ? 1 : 0)) % walkers.length];
     // Flood from the original over open floor to the first cell with elbow room, well away from the crew.
@@ -638,9 +651,9 @@ function flyShell(g, s, dt) {
         }
       }
       const own = tank.id === s.owner;
-      const harms = own ? !FOES[tank.k]?.boss : isP(tank.id) !== isP(s.owner);
-      if (harms && !own && s.vol) s.vol.hit = true;
-      if (harms && !own && s.hook) { catchFoe(g, tank, s); return endShell(g, s, false); }
+      const harms = own ? !FOES[tank.k]?.boss : against(g, s.owner, tank.id), foe = isP(tank.id) !== isP(s.owner);
+      if (foe && s.vol) s.vol.hit = true;
+      if (foe && s.hook) { catchFoe(g, tank, s); return endShell(g, s, false); }
       if (harms && !own && s.sting) { sting(g, tank, s); return endShell(g, s, true); }
       const did = harms && hurt(g, tank, (s.dmg || 1) + (tank.maxHp > 1 ? s.heavy || 0 : 0), s.owner, s.turned);
       if (harms && !own && s.through) { (s.past ??= []).push(tank.id); continue; }
@@ -718,10 +731,10 @@ function tickChains(g) {
     const { a, b } = l, snap = () => { a.link = b.link = null; };
     if (a.dead || b.dead || a.turned || b.turned) { snap(); continue; }
     const dx = b.x - a.x, dy = b.y - a.y, dd = dx * dx + dy * dy || 1, off = (x, y) => { const u = clamp(((x - a.x) * dx + (y - a.y) * dy) / dd, 0, 1); return Math.hypot(a.x + dx * u - x, a.y + dy * u - y); };
-    if (l.guard) for (const q of g.shells) if (!q.dead && !isP(q.owner) && off(q.x, q.y) < 0.22) { endShell(g, q, true); if (a.vol) a.vol.hit = true; }
+    if (l.guard) for (const q of g.shells) if (!q.dead && against(g, q.owner, a.owner) && off(q.x, q.y) < 0.22) { endShell(g, q, true); if (a.vol) a.vol.hit = true; }
     for (const t of g.tanks) {
-      if (!t.alive || t.k === 'p' || gone(t) || l.past.includes(t.id) || off(t.x, t.y) > t.r + 0.04) continue;
-      l.past.push(t.id); if (a.vol) a.vol.hit = true;
+      if (!t.alive || !against(g, a.owner, t.id) || gone(t) || l.past.includes(t.id) || off(t.x, t.y) > t.r + 0.04) continue;
+      l.past.push(t.id); if (a.vol && t.k !== 'p') a.vol.hit = true;
       hurt(g, t, a.dmg + (t.maxHp > 1 ? a.heavy || 0 : 0), a.owner);
       if (--l.left <= 0) { snap(); break; }
     }
@@ -762,7 +775,7 @@ function turnedAway(g, t, s) {
   const from = wrapAngle(Math.atan2(s.y - t.y, s.x - t.x) - t.a), clang = () => g.events.push({ e: 'clang', x: s.x, y: s.y, a: Math.atan2(s.vy, s.vx), plate: 3 });
   if (doing(t, 1) && Math.abs(from) < 1.1) { clang(); endShell(g, s, true); return true; }
   const w = armOf(t, 'warden');
-  if (w >= 0 && t.wait[w] <= 0 && !isP(s.owner) && Math.abs(wrapAngle(from + t.a - t.ward)) < WARD_ARC) { clang(); used(g, t, w, s.x, s.y); endShell(g, s, true); return true; }
+  if (w >= 0 && t.wait[w] <= 0 && against(g, s.owner, t.id) && Math.abs(wrapAngle(from + t.a - t.ward)) < WARD_ARC) { clang(); used(g, t, w, s.x, s.y); endShell(g, s, true); return true; }
   const i = armOf(t, 'mirror');
   if (i < 0 || t.wait[i] > 0 || Math.abs(from) < PI - 0.85) return false;
   const nx = (s.x - t.x) / t.r, ny = (s.y - t.y) / t.r, l = Math.hypot(nx, ny) || 1, v = Math.hypot(s.vx, s.vy) || 1, vn = Math.min(0, (s.vx * nx + s.vy * ny) / l);
@@ -834,6 +847,8 @@ function tickPowder(g, dt) {
 }
 /** Friendly fire is off, and these two are different players. */
 const spared = (g, a, b) => g.ff === false && a !== b && isP(a) && isP(b);
+/** May what `by` fired harm `id`? The other side always; with full friendly fire anyone but the one who fired. */
+const against = (g, by, id) => isP(by) !== isP(id) || (g.ff === 'full' && by !== id);
 function hurt(g, t, dmg, by, banked = false) {
   if (!t.alive || t.mercy > 0 || gone(t) || (t.k === 'p' && g.over === 'win')) return false;
   if (t.k === 'p') { t.calm = 0; t.hits++; }
@@ -880,7 +895,7 @@ function cheatDeath(g, t) {
   if (t.k !== 'p') return false;
   const ready = (key) => relic(t, key) && !t.load.s?.includes(IDX[key]);
   if (ready('saint')) { spendItem(g, t, IDX.saint, relic(t, 'saint') > 1); t.armor = 1 + Math.min(1, statsOf(t).maxArmor); return true; } // one of them goes with this hit
-  if (g.crew === 1 && ready('lantern')) { spendItem(g, t, IDX.lantern, relic(t, 'lantern') > 1); return true; }
+  if (ready('lantern')) { spendItem(g, t, IDX.lantern, relic(t, 'lantern') > 1); return true; }
   return false;
 }
 function survived(g, t) {
@@ -929,7 +944,7 @@ export function blast(g, x, y, r = BLAST_R, owner = '', dmg = 2, { extra = 0, wi
     if (!t.alive || Math.hypot(t.x - x, t.y - y) > r + (mild ? t.r - 0.2 : t.r > TANK_R ? t.r - TANK_R : 0)) continue;
     if (shot && Math.hypot(t.x - x, t.y - y) > t.r + 0.1 * r) continue;   // the mortar's bomb has to come down on the hull; crates and mines feel the whole blast
     if (t.id === owner && FOES[t.k]?.boss) continue;
-    if (mild && owner && isP(t.id) === isP(owner)) continue;
+    if (mild && owner && !against(g, owner, t.id)) continue;
     if (isP(from) && (spared(g, t.id, from) || spared(g, t.id, owner))) continue;
     if (hurt(g, t, dmg + (t.maxHp > 1 ? extra : 0), owner, banked)) hits++;
   }
@@ -1005,7 +1020,7 @@ export function flame(g, { x, y, a, r = 2.4, arc = 0.4, owner = '', id = owner }
   if (g.t - f.ev > 0.095) { f.ev = g.t; g.events.push({ e: 'flame', x, y, a, r, k: g.tanks.find((t) => t.id === id)?.k ?? 'l', id }); }
   let hits = 0;
   for (const t of g.tanks) {
-    if (!t.alive || gone(t) || t.id === id || isP(t.id) === isP(owner)) continue;
+    if (!t.alive || gone(t) || t.id === id || !against(g, owner, t.id) || spared(g, t.id, owner)) continue;
     const dx = t.x - x, dy = t.y - y, d = Math.hypot(dx, dy);
     if (d > r + t.r * 0.6 || (d > t.r && Math.abs(wrapAngle(Math.atan2(dy, dx) - a)) > arc + Math.asin(Math.min(1, t.r * 0.6 / d))) || !canSee(g, x, y, t.x, t.y)) continue;
     if (scorch(g, t, lit, owner)) hits++;
@@ -1181,7 +1196,7 @@ function winding(g, t, st, on, dt) {
 function nervous(g, t, st) {
   if (!st.nerve) return;
   for (const s of g.shells) {
-    if (s.dead || s.scared === t.id || isP(s.owner)) continue;
+    if (s.dead || s.scared === t.id || !against(g, s.owner, t.id)) continue;
     const dx = t.x - s.x, dy = t.y - s.y;
     if (dx * s.vx + dy * s.vy > 0 || Math.hypot(dx, dy) > t.r + SHELL_R + st.nerve) continue;
     s.scared = t.id; t.cd = 0; if (st.nerveSpare) addSpare(t, st.nerveSpare);
@@ -1217,7 +1232,7 @@ function tickEmbers(g, dt) {
   if (!g.embers.length) return;
   for (const e of g.embers) {
     e.t -= dt;
-    for (const t of g.tanks) if (t.alive && t.k !== 'p' && Math.hypot(t.x - e.x, t.y - e.y) < t.r + 0.2) scorch(g, t, dt * (e.hot || 1), e.owner);
+    for (const t of g.tanks) if (t.alive && against(g, e.owner, t.id) && Math.hypot(t.x - e.x, t.y - e.y) < t.r + 0.2) scorch(g, t, dt * (e.hot || 1), e.owner);
     for (let y = Math.floor(e.y - NEAR_COAL); y <= Math.floor(e.y + NEAR_COAL); y++) for (let x = Math.floor(e.x - NEAR_COAL); x <= Math.floor(e.x + NEAR_COAL); x++) if (x >= 0 && y >= 0 && x < g.w && y < g.h) heatCrate(g, y * g.w + x, dt);
   }
   g.embers = g.embers.filter((e) => e.t > 0);
@@ -1248,8 +1263,8 @@ function used(g, t, n, x, y) {
   g.events.push({ e: 'pas', x, y, a: Math.atan2(y - t.y, x - t.x), k: t.p[n], id: t.id });
 }
 /** Would this shell hurt t soon? */
-function closing(s, t, reach, miss) {
-  if (s.dead || (isP(s.owner) && !(s.owner === t.id && s.turned))) return false;
+function closing(g, s, t, reach, miss) {
+  if (s.dead || (!against(g, s.owner, t.id) && !(s.owner === t.id && s.turned))) return false;
   const dx = t.x - s.x, dy = t.y - s.y, d = Math.hypot(dx, dy), v = Math.hypot(s.vx, s.vy) || 1;
   return d < reach && dx * s.vx + dy * s.vy > 0 && Math.abs(dx * s.vy - dy * s.vx) / v < miss;
 }
@@ -1257,7 +1272,7 @@ function closing(s, t, reach, miss) {
 function guard(g, t, copies, dt) {
   let best = 1.6, to = null;
   for (const s of g.shells) {
-    if (s.dead || s.dog || isP(s.owner)) continue;
+    if (s.dead || s.dog || !against(g, s.owner, t.id)) continue;
     const dx = t.x - s.x, dy = t.y - s.y, v = Math.hypot(s.vx, s.vy) || 1, d = Math.hypot(dx, dy);
     if (dx * s.vx + dy * s.vy <= 0 || Math.abs(dx * s.vy - dy * s.vx) / v > 0.9 || d / v > best) continue;
     best = d / v; to = Math.atan2(-dy, -dx);
@@ -1269,7 +1284,7 @@ export const sawAt = (g, t) => { const a = g.t * SPINDLE.v + t.slot * PI / 2; re
 const ARM = { // each is called while its wait is over, and returns true or a point when it went off
   rattle(g, t) {
     let s = null, best = 9;
-    for (const q of g.shells) if (closing(q, t, 3.2, 0.8)) { const d = Math.hypot(q.x - t.x, q.y - t.y); if (d < best) { best = d; s = q; } }
+    for (const q of g.shells) if (closing(g, q, t, 3.2, 0.8)) { const d = Math.hypot(q.x - t.x, q.y - t.y); if (d < best) { best = d; s = q; } }
     if (s) { endShell(g, s, true); return s; }
     const m = g.tanks.find((o) => o.alive && FOES[o.k]?.small && Math.hypot(o.x - t.x, o.y - t.y) < 3 && canSee(g, t.x, t.y, o.x, o.y));
     return m && hurt(g, m, 9, t.id) && m;
@@ -1285,11 +1300,11 @@ const ARM = { // each is called while its wait is over, and returns true or a po
     return false; // told already
   },
   bellows(g, t) {
-    if (!g.shells.some((s) => closing(s, t, 2.4, 0.9))) return false;
+    if (!g.shells.some((s) => closing(g, s, t, 2.4, 0.9))) return false;
     const gale = !!statsOf(t).pair.gale;
     for (const s of g.shells) {
       const dx = s.x - t.x, dy = s.y - t.y, d = Math.hypot(dx, dy) || 1;
-      if (s.dead || d > 2.8 || (isP(s.owner) && !(s.owner === t.id && s.turned))) continue;
+      if (s.dead || d > 2.8 || (!against(g, s.owner, t.id) && !(s.owner === t.id && s.turned))) continue;
       const o = gale && g.tanks.find((q) => q.id === s.owner && q.alive && q !== t), ox = o ? o.x - s.x : dx, oy = o ? o.y - s.y : dy, l = Math.hypot(ox, oy) || 1;
       turnShell(g, s, ox / l, oy / l, t, gale);
     }
@@ -1335,7 +1350,7 @@ const ARM = { // each is called while its wait is over, and returns true or a po
   spindle(g, t) {
     const at = sawAt(g, t);
     if (!canSee(g, t.x, t.y, at.x, at.y)) return false;
-    for (const s of g.shells) if (!s.dead && !isP(s.owner) && Math.hypot(s.x - at.x, s.y - at.y) < 0.36) { endShell(g, s, true); return at; }
+    for (const s of g.shells) if (!s.dead && against(g, s.owner, t.id) && Math.hypot(s.x - at.x, s.y - at.y) < 0.36) { endShell(g, s, true); return at; }
     const f = g.tanks.find((q) => q.alive && q.k !== 'p' && q.maxHp === 1 && Math.hypot(q.x - at.x, q.y - at.y) < q.r + 0.16);
     return !!f && snuff(g, f, 1, t.id) && at;
   },
@@ -1355,7 +1370,7 @@ function tickArms(g, t, st, dt) {
   if (st.pair.harrow && Math.hypot(t.vx, t.vy) > 0.5) for (const f of g.tanks) if (f.alive && FOES[f.k]?.small && Math.hypot(f.x - t.x, f.y - t.y) < t.r + f.r + 0.12) hurt(g, f, 9, t.id);
   if (st.pair.martyr && !t.armor && g.hushCd <= 0) for (const s of g.shells) {
     const dx = t.x - s.x, dy = t.y - s.y;
-    if (isP(s.owner) || s.dead || dx * s.vx + dy * s.vy > 0 || Math.hypot(dx, dy) > t.r + 0.5) continue;
+    if (!against(g, s.owner, t.id) || s.dead || dx * s.vx + dy * s.vy > 0 || Math.hypot(dx, dy) > t.r + 0.5) continue;
     g.hush = 1; g.hushCd = 5; g.events.push({ e: 'toll', x: t.x, y: t.y, k: 'p' }); break;
   }
 }
@@ -1363,7 +1378,7 @@ function tickArms(g, t, st, dt) {
 function swing(g, t, dt) {
   t.spin -= dt; t.spinA += FLAIL_V * dt;
   const x = t.x + Math.cos(t.spinA) * FLAIL_R, y = t.y + Math.sin(t.spinA) * FLAIL_R, cx = Math.floor(x), cy = Math.floor(y);
-  for (const s of g.shells) if (!s.dead && !isP(s.owner) && Math.hypot(s.x - x, s.y - y) < 0.35) endShell(g, s, true);
+  for (const s of g.shells) if (!s.dead && against(g, s.owner, t.id) && Math.hypot(s.x - x, s.y - y) < 0.35) endShell(g, s, true);
   for (const f of g.tanks) if (f.alive && f.k !== 'p' && Math.hypot(f.x - x, f.y - y) < f.r + 0.2) snuff(g, f, 1, t.id);
   if (cx >= 0 && cy >= 0 && cx < g.w && cy < g.h && g.tiles[cy * g.w + cx] === 'x') breakCrate(g, cy * g.w + cx, t.id);
 }
@@ -1663,7 +1678,7 @@ const PICKS = ['w', 'p', 'r', 'armor', 'spare', 'scrap', 'key', 'life'];
 const EV = [ // order is the wire format; 'k:n' = field k written with codec n
   ['fire', 'x', 'y', 'a', 'k', 'id', 'w'], ['bounce', 'x', 'y', 'k', 'w'], ['fizzle', 'x', 'y', 'w'], ['mine', 'x', 'y', 'k'],
   ['beep', 'x', 'y'], ['boom', 'x', 'y', 'r'], ['crate', 'x', 'y', 'i'], ['hit', 'x', 'y', 'id', 'k', 'hp'],
-  ['die', 'x', 'y', 'id', 'k', 'slot', 'by'], ['clang', 'x', 'y', 'a', 'plate'], ['toll', 'x', 'y', 'k'],
+  ['die', 'x', 'y', 'id', 'k', 'slot', 'by', 'say:n'], ['clang', 'x', 'y', 'a', 'plate'], ['toll', 'x', 'y', 'k'],
   ['phase', 'id', 'phase', 'x', 'y'], ['hatch', 'x', 'y'], ['win'], ['lose'],
   ['skill', 'x', 'y', 'a', 'k:n', 'id', 'slot'], ['pas', 'x', 'y', 'a', 'k:n', 'id'], ['pair', 'id', 'slot', 'i'], ['mark', 'x', 'y', 'r', 't'],
   ['flame', 'x', 'y', 'a', 'r', 'k', 'id'], ['lob', 'x', 'y', 'x2:x', 'y2:y', 't', 'k'], ['pull', 'x', 'y', 'x2:x', 'y2:y', 'id'],

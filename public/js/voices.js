@@ -11,6 +11,25 @@ export const VOICES = {
   dune: { lang: 'ar', lines: [['نار! اخرجوا! اخرجوا من هنا!', 'Fire! Get out! Get out of here!', 'fire'], ['أنا أحترق! ساعدوني... أنا أحترق!', 'I\'m burning! Help me... I\'m burning!', 'fire'], ['الباب! لا يُفتح! لا يُفتح!', 'The hatch! It won\'t open! It won\'t open!', 'hatch'], ['عيناي! لا أرى... لا أرى شيئًا!', 'My eyes! I can\'t see... can\'t see anything!', 'blind'], ['أمي... أمي، أرجوكِ... أمي...', 'Mama... mama, please... mama...', 'mother'], ['هواء... لا أستطيع... لا أستطيع التنفس!', 'Air... I can\'t... I can\'t breathe!', 'air'], ['لا، لا، لا! لا تتركوني أموت!', 'No, no, no! Don\'t let me die!', 'nodie'], ['رجلي! آه، رجلي!', 'My leg! Ah, my leg!', 'leg'], ['آآآه!', '(a scream)', 'scream'], ['(سعال)', '(coughing)', 'cough'], ['(أنين)', '(groaning)', 'groan']] },
   pyre: { lang: 'la', lines: [['Ignis! Exite, exite!', 'Fire! Get out, get out!', 'fire'], ['Ardeo! Ardeo! Adiuvate me!', 'I\'m burning! I\'m burning! Help me!', 'fire'], ['Porta clausa est! Aperite, aperite!', 'The hatch is shut! Open it, open it!', 'hatch'], ['Oculi mei! Nihil video... nihil!', 'My eyes! I see nothing... nothing!', 'blind'], ['Mater... mater mea... mater...', 'Mother... my mother... mother...', 'mother'], ['Non possum... spirare non possum!', 'I can\'t... I can\'t breathe!', 'air'], ['Nolo mori! Nolo... nolo mori!', 'I don\'t want to die! I don\'t... I don\'t want to die!', 'nodie'], ['Crus meum! Ah, crus meum!', 'My leg! Ah, my leg!', 'leg'], ['Aaaah!', '(a scream)', 'scream'], ['(tussis)', '(coughing)', 'cough'], ['(gemitus)', '(groaning)', 'groan']] },
 };
+/** How long each line takes, in seconds: whoever deals the lines out need not hear them. */
+const SECS = {
+  trench: [2.7, 2.5, 2.3, 2.2, 2.4, 1.9, 2.6, 2.1, 1.6, 1.2, 1.7], rime: [2.3, 2.2, 2.7, 3, 2.6, 1.9, 1.6, 2.3, 2.4, 0.9, 1.4], tide: [2.4, 2.4, 1.8, 1.8, 1.5, 1.6, 2.8, 2.3, 2.4, 0.8, 2],
+  dune: [2.4, 2.9, 2.6, 2.8, 2, 3, 3, 1.6, 2.3, 1.1, 1.2], pyre: [2.2, 2.4, 2.9, 2.3, 2, 2.3, 1.8, 2.4, 1.3, 1.6, 1.6],
+};
+const MUTE = 'jhm';                              // nobody in a mite or a Brander; what sits in a Shade has no words
+/**
+ * One for a whole crew, on the machine that runs the rules: deals the lines out, so that everybody hears the same one. cue(biome, kind, t, force) for each
+ * death, t in seconds; returns the number of the line from 1 on, or 0 for none. It goes out with the event as `say`, and say() is told of it.
+ */
+export function createCues(random = Math.random) {
+  const bags = {}, last = {}; let freeAt = -1e9, owed = true;
+  return { cue(key, kind, t, force = false) {
+    const n = SECS[key]?.length; if (!n || MUTE.includes(kind)) return 0;
+    if (!force && (t < freeAt + GAP || (!owed && random() < QUIET))) { owed = true; return 0; }
+    let bag = bags[key]; if (!bag?.length) { bag = bags[key] = Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; } if (bag[n - 1] === last[key]) bag.reverse(); }
+    const i = last[key] = bag.pop(); owed = false; freeAt = t + 0.35 + SECS[key][i]; return i + 1;
+  } };
+}
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export function createVoices(ctx, out, { base = 'voice/', random = Math.random } = {}) {
@@ -47,19 +66,20 @@ export function createVoices(ctx, out, { base = 'voice/', random = Math.random }
   }
   /** Call once for every death with a crew. kind = the foe's letter (bigger hulls sound a little lower, light ones higher).
    *  pan -1..1, muffle 0..1 (0 = near, 1 = far or buried), delay = seconds from now. force = this one must be heard (a boss, the last foe):
-   *  no chance, no gap, and it cuts off a line still being spoken. */
-  function say(key, kind, { pan = 0, muffle = 0, delay = 0, force = false } = {}) {
-    if (kind === 'j' || kind === 'h') return false;                      // nobody in a mite; what sits in a Shade has no words
+   *  no chance, no gap, and it cuts off a line still being spoken. line = the very line, from 1 on, as dealt out by createCues for the whole crew. */
+  function say(key, kind, { pan = 0, muffle = 0, delay = 0, force = false, line = 0 } = {}) {
+    if (kind === 'j' || kind === 'h') return false;
     try {
       const clips = banks[key]?.clips, c = ctx.currentTime, t = c + Math.max(0, delay);
       if (!on || !level || !clips?.some(Boolean) || (ctx.state === 'suspended' && !ctx.startRendering)) return false;
-      if (!force) {
+      if (line && !clips[line - 1]) return false;
+      if (!force && !line) {
         if (t < freeAt + GAP) { owed = true; return false; }
         if (!owed && random() < QUIET) { owed = true; return false; }
       }
-      const i = draw(key, clips), s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      const i = line ? line - 1 : draw(key, clips), s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
       const m = clamp(+muffle || 0, 0, 1), open = 9000 * Math.pow(0.18, m), k = typeof kind === 'string' && kind.length === 1 ? kind : ' ';
-      s.buffer = clips[i]; s.playbackRate.value = ('fikvwyuz'.includes(k) ? 0.94 : 'cg'.includes(k) ? 1.05 : 1) * (0.985 + random() * 0.03);
+      s.buffer = clips[i]; s.playbackRate.value = ('fikvwyuz'.includes(k) ? 0.94 : 'cg'.includes(k) ? 1.05 : 1) * (line ? 0.985 + (line * 5 % 7) * 0.005 : 0.985 + random() * 0.03);
       f.type = 'lowpass'; f.Q.value = 0.5; g.gain.value = level * (VOICES[key].gain || 1) * (1 - 0.35 * m);
       f.frequency.setValueAtTime(open * 0.2, t); f.frequency.exponentialRampToValueAtTime(open, t + 0.09);           // the hatch bursts open on the first sound
       const chain = p ? [s, f, g, p, out] : [s, f, g, out]; if (p) p.pan.value = clamp(+pan || 0, -1, 1);

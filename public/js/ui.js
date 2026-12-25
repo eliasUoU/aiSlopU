@@ -1,9 +1,9 @@
 // All menus and the HUD, as DOM over the canvas. Knows nothing about the simulation.
-import { LIVERY, FOES, MAX_PLAYERS, CLASSES, BIOMES, MAX_COPIES } from './const.js';
+import { LIVERY, FOES, MAX_PLAYERS, CLASSES, BIOMES, MAX_COPIES, LEVELS } from './const.js';
 import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY, CREWS, textFor, badFor } from './items.js';
 import { statsFor, grade, take } from './rogue.js';
 import { icon } from './icons.js';
-import { currentDevice, readPad, requestPause } from './input.js';
+import { currentDevice, readPad, requestPause, PAD_ACTIONS, padName, cleanPadMap, bindPad } from './input.js';
 import { belowParts } from './below.js';
 
 // ---------- small helpers ----------
@@ -89,7 +89,7 @@ export function createUI(root, handlers = {}) {
   const call = (n, ...a) => { const f = handlers[n]; if (f) return f(...a); };
   const snd = n => call('uiSound', n);
 
-  const settings = Object.assign({ master: 0.8, music: 0.6, sfx: 0.8, quality: currentDevice() === 'touch' ? 'low' : 'high', shake: true, aimLine: true, gore: true }, store.get('settings', {}));
+  const settings = Object.assign({ master: 0.8, music: 0.6, sfx: 0.8, quality: currentDevice() === 'touch' ? 'low' : 'high', shake: true, aimLine: true, gore: true, allFire: false, level: 1 }, store.get('settings', {}));
   const met = new Set(store.get('met', []));
   const strings = v => new Set(Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
   const kept = store.get('record', {}), found = { w: strings(kept?.w), p: strings(kept?.p), r: strings(kept?.r), pairs: strings(kept?.pairs) };
@@ -130,7 +130,18 @@ export function createUI(root, handlers = {}) {
     const draw = () => { b.setAttribute('aria-checked', get()); b.lastChild.textContent = get() ? 'On' : 'Off'; }; draw();
     return Object.assign(h('div', { class: 'set' }, h('span', {}, label, h('small', {}, hint)), b), { redraw: draw });
   }
-  const FF_SAYS = 'On: the mines of comrades hurt you, their shells just stop at your hull. Off: nothing of theirs harms you, and their shells fly through. Your own ricochets and mines always hurt you.';
+  const ALL_FIRE = 'Enemy shots also hurt other enemies. Get them to shoot each other.';
+  const FF = [[false, 'Off', 'Nothing from a comrade harms you, and their shells fly through. Your own ricochets and mines still hurt you.'],
+    [true, 'On', 'The mines of comrades hurt you too. Their shells just stop at your hull.'],
+    ['full', 'Full', 'Every shot hurts whoever it hits: enemies shoot each other down, and comrades can too.']];
+  const LEVEL = LEVELS.map((l, i) => [i, l.name, l.text]), levelNow = v => LEVEL[v] || LEVEL[1];
+  const ffNow = v => FF.find(q => q[0] === v) || FF[1];
+  /** One of several, side by side, with a line on the one chosen. */
+  function choices(label, list, get, set) {
+    const bs = list.map(([v, name]) => h('button', { type: 'button', class: 'tab', onclick: () => { snd('move'); set(v); draw(); } }, name)), says = h('p', { class: 'ffsays', role: 'status' });
+    const draw = () => { list.forEach(([v, , text], i) => { const on = v === get(); bs[i].setAttribute('aria-pressed', on); if (on && says.textContent !== text) says.textContent = text; }); }; draw();
+    return Object.assign(h('div', { class: 'choices' }, h('span', { class: 'cap' }, label), h('div', { class: 'tabs modes', role: 'group', 'aria-label': label }, bs), says), { redraw: draw });
+  }
   const plate = (cls, title, onBack, ...body) => h('section', { class: 'plate ' + cls, 'aria-label': title },
     h('header', {}, onBack && h('button', { type: 'button', class: 'back', 'data-back': '', onclick: () => { snd('back'); onBack(); } }, cls === 'lobby' ? 'Leave' : 'Back'), h('h2', {}, title)), ...body);
   const paper = (cls, ...body) => h('section', { class: 'paper ' + cls }, h('div', { class: 'paper-in' }, ...body));
@@ -203,13 +214,33 @@ export function createUI(root, handlers = {}) {
   const B = belowParts({ h, btn, plate, paper, rule, lanterns, tally, carried, span, call });
 
   // ---------- screens opened from other screens ----------
+  const PAD_WORDS = { fire: ['Fire', ''], mine: ['Lay a mine', ''], skill: ['Ability', 'each crew has its own'], zoom: ['Zoom', 'closer, closest, whole arena'], map: ['Map', 'in The Long Below'], pause: ['Pause', ''] };
+  let listen = null;                                   // while a pad button is being chosen: gets it, and the menus stay deaf to the pad
   const subs = {
+    /** Which button of the pad does what. */
+    controller() {
+      const says = h('p', { class: 'picksays', role: 'status' }), rows = {}, save = () => { store.set('settings', settings); call('settings', { ...settings }); };
+      let on = '';
+      const draw = () => {
+        const m = cleanPadMap(settings.pad);
+        for (const a of PAD_ACTIONS) { const b = rows[a]; b.classList.toggle('waits', on === a); b.replaceChildren(...(on === a ? ['Press a button'] : m[a].map(i => h('kbd', {}, padName(i))))); b.setAttribute('aria-label', `${PAD_WORDS[a][0]}: ${on === a ? 'press a button' : m[a].map(padName).join(' or ')}`); }
+        says.textContent = on ? `Press the button for: ${PAD_WORDS[on][0]}. Esc cancels.` : readPad() ? 'Choose an action, then press the button you want for it.' : 'No controller found. Plug one in and press a button on it.';
+      };
+      const stop = () => { on = ''; listen = null; draw(); };
+      const ask = a => { if (on === a) return stop(); if (!readPad()) { snd('back'); return draw(); } on = a; snd('move'); listen = i => { settings.pad = bindPad(settings.pad, a, i); save(); snd('ok'); stop(); }; draw(); };
+      for (const a of PAD_ACTIONS) rows[a] = h('button', { type: 'button', class: 'bind', onclick: () => ask(a) });
+      const esc = e => { if (on && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); stop(); } }, seen = setInterval(() => { if (!on) draw(); }, 1000);
+      addEventListener('keydown', esc, true); draw();
+      return { el: plate('controller', 'Controller', () => openSub('settings'), h('div', { class: 'scroll' }, says, h('div', { class: 'binds' }, PAD_ACTIONS.map(a => h('div', { class: 'set' }, h('span', {}, PAD_WORDS[a][0], PAD_WORDS[a][1] && h('small', {}, PAD_WORDS[a][1])), rows[a]))),
+        toggle('Swap the sticks', 'Aim with the left one, drive with the right one.', () => !!settings.padSwap, v => { settings.padSwap = v; save(); }), btn('Back to the usual buttons', () => { delete settings.pad; settings.padSwap = false; save(); openSub('controller'); }, 'line', 'back'))),
+        focus: '.bind', dispose() { listen = null; clearInterval(seen); removeEventListener('keydown', esc, true); } };
+    },
     howto() {
       const body = h('div', { class: 'howto-keys' }), tabs = {};
       const k = (...a) => h('span', { class: 'keys' }, a.map(x => h('kbd', {}, x)));
       const SETS = {
-        keys: ['Keyboard', [['Drive', k('W', 'A', 'S', 'D'), 'or the arrow keys'], ['Aim', k('Mouse'), 'the turret follows the pointer'], ['Fire', k('Left click'), 'hold to keep firing'], ['Lay a mine', k('Right click'), 'or Space, or E'], ['Ability', k('Q'), 'or Shift; each crew has its own'], ['Map', k('M'), 'or Tab, in The Long Below'], ['Pause', k('Esc'), 'or P']]],
-        pad: ['Gamepad', [['Drive', k('Left stick'), 'or the D-pad'], ['Aim', k('Right stick'), 'the turret holds where you leave it'], ['Fire', k('RT'), 'or RB, or A'], ['Lay a mine', k('LT'), 'or X'], ['Ability', k('LB'), 'or B; each crew has its own'], ['Map', k('Select'), 'in The Long Below'], ['Pause', k('Start'), '']]],
+        keys: ['Keyboard', [['Drive', k('W', 'A', 'S', 'D'), 'or the arrow keys'], ['Aim', k('Mouse'), 'the turret follows the pointer'], ['Fire', k('Left click'), 'hold to keep firing'], ['Lay a mine', k('Right click'), 'or Space, or E'], ['Ability', k('Q'), 'or Shift; each crew has its own'], ['Zoom', k('Mouse wheel'), 'closer in, your hull stays in the middle'], ['Map', k('M'), 'or Tab, in The Long Below'], ['Pause', k('Esc'), 'or P']]],
+        pad: ['Gamepad', [['Drive', k(settings.padSwap ? 'Right stick' : 'Left stick'), 'or the D-pad'], ['Aim', k(settings.padSwap ? 'Left stick' : 'Right stick'), 'the turret holds where you leave it'], ...PAD_ACTIONS.map(a => { const [one, ...more] = cleanPadMap(settings.pad)[a].map(padName); return [PAD_WORDS[a][0], k(one), [...more.map(n => 'or ' + n), PAD_WORDS[a][1]].filter(Boolean).join(', ')]; })]],
         touch: ['Touch', [['Drive', k('Left thumb'), 'drag anywhere on the left half'], ['Aim', k('Right thumb'), 'drag on the right half; a short drag only turns the turret'], ['Fire', k('Push to the rim'), 'keeps firing while held there; a quick tap fires once'], ['Lay a mine', k('Mine'), 'above the right stick'], ['Ability', k('Round button'), 'beside it; the ring shows when it is ready'], ['Map', k('Small map'), 'tap it, in The Long Below'], ['Pause', k('Pause'), 'top right']]],
       };
       const pick = d => {
@@ -228,8 +259,8 @@ export function createUI(root, handlers = {}) {
           h('li', {}, h('strong', {}, 'Plates break.'), ' A Bulwark turns three shells from the front, and reels after each. The fourth goes in.'),
           h('li', {}, h('strong', {}, 'You grow on the way down.'), ' Every second mission won gives you an item. Now and then you may change guns or bolt on a passive arm, which works by itself.'),
           h('li', {}, h('strong', {}, 'Some things belong together.'), ' Certain pairs wake a secret. Nobody will tell you which. Those you find are kept in the record.'),
-          h('li', {}, h('strong', {}, 'Lanterns are lives.'), ' The whole crew shares them. A new one is lit every five missions.'),
-          h('li', {}, h('strong', {}, 'The Long Below is another way down.'), ' Drive into an open door to leave a room. Stand still on a thing to take it. Any blast opens a cracked wall. Coffin lifts light up once their room is quiet: stand still on one to ride to another.')))), focus: '.back' };
+          h('li', {}, h('strong', {}, 'Lanterns are lives.'), ' The whole crew shares them, and one goes out only when all of you have fallen. A new one is lit every five missions.'),
+          h('li', {}, h('strong', {}, 'The Long Below is another way down.'), ' After every fight you choose one of three finds. Drive into an open door to leave a room. Stand still on a thing to take it. Any blast opens a cracked wall. Coffin lifts light up once their room is quiet: stand still on one to ride to another.')))), focus: '.back' };
     },
     settings() {
       const changed = () => { store.set('settings', settings); call('settings', { ...settings }); };
@@ -242,12 +273,15 @@ export function createUI(root, handlers = {}) {
       const flag = (key, label, hint) => toggle(label, hint, () => settings[key], v => { settings[key] = v; changed(); });
       let canFull = false; try { canFull = !!document.fullscreenEnabled; } catch { /* frame says no */ }
       return { el: plate('settings', 'Settings', closeSub, h('div', { class: 'scroll cols' },
-        h('div', {}, slider('master', 'Volume'), slider('music', 'Music'), slider('sfx', 'Effects'), h('p', { class: 'dim' }, 'The crews\' voices are computer-made.')),
+        h('div', {}, slider('master', 'Volume'), slider('music', 'Music'), slider('sfx', 'Effects'), h('p', { class: 'dim' }, 'The crews\' voices are computer-made.'), h('h3', { class: 'alone' }, 'When you play alone'),
+          choices('Difficulty', LEVEL, () => levelNow(settings.level)[0], v => { settings.level = v; changed(); }),
+          flag('allFire', 'Full friendly fire', 'Enemy shots also hurt other enemies.')),
         h('div', {},
           toggle('Rich lighting', 'Turn off if the game stutters.', () => settings.quality === 'high', v => { settings.quality = v ? 'high' : 'low'; changed(); }),
           flag('shake', 'Screen shake', 'Blasts jolt the view.'),
           flag('gore', 'Blood', 'Off leaves only smoke and sparks.'),
           flag('aimLine', 'Aim line', 'Shows where your shell will travel.'),
+          h('div', { class: 'set' }, h('span', {}, 'Controller', h('small', {}, 'Choose what every button does.')), h('button', { type: 'button', class: 'bind', onclick: () => openSub('controller') }, 'Change')),
           canFull && toggle('Fullscreen', 'Esc also leaves it.', () => !!document.fullscreenElement, v => {
             try { const p = v ? document.documentElement.requestFullscreen() : document.exitFullscreen(); p && p.then(refreshSub, () => { toast('The browser refused fullscreen.', 'bad'); refreshSub(); }); } catch { toast('The browser refused fullscreen.', 'bad'); }
           })))), focus: '.back' };
@@ -371,7 +405,8 @@ export function createUI(root, handlers = {}) {
       const picker = missionPicker(d.maxMission || 1, d.maxMission || 1);
       const start = btn('Begin the descent', () => call('startCoop', picker.value, !!cur.below), 'wax', 'start');
       const modes = [['Campaign', false], ['The Long Below', true]].map(([t, b]) => h('button', { type: 'button', class: 'tab', onclick: () => { snd('move'); call('mode', b); } }, t)), modeRow = h('div', { class: 'tabs modes', role: 'group', 'aria-label': 'Way down' }, modes), modeSays = h('p', { class: 'modesays', role: 'status' });
-      const friendly = toggle('Friendly fire', FF_SAYS, () => cur.ff !== false, v => { cur = { ...cur, ff: v }; call('friendly', v); }), ffSays = h('p', { class: 'ffsays', role: 'status' });
+      const friendly = choices('Friendly fire', FF, () => ffNow(cur.ff)[0], v => { cur = { ...cur, ff: v }; call('friendly', v); }), ffSays = h('p', { class: 'ffsays', role: 'status' });
+      const level = choices('Difficulty', LEVEL, () => levelNow(cur.level)[0], v => { cur = { ...cur, level: v }; call('level', v); });
       const ready = btn('', () => { meReady = !meReady; drawReady(); call('ready', meReady); }, 'wax', 'ok');
       const drawReady = () => { ready.textContent = meReady ? 'Ready. Press to stand down' : 'I am ready'; ready.setAttribute('aria-pressed', meReady); };
       async function copy() {
@@ -413,14 +448,14 @@ export function createUI(root, handlers = {}) {
         const guests = ps.filter(p => p.slot !== 0), waiting = guests.filter(p => !p.ready).length;
         modes.forEach((b, i) => b.setAttribute('aria-pressed', !!i === !!d.below)); picker.el.hidden = !!d.below;
         const way = d.below ? 'The Long Below: search room after room for the way down.' : d.isHost ? '' : 'Campaign: fifty missions, one after the other.'; if (modeSays.textContent !== way) modeSays.textContent = way; modeSays.hidden = !way;
-        friendly.redraw(); const fire = `Friendly fire: ${d.ff === false ? 'off. Nothing from a comrade harms you; your own ricochets and mines do.' : 'on. The mines of comrades hurt you too.'}`; if (ffSays.textContent !== fire) ffSays.textContent = fire;
+        friendly.redraw(); level.redraw(); const fire = `Difficulty: ${levelNow(d.level)[1]}. Friendly fire: ${ffNow(d.ff)[1].toLowerCase()}. ${ffNow(d.ff)[2]}`; if (ffSays.textContent !== fire) ffSays.textContent = fire;
         const line = d.note || (d.isHost ? (!guests.length ? 'Nobody else is here yet. You may go down alone.' : waiting ? `${waiting} not ready yet. You can start anyway.` : 'All ready.') : d.below ? 'The host starts the run.' : 'The host picks the mission and starts.');
         if (note.textContent !== line) note.textContent = line;
-        if (mode !== !!d.isHost) { mode = !!d.isHost; friendly.hidden = !mode; ffSays.hidden = mode; foot.replaceChildren(...(mode ? [modeRow, picker.el, modeSays, start] : [modeSays, ready])); }
+        if (mode !== !!d.isHost) { mode = !!d.isHost; friendly.hidden = level.hidden = !mode; ffSays.hidden = mode; foot.replaceChildren(...(mode ? [modeRow, picker.el, modeSays, start] : [modeSays, ready])); }
       };
       update(d);
       return { el: plate('lobby', 'Room', () => { call('leave'); }, h('div', { class: 'lob' },
-        h('div', { class: 'slipside' }, paper('slip', h('p', {}, 'Room code'), code, link, copyB, says, h('claude-share', {})), friendly, ffSays),
+        h('div', { class: 'slipside' }, paper('slip', h('p', {}, 'Room code'), code, link, copyB, says, h('claude-share', {})), level, friendly, ffSays),
         h('div', { class: 'berths' }, crew, h('div', { class: 'hulls', role: 'group', 'aria-label': 'Your hull' }, hulls), hullSays, note, foot))), update, focus: d.isHost ? '.slip .btn' : '.foot .btn', dispose: () => clearTimeout(copied) };
     },
 
@@ -461,7 +496,7 @@ export function createUI(root, handlers = {}) {
       const key = e => { const n = +e.key - 1; if (!sub && cards[n] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); take(n); } };
       addEventListener('keydown', key);
       return { id: 'class0', el: h('section', { class: 'picks crews', 'aria-label': 'Who drives?' },
-        h('header', {}, h('h2', {}, 'Who drives?'), h('button', { type: 'button', class: 'back', 'data-back': '', onclick: () => { snd('back'); call('unpick'); } }, 'Back'), go), h('div', { class: 'crewcards' }, cards), detail),
+        h('header', {}, h('h2', {}, 'Who drives?'), h('button', { type: 'button', class: 'back', 'data-back': '', onclick: () => { snd('back'); call('unpick'); } }, 'Back'), go), h('div', { class: 'crewcards' }, cards), h('div', { class: 'rules' }, choices('Difficulty', LEVEL, () => levelNow(settings.level)[0], v => { settings.level = v; store.set('settings', settings); call('settings', { ...settings }); }), toggle('Full friendly fire', ALL_FIRE, () => settings.allFire, v => { settings.allFire = v; store.set('settings', settings); call('settings', { ...settings }); })), detail),
         focus: '.crewcard.last', dispose() { removeEventListener('keydown', key); live.forEach(p => { try { p.dispose(); } catch { /* already gone */ } }); },
         async mounted() {
           try {
@@ -514,7 +549,7 @@ export function createUI(root, handlers = {}) {
     hud() { return {}; },
     pause(d) {
       return { el: plate('pause', 'Paused', null,
-        d.coop && h('p', { class: 'note' }, `The others are still fighting. Your tank stands idle. Friendly fire is ${d.ff === false ? 'off' : 'on'}.`), carried(d.load, d.crew),
+        d.coop && h('p', { class: 'note' }, `The others are still fighting. Your tank stands idle. Difficulty: ${levelNow(d.level)[1].toLowerCase()}. Friendly fire is ${ffNow(d.ff)[1].toLowerCase()}.`), !d.coop && h('p', { class: 'note' }, `Difficulty: ${levelNow(d.level)[1].toLowerCase()}.`), !d.coop && d.ff === 'full' && h('p', { class: 'note' }, 'Full friendly fire is on: enemy shots hurt enemies too.'), carried(d.load, d.crew),
         h('div', { class: 'stack' }, h('button', { type: 'button', class: 'btn wax', 'data-back': '', onclick: () => { snd('back'); call('resume'); } }, 'Resume'),
           d.below ? btn('Map', () => call('map')) : !d.coop && btn('Restart mission', () => call('restart')), btn('How to play', () => openSub('howto')), btn('Settings', () => openSub('settings')), d.giveUp && giveUp(), btn(d.coop ? 'Leave the room' : d.below ? 'Save and quit' : 'Quit to title', () => call('quit'), '', 'back'))), focus: '.btn' };
     },
@@ -633,6 +668,7 @@ export function createUI(root, handlers = {}) {
   setInterval(() => {
     if (!current || current.name === 'hud' || document.hidden) return;
     const p = readPad(); if (!p) return;
+    if (listen) { const held = p.buttons.map(q => q.pressed || q.value > 0.4); if (!listen.was) listen.was = held; const i = held.findIndex((q, n) => q && !listen.was[n]); listen.was = held; padPrev = null; if (i >= 0) listen(i); return; }
     const x = p.axes[0] || 0, y = p.axes[1] || 0, b = i => !!(p.buttons[i] && p.buttons[i].pressed);
     const dx = b(15) || x > 0.6 ? 1 : b(14) || x < -0.6 ? -1 : 0, dy = b(13) || y > 0.6 ? 1 : b(12) || y < -0.6 ? -1 : 0;
     const now = { a: b(0), b: b(1), s: b(9), m: b(8), d: dx || dy }, was = padPrev; padPrev = now;
@@ -720,7 +756,7 @@ export function createUI(root, handlers = {}) {
     const b = d.boss;
     if (changed('bossn', b ? b.name : '')) { H.boss.hidden = !b; if (b) H.boss.firstChild.textContent = b.name; }
     if (b && changed('bosshp', b.hp / b.max)) H.boss.querySelector('i').style.transform = `scaleX(${Math.max(0, Math.min(1, b.hp / b.max))})`;
-    if (changed('out', d.spectating ? b0 ? 2 : 1 : 0)) { H.out.hidden = !d.spectating; H.out.textContent = b0 ? 'You are out. Watching. You return in the next room for one of the lives, if the crew can spare it.' : 'You are out. Watching until this mission ends.'; }
+    if (changed('out', d.spectating ? b0 ? 2 : 1 : 0)) { H.out.hidden = !d.spectating; H.out.textContent = b0 ? 'You are out. Watching. You return in the next room.' : 'You are out. Watching until this mission ends.'; }
   }
 
   // ---------- passing notices ----------

@@ -6,8 +6,8 @@
 // Guest: run = unpackDelve(text) for view(run, slot); the room itself comes with the snapshots (tiles, doors, things, bank, shaft).
 import { GRID_W as W, GRID_H as H, BIOMES, FOES, MAX_SPARE, START_LIVES } from './const.js';
 import { GUNS, PASSIVES, ITEMS, PAIRS, RARITY, textFor, badFor } from './items.js';
-import { mulberry, newLoadout, cleanLoadout, dealOne, grade, statsFor, copiesOf, slotsOf, ARMS_MOST, IDX } from './rogue.js';
-import { createGame, step, dropThing, canTake, priceFor, canSee, thingCode, readThing, DOOR_CELLS } from './sim.js';
+import { mulberry, newLoadout, cleanLoadout, dealOne, offerBelow, grade, statsFor, copiesOf, slotsOf, ARMS_MOST, IDX } from './rogue.js';
+import { createGame, step, equip, freshGun, dropThing, canTake, priceFor, canSee, thingCode, readThing, DOOR_CELLS } from './sim.js';
 import { lootOf } from './loot.js';
 import { PIECES, ARENAS, SPECIAL } from './rooms.js';
 
@@ -287,7 +287,7 @@ const blank = () => ({ seen: false, cleared: false, broken: 0, open: 0, things: 
 export function orderOf(seed, deep = 0) { return [0, ...dice(mulberry(mix(seed, deep, 5))).shuffle([1, 2, 3]), 4]; }
 export function newRun(seed, crew = 1, classes = []) {
   const run = {
-    seed: seed >>> 0, crew: Math.max(1, Math.min(4, crew | 0)), deep: 0, floor: 0, lives: START_LIVES, scrap: 0, keys: 0, freeUsed: 0, curse: 0, debt: 0, bare: 0,
+    seed: seed >>> 0, crew: Math.max(1, Math.min(4, crew | 0)), deep: 0, floor: 0, lives: START_LIVES, scrap: 0, keys: 0, freeUsed: 0, curse: 0, debt: 0, bare: 0, owed: 0,
     at: 0, from: '', visit: 0, fights: 0, dryArm: 0, dryFine: 0, won: false, over: null, time: 0, kills: 0, loads: {}, hull: {}, rooms: [],
   };
   for (let s = 0; s < run.crew; s++) run.loads[s] = newLoadout(classes[s] ?? 0);
@@ -376,18 +376,16 @@ export function roomGame(run, roomId, fromDoor, players) {
     id: boss ? (f + 1) * 10 : f * 10 + 1 + Math.min(8, r.dist), name: r.name, intro: '', chapter: fl.chapter, map: m.map((q) => q.join('')), fight: peace ? 1 : run.fights, delve: true, kind: r.kind,
     room: r.id, floor: f, depth: depthOf(run), deep: run.deep, grace: GRACE, haste: run.curse ? 0.85 : 1, hp: boss ? BOSS_HP[f] * (1 + 0.35 * run.deep) / FOES[r.foes[0]].hp : 1,
   };
-  const g = createGame({ mission, players: players.map((p) => ({ slot: p.slot, name: p.name, load: loads[p.slot] })), seed, loot, spent, delve: { bank: run, doors, things: st.things.map((q) => ({ ...q, hold: 0, ...(!peace && { found: true }) })), got: { ...st.got }, shaft: st.shaft ?? null, peace, visit: run.visit } });
+  const g = createGame({ level: run.level, mission, players: players.map((p) => ({ slot: p.slot, name: p.name, load: loads[p.slot] })), seed, loot, spent, delve: { bank: run, doors, things: st.things.map((q) => ({ ...q, hold: 0, ...(!peace && { found: true }) })), got: { ...st.got }, shaft: st.shaft ?? null, peace, visit: run.visit } });
   if (door === 'lift') spawns.forEach(([x, y], i) => { g.tiles[y * W + x] = under[i]; }); // mud stays mud
   g.lift = r.lift ?? null;
   if (g.lift) clearCage(g);
   // hulls come in as they left the last room
-  const lantern = players.some((p) => loads[p.slot].r[IDX.lantern] && !(players.length === 1 && loads[p.slot].s?.includes(IDX.lantern)));
   for (const t of g.tanks) {
     if (t.k !== 'p') continue;
     const h = run.hull[t.slot], c = statsFor(t.load), was = g.crew;
     if (h) {
-      if (h.down) { if (lantern) h.down = false; else if (run.lives > 1) { run.lives--; h.down = false; } }
-      if (h.down) { t.alive = false; t.hp = 0; }
+      h.down = false;                              // whoever fell is back in the next room, for nothing: a life is lost only when the whole crew is
       const extra = t.armor - Math.min(c.maxArmor, c.armor);
       t.armor = peace ? Math.min(c.maxArmor, h.armor) : Math.min(c.maxArmor, Math.max(h.armor - (relicOf(t, 'candle') ? 1 : 0), c.armor) + Math.max(0, extra));
       t.spare = peace ? h.spare : Math.max(h.spare, c.spare); t.spare = Math.min(MAX_SPARE, t.spare);
@@ -485,6 +483,7 @@ export function tick(run, g, dt = 1 / 60) {
       if (run.floor === FLOORS - 1) run.won = true;
       run.curse = 0;
     }
+    run.owed = 1;
     lay(run, g, r, rng);
     if (g.shaft) for (const q of g.things) if ((q.x - g.shaft.x) ** 2 + (q.y - g.shaft.y) ** 2 < 2) { q.x = Math.min(W - 1.5, q.x + 1.5); }
   }
@@ -510,6 +509,21 @@ function recut(g, t) {
   Object.assign(t, { p: l.p, pg: l.pg, relics: l.r });
   const st = statsFor(l); t.pairs = st.pairs; t.pas = l.p.map(() => 0); t.wait = l.p.map((i, n) => keep.find((k) => k[0] === i)?.[1] ?? st.waits[n]);
   t.armor = Math.min(t.armor, st.maxArmor); t.skillN = Math.min(t.skillN, st.skills);
+}
+
+/**
+ * After every won fight each of the crew chooses one of three, as between the missions of the campaign: run.owed = 1 until dealt() is called. Returns { kind, offers by slot }:
+ * the third fight of ten brings guns, the sixth passive arms, the others items. The same cards again if asked again, so that a reload deals no better ones.
+ */
+export function cards(run, slots) {
+  const n = run.fights % 10, kind = n === 3 ? 'w' : n === 6 ? 'p' : 'r', offers = {}, r = floorOf(run).rooms[run.at], depth = Math.min(50, run.floor * 10 + r.dist + run.deep * 10);
+  for (const s of slots) if (run.loads[s]) { const o = offerBelow(kind, mulberry(mix(run.seed, run.fights, s, 55)), run.loads[s], slots.length, depth); if (o.length) offers[s] = o; }
+  return { kind, offers };
+}
+/** The cards are in the loadouts: the tanks get what these now hold. */
+export function dealt(run, g) {
+  run.owed = 0;
+  for (const t of g.tanks) if (t.k === 'p' && run.loads[t.slot]) { const w = t.w; equip(g, t, run.loads[t.slot]); if (t.w !== w) freshGun(g, t); }
 }
 
 /** Keeps a room as it is: ground, things, open walls, and the hulls as they drive out. */
@@ -555,7 +569,7 @@ export function thingInfo(q, t, bank, got) {
 }
 /**
  * The map screen as player `slot` may see it: { floor, deep, biome, lives, scrap, keys, at, rooms: [{ id, gx, gy, kind ('unknown' if not known), name, state 'here'|'cleared'|'seen'|'near'|'shown',
- * doors: { n..: 'open'|'locked'|'hidden' }, left (things still there), known, lift (see liftOf) }] }. Hidden rooms are missing unless found or shown by Blind Oracle.
+ * doors: { n..: 'open'|'locked' }, left (things still there), known, lift (see liftOf) }] }. Hidden rooms and cracked walls are missing until the wall is down.
  */
 export function view(run, slot = 0) {
   const fl = floorOf(run), st = statsFor(run.loads[slot] ?? newLoadout()), rooms = [];
@@ -563,11 +577,12 @@ export function view(run, slot = 0) {
   const near = new Set(); for (const r of fl.rooms) if (run.rooms[r.id].seen) for (const s of SIDES) if (isOpen(r, s)) near.add(r.doors[s]);
   for (const r of fl.rooms) {
     const q = run.rooms[r.id], beside = near.has(r.id);
-    if (!q.seen && !beside && !st.showMap && !(st.showSecrets && r.kind === 'secret')) continue;
+    if (!q.seen && !beside && !st.showMap) continue;
+    if (r.kind === 'secret' && !q.seen && !beside) continue;            // no item gives a hidden room away, only the hole in its wall does
     const known = q.seen || st.showMap || (beside && st.showNear), doors = {};
     for (const s of SIDES) {
       if (r.doors[s] < 0) continue;
-      if (!isOpen(r, s)) { if (st.showSecrets) doors[s] = 'hidden'; continue; }
+      if (!isOpen(r, s)) continue;
       if (q.seen || st.showMap || run.rooms[r.doors[s]].seen) doors[s] = (r.locked[s] && !((q.open >> SIDES.indexOf(s)) & 1)) || (r.kind === 'vault' && !q.seen) ? 'locked' : 'open';
     }
     rooms.push({ id: r.id, gx: r.gx, gy: r.gy, kind: known ? r.kind : 'unknown', name: q.seen ? r.name : '', known, state: r.id === run.at ? 'here' : q.cleared ? 'cleared' : q.seen ? 'seen' : beside ? 'near' : 'shown', doors, left: q.things?.length ?? 0, lift: q.seen || st.showMap ? liftOf(run, r.id) : 0 });
@@ -587,7 +602,7 @@ const cratesOf = (r) => r.map.flatMap((q, y) => [...q].flatMap((c, x) => (c === 
 export function packDelve(run, whole = false) {
   let s = ''; const put = (v, n) => { v = Math.max(0, Math.min(64 ** n - 1, Math.floor(v) || 0)); let q = ''; for (; n > 0; n--) { q = B64[v % 64] + q; v = Math.floor(v / 64); } s += q; };
   put(whole ? 4 : 3, 1); put(run.seed, 6); put(run.crew, 1); put(run.deep, 1); put(run.floor, 1); put(run.lives, 1); put(run.scrap, 2); put(run.keys, 1);
-  put((run.freeUsed & 1) + ((run.freeUsed >> 1) & 1) * 16 + (run.curse ? 2 : 0) + (run.won ? 4 : 0) + (run.over ? 8 : 0), 1); put(run.debt, 1); put(run.bare, 1); put(run.at, 1); put(FROMS.indexOf(run.from), 1);
+  put((run.freeUsed & 1) + ((run.freeUsed >> 1) & 1) * 16 + (run.curse ? 2 : 0) + (run.won ? 4 : 0) + (run.over ? 8 : 0) + (run.owed ? 32 : 0), 1); put(run.debt, 1); put(run.bare, 1); put(run.at, 1); put(FROMS.indexOf(run.from), 1);
   put(run.visit % 4096, 2); put(run.fights, 2); put(run.dryArm, 1); put(run.dryFine, 1); put(run.time, 3); put(run.kills, 2);
   const slots = [0, 1, 2, 3].filter((i) => run.loads[i]); put(slots.reduce((a, i) => a + 2 ** i, 0), 1);
   for (const i of slots) {
@@ -618,7 +633,7 @@ export function unpackDelve(text) {
   const seed = get(6); if (seed > 0xffffffff) return null;
   const crew = get(1), run = { ...newRun(0, 1), seed, crew, deep: get(1), floor: get(1), lives: get(1), scrap: get(2), keys: get(1), loads: {}, hull: {}, rooms: [] }, f = get(1);
   if (bad || crew < 1 || crew > 4 || run.floor >= FLOORS || run.lives > 9 || run.scrap > 999 || run.keys > 9) return null;
-  Object.assign(run, { freeUsed: (f & 1) + ((f >> 4) & 1) * 2, curse: (f >> 1) & 1, won: !!(f & 4), over: f & 8 ? 'lost' : null, debt: get(1), bare: get(1), at: get(1), from: FROMS[get(1)] ?? '', visit: get(2), fights: get(2), dryArm: get(1), dryFine: get(1), time: get(3), kills: get(2) });
+  Object.assign(run, { freeUsed: (f & 1) + ((f >> 4) & 1) * 2, curse: (f >> 1) & 1, won: !!(f & 4), over: f & 8 ? 'lost' : null, owed: (f >> 5) & 1, debt: get(1), bare: get(1), at: get(1), from: FROMS[get(1)] ?? '', visit: get(2), fights: get(2), dryArm: get(1), dryFine: get(1), time: get(3), kills: get(2) });
   if (run.debt > 9 || run.bare > 3) return null;
   const mask = get(1);
   for (let i = 0; i < 4; i++) {
@@ -655,3 +670,9 @@ export function unpackDelve(text) {
   return bad || at !== s.length ? null : run;
 }
 export { step };
+
+/** What the map draws inside a room the crew has seen: { tiles: a string of W * H, things: [[x, y, kind]] }. A cracked wall looks like any other, and a crate says nothing of what it holds. */
+export function ground(run, id) {
+  const q = run.rooms[id], m = floorOf(run).rooms[id].map.flatMap((l) => [...l]);
+  return { tiles: m.map((c, i) => (c === 'C' ? '#' : c === 'D' ? '.' : q.tiles && !'DC'.includes(q.tiles[i]) ? q.tiles[i] : c)).join(''), things: (q.things ?? []).map((t) => [Math.round(t.x), Math.round(t.y), t.kind]) };
+}

@@ -1,11 +1,11 @@
 // The people in the tanks: a pool of at most eight small figures who climb out of a killed hull and get as far as they get: always away from the crew's nearest hull.
-// A man is .3 cells tall beside a hull of .9. Lengths inside a figure are written for one 2.3 times that size and scaled by K; places on the floor are in cells.
+// A man is .45 cells tall beside a hull of .9: half as large again as true scale, so that he can be seen. Lengths inside a figure are written for one 1.5 times that size and scaled by K; places on the floor are in cells.
 // Purely for the eye: no rule, no shell and no network message knows about them. Three instanced meshes (coats, limbs, headgear) and no allocation while they move.
 import * as THREE from 'three';
 import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, mixHex, box, prism, ball, dome, cyl, Kit, wornIron } from './kit.js';
 import { GRID_W, GRID_H, LIVERY } from './const.js';
 
-const MAX = 8, LIMBS = 5, K = .45, SIZE = 1.36 * K, FAT = 1.5, BODY = .1, HEDGE = '#HxWDC', ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const MAX = 8, LIMBS = 5, K = .675, SIZE = 1.36 * K, FAT = 1.5, BODY = .1, HEDGE = '#HxWDC', ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 /** coat and headgear per army (third entry 1: a spiked helmet with a neck cloth): cloth, leather and lamp-black in the army's own mix. Nobody's real uniform. */
 export const WEAR = { trench: [0xb4bc94, 0x4a4e42], rime: [0x9c7f5c, 0x54402e], tide: [0x86b4c6, 0xd8cca4], dune: [0xe6dcc4, 0x2c6446, 1], pyre: [0xc47a4c, 0x3a3432] };
 export const wearOf = (faction, slot = -1) => slot >= 0 ? [mixHex(LIVERY[slot & 3].main, 0x8a8070, .42), 0x3a342c] : WEAR[faction] || WEAR.trench;

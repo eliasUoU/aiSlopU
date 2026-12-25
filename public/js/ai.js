@@ -48,7 +48,7 @@ function context(g) {
     c.comp = label(g, c.free); c.compWide = label(g, c.wide);
   }
   if (c.t !== g.t) {
-    c.t = g.t; c.casts = 14; c.hard = 1.3 * (g.depth ?? 0.5) + 0.25 * (1 + (g.depth ?? 0.5)) * ((g.crew ?? 1) - 1); // g.depth 0..1: how far down the campaign is
+    c.t = g.t; c.casts = 14; c.hard = 1.3 * (g.depth ?? 0.5) + 0.25 * (1 + (g.depth ?? 0.5)) * ((g.crew ?? 1) - 1) + (g.wits ?? 0); // g.depth 0..1: how far down the campaign is
     c.players.length = c.foes.length = c.marks.length = 0;
     for (const t of g.tanks) {
       if (t.k !== 'p') { if (t.alive) c.foes.push(t); continue; }
@@ -264,6 +264,7 @@ export function steer(c, g, t, mx, my, dt, skill) {
 }
 
 // ───────── shooting ─────────
+const RECKLESS = 1.6; // cells
 function segDist(px, py, a, b) {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
   const u = l2 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2)) : 0;
@@ -271,12 +272,12 @@ function segDist(px, py, a, b) {
 }
 /** What a shell fired now would meet first: 1 a player, -1 a friend or ourselves, 0 nothing. */
 export function verdict(c, g, t, ang, slack, range = 20, shift = 0) {
-  const d = FOES[t.k], path = castShell(g, t.x, t.y, ang, d.bounces, range);
+  const d = FOES[t.k], path = castShell(g, t.x, t.y, ang, d.bounces, range), wild = g.ff === 'full'; // then nobody minds a comrade who is not right before the muzzle
   let gone = 0;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], b = path[i]; let first = 1e9, what = 0;
     for (const o of c.foes) {
-      if (o === t ? i === 1 || d.boss : false) continue;
+      if (o === t ? i === 1 || d.boss : wild && Math.hypot(o.x - t.x, o.y - t.y) > RECKLESS) continue;
       if (segDist(o.x, o.y, a, b) < o.r + SHELL_R + 0.12) { const q = Math.hypot(o.x - a.x, o.y - a.y); if (q < first) { first = q; what = -1; } }
     }
     for (const p of c.players) {

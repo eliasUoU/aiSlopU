@@ -5,7 +5,6 @@ import * as THREE from 'three';
 import { GUNS, PASSIVES, ITEMS, RARITY } from './items.js';
 import { looseArrays } from './gear.js';
 import { PI, TAU, sin, cos, min, max, hash, C, prism, ngon, box, lathe, cyl, ball, Kit, ironMaterial, lineMat, lineFor } from './kit.js';
-import { OUT, PREMUL } from './fx.js';
 
 const WAX = 0xe6d9b4, STEEL = 0xb9b4a6, BONE = 0xd8caa0, OAK = 0x6b4527, PALE = 0x8a7a5c, CLOTH = 0x4a1c16, STONE = 0x6e685c, DARK = 0x15120f, GOLD = 0xd9a83a, SOOT = 0x2a2522;
 const LISTS = { w: GUNS, p: PASSIVES, r: ITEMS }, GLOW = 0xffb060;
@@ -42,12 +41,9 @@ export function createPickups(scene) {
   const mat = ironMaterial({ roughness: .6 }), faint = ironMaterial(); mat.color.setScalar(1.75); mat.userData.uRim.value = 1.15; faint.color.setScalar(.35); faint.userData.uGlow.value = .25;
   const models = new Map(), bases = new Map(), live = new Map(), going = []; let kind = '', boards = null, sign = '', stamp = 0, first = true;
   const root = new THREE.Group(); scene.add(root);
-  /* What may be taken wears a thin bright outline in the colour of its rarity (bone for plain finds) and stands in a shaft of the same light. Foes and mines wear neither:
-     a foe's outline is black, a mine is low, red and without a shaft. All shafts are one draw. */
-  const TINT = [0xffe2ae, 0x4fb4ff, 0xc060ff, 0xffa01e].map(c => new THREE.Color(c).multiplyScalar(1.5)).concat(new THREE.Color(0xf4e2b8).multiplyScalar(1.1)), lines = TINT.map((c, i) => lineMat(.034, c.clone().multiplyScalar(i < 4 ? .9 : 1.1))), SHAFTS = 24; // the colours of RARITY as light: cleaner, so that they hold on snow, sand and soot
-  const shaft = new THREE.InstancedMesh(beam(), new THREE.ShaderMaterial({ ...PREMUL, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: 'varying float vH, vF, vK; varying vec3 vC; void main(){ vK = length(position.xz) < .2 ? .62 : .2; vH = position.y / 2.4; vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); vF = abs(dot(normalize(normalMatrix * normal), normalize(p.xyz))); vC = instanceColor; gl_Position = projectionMatrix * p; }',
-    fragmentShader: `varying float vH, vF, vK; varying vec3 vC; void main(){ float a = pow(1. - vH, 1.3) * smoothstep(0., .5, vF) * vK; gl_FragColor = vec4(vC * a, min(1., a * 1.15)); ${OUT} }` }), SHAFTS); shaft.frustumCulled = false; shaft.renderOrder = 1; shaft.setColorAt(0, TINT[0]); shaft.count = 0; root.add(shaft); const SM = new THREE.Matrix4(), SC = new THREE.Color(); let shafts = 0;
+  /* What may be taken wears a thin bright outline in the colour of its rarity (bone for plain finds) and nothing else: no ring, beam or pool of light
+     (taken out on request). Foes and mines wear none: a foe's outline is black, a mine is low and red. */
+  const TINT = [0xffe2ae, 0x4fb4ff, 0xc060ff, 0xffa01e].map(c => new THREE.Color(c).multiplyScalar(1.5)).concat(new THREE.Color(0xf4e2b8).multiplyScalar(1.1)), lines = TINT.map((c, i) => lineMat(.034, c.clone().multiplyScalar(i < 4 ? .9 : 1.1))); // the colours of RARITY as light: cleaner, so that they hold on snow, sand and soot
   const geo = d => { const g = new THREE.BufferGeometry(); for (const [n, s] of [['position', 3], ['normal', 3], ['color', 3], ['glow', 1], ['uv', 2]]) g.setAttribute(n, new THREE.Float32BufferAttribute(d[n], s)); g.computeBoundingSphere(); return g; };
   function model(q) {
     const id = q.kind + (LISTS[q.kind] ? q.i : q.kind === 'scrap' ? (q.i > 5 ? 6 : q.i > 2 ? 3 : 1) : q.kind === 'spare' ? min(3, q.i) : ''); let g = models.get(id); if (g) return g;
@@ -59,7 +55,7 @@ export function createPickups(scene) {
   }
   function base(q, grade) {
     const type = q.deal ? 'altar' : q.price ? 'trestle' : !LISTS[q.kind] ? 'none' : kind === 'vault' || kind === 'boss' ? 'plinth' : q.grp ? 'chest' : 'none', id = type + (grade ?? ''); let b = bases.get(id); if (b) return b;
-    const k = new PKit(); BASES[type][1](k); if (grade !== null) type === 'none' ? (k.add(prism(ngon(.64, 10), .05, { c: .02 }), 0x2a2622), k.add(prism(ngon(.56, 12), .014, { c: .004 }), 0x0c0a0e, { p: [0, .05, 0] }), k.add(new THREE.TorusGeometry(.55, .024, 4, 28).rotateX(PI / 2), RARITY[grade].color, { p: [0, .066, 0], g: 1.1 }), tag(k, grade, [0, .13, .58])) : tag(k, grade, { altar: [.27, .3, .3], trestle: [.33, .23, .27], plinth: [0, .4, .36], chest: [.2, .16, .27] }[type]);
+    const k = new PKit(); BASES[type][1](k); if (grade !== null) type === 'none' ? (k.add(prism(ngon(.64, 10), .05, { c: .02 }), 0x2a2622), k.add(prism(ngon(.56, 12), .014, { c: .004 }), 0x0c0a0e, { p: [0, .05, 0] }), tag(k, grade, [0, .13, .58])) : tag(k, grade, { altar: [.27, .3, .3], trestle: [.33, .23, .27], plinth: [0, .4, .36], chest: [.2, .16, .27] }[type]);
     b = { h: BASES[type][0], type, geo: k.d.position.length ? geo(k.d) : null }; bases.set(id, b); return b;
   }
   const gradeOf = q => LISTS[q.kind] ? q.grade ?? LISTS[q.kind][q.i]?.rarity ?? 0 : null;
@@ -80,24 +76,20 @@ export function createPickups(scene) {
     /** A new room: nothing pops in or bursts, what lies there simply lies there. */
     room(k) { for (const e of live.values()) drop(e); live.clear(); for (const e of going) drop(e); going.length = 0; kind = k || ''; first = true; sign = ''; if (boards) { bg.setDrawRange(0, 0); boards.visible = false; } },
     /** Everything the kit ever draws, once, so that its programs link behind the first card. */
-    warm() { if (!sheet) paint(); const g = new THREE.Group(); g.add(new THREE.Mesh(bg, boardMat)); { const m = mesh(model({ kind: 'scrap', i: 1 }), mat); lineFor(m, lines[0]); g.add(m); } { const m = new THREE.InstancedMesh(shaft.geometry, shaft.material, 1); m.setColorAt(0, TINT[0]); g.add(m); } g.visible = false; return g; },
+    warm() { if (!sheet) paint(); const g = new THREE.Group(); g.add(new THREE.Mesh(bg, boardMat)); { const m = mesh(model({ kind: 'scrap', i: 1 }), mat); lineFor(m, lines[0]); g.add(m); } g.visible = false; return g; },
     sync(things, dt, t, fx, tanks = []) {
-      stamp++; shafts = 0; for (const q of things || []) { let e = live.get(q.id); if (e && (e.kind !== q.kind || e.i !== q.i && q.kind !== 'scrap')) { drop(e); live.delete(q.id); e = null; }
+      stamp++; for (const q of things || []) { let e = live.get(q.id); if (e && (e.kind !== q.kind || e.i !== q.i && q.kind !== 'scrap')) { drop(e); live.delete(q.id); e = null; }
         if (!e) { const b = base(q, gradeOf(q)), g = new THREE.Group(), m = mesh(model(q), mat), s = b.geo ? mesh(b.geo, mat) : null; g.add(m); if (s) { s.scale.setScalar(b.type === 'none' ? 1 : 1.18); g.add(s); } const gr = gradeOf(q) ?? 4, line = lineFor(m, lines[gr]); m.renderOrder = 2; g.position.set(q.x, 0, q.y); root.add(g); e = { g, m, s, line, gr, near: 0, h: b.h * (b.type === 'none' ? 1 : 1.18), type: b.type, kind: q.kind, i: q.i, seen: 0, age: first ? 9 : 0, seed: hash(q.id * 3.1 + q.x) * 6, off: false }; live.set(q.id, e); }
         e.seen = stamp; e.age += dt; e.x = q.x; e.y = q.y; e.price = q.price; e.g.position.set(q.x, 0, q.y); if (!!q.off !== e.off) { e.off = !!q.off; e.m.material = e.off ? faint : mat; e.line.visible = !e.off; if (e.s) e.s.material = e.off ? faint : mat; }
-        const pop = min(1, e.age / .25), loose = e.type === 'none' && !LISTS[q.kind], hold = q.hold || 0; let d = 9; for (const o of tanks) if (o.alive && o.slot >= 0) d = min(d, Math.hypot(o.x - q.x, o.y - q.y)); e.near += ((d < 1.9 ? 1 : 0) - e.near) * min(1, dt * 7); const beat = .5 + .5 * sin(t * 2.2 + e.seed), quick = .5 + .5 * sin(t * 7), glow = e.off ? 0 : (.72 + .28 * beat) * (1 - e.near) + (1 + .55 * quick) * e.near, C = TINT[e.gr]; e.m.position.y = e.h * (loose ? .5 : 1) + .045 * sin(t * 1.7 + e.seed) + .16 * hold; e.m.rotation.y = e.seed * (q.kind === 'w' ? .2 : 1) + t * (SPIN[q.kind] || .55) * (e.off ? 0 : 1); e.m.scale.setScalar(max(.01, pop * (2 - pop)) * (loose ? q.price ? 1.6 : 1.72 : 1) * (1 + e.near * (.05 + .05 * quick)));
-        fx.glyph(fx.G_DOT, q.x, .019, q.y, loose ? 1.05 : e.gr ? 1.35 : 1.6, NONE, 0, .5, .88); if (glow) { fx.glyph(fx.G_POOL, q.x, .021, q.y, loose ? .85 : e.gr ? 1.75 : 1.4, C, (loose ? 1.05 : .7) * glow); if (!loose) { if (e.type !== 'none') fx.glyph(fx.G_RING, q.x, .023, q.y, .92 + .03 * beat, C, .38 * glow); if (e.gr < 4 && Math.random() < dt * (2 + e.gr)) fx.embers(q.x + Math.random() - .5, e.h + .2, q.y + Math.random() - .5, 1, .25, C); } // dark ground close by, light beyond it, a spark now and then
-          if (shafts < SHAFTS) { const w = loose ? .5 : 1, a = pop * glow * (e.gr ? 1 : .85); shaft.setMatrixAt(shafts, SM.makeScale(w, loose ? .45 : 1, w).setPosition(q.x, e.h * .4, q.y - (loose ? .16 : .3))); shaft.setColorAt(shafts++, SC.copy(C).multiplyScalar(a)); } }
+        const pop = min(1, e.age / .25), loose = e.type === 'none' && !LISTS[q.kind], hold = q.hold || 0; let d = 9; for (const o of tanks) if (o.alive && o.slot >= 0) d = min(d, Math.hypot(o.x - q.x, o.y - q.y)); e.near += ((d < 1.9 ? 1 : 0) - e.near) * min(1, dt * 7); const quick = .5 + .5 * sin(t * 7); e.m.position.y = e.h * (loose ? .5 : 1) + .045 * sin(t * 1.7 + e.seed) + .16 * hold; e.m.rotation.y = e.seed * (q.kind === 'w' ? .2 : 1) + t * (SPIN[q.kind] || .55) * (e.off ? 0 : 1); e.m.scale.setScalar(max(.01, pop * (2 - pop)) * (loose ? q.price ? 1.6 : 1.72 : 1) * (1 + e.near * (.05 + .05 * quick)));
+        fx.glyph(fx.G_DOT, q.x, .019, q.y, loose ? .7 : .95, NONE, 0, .5, .5);
         if (hold > .02) fx.glyph(fx.G_HOLD, q.x, .03, q.y, 1.0, CHALK, 1, min(1, hold), 1); }
-      shaft.count = shafts; shaft.visible = shafts > 0; if (shafts) { shaft.instanceMatrix.needsUpdate = true; shaft.instanceColor.needsUpdate = true; }
       for (const [id, e] of live) if (e.seen !== stamp) { live.delete(id); going.push(e); e.t = .22; if (fx) { fx.embers(e.x, e.h + .1, e.y, e.type === 'none' ? 6 : 14, .9, fx.C.hot); if (e.type !== 'none') fx.smoke(e.x, .15, e.y, 5, .7, .3, .8, fx.C.dust, .35, .3); } }
       for (let i = going.length - 1; i >= 0; i--) { const e = going[i]; e.t -= dt; const k = max(.01, e.t / .22); e.g.scale.setScalar(k); e.m.position.y += dt * 2.4; if (e.t <= 0) { drop(e); going.splice(i, 1); } }
       hang(things || []); first = false;
     },
     stats: () => ({ models: models.size, bases: bases.size }),
-    dispose() { scene.remove(root); for (const g of models.values()) g.dispose(); for (const b of bases.values()) b.geo?.dispose(); bg.dispose(); shaft.geometry.dispose(); shaft.material.dispose(); shaft.dispose(); for (const m of lines) m.dispose(); boardMat.dispose(); sheet?.dispose(); mat.dispose(); faint.dispose(); },
+    dispose() { scene.remove(root); for (const g of models.values()) g.dispose(); for (const b of bases.values()) b.geo?.dispose(); bg.dispose(); for (const m of lines) m.dispose(); boardMat.dispose(); sheet?.dispose(); mat.dispose(); faint.dispose(); },
   };
 }
-/** A wide veil with a slim bright core in it. */
-function beam() { const p = [], n = [], ix = [], ring = (r0, r1, h) => { const o = p.length / 3; for (let i = 0; i <= 18; i++) { const a = i / 18 * TAU; p.push(cos(a) * r0, 0, sin(a) * r0, cos(a) * r1, h, sin(a) * r1); n.push(cos(a), 0, sin(a), cos(a), 0, sin(a)); if (i < 18) { const k = o + i * 2; ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } } }; ring(.55, .62, 1.5); ring(.08, .15, 2.4); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex(ix); return g; }
-const NONE = new THREE.Color(0), LIT = new THREE.Color(0xffc98a), CHALK = new THREE.Color(0xe8dcb8);
+const NONE = new THREE.Color(0), CHALK = new THREE.Color(0xe8dcb8);

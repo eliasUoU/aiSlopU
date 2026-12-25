@@ -13,6 +13,16 @@ export const MINE_ARM = 1.0;                  // owner-safe / proximity arming d
 /** The Brander: seconds of warning (shallow to deep), pace and turn (rad/s) of the charge, longest run, seconds it lies stranded before it bursts, its blast, and the gap between two charges at one player, how much sooner than a gun it may start. */
 export const RAM = { wind: [0.88, 0.66], v: 5.6, turn: 0.42, run: 2.1, strand: 1.1, r: 1.45, gap: 1.2, early: 1.2, near: 1.3, far: 11 };
 export const PLAYER = { speed: 2.7, turn: 7.5, shells: 5, mines: 2, cooldown: 0.16, shellSpeed: 5.2, bounces: 1 };
+/**
+ * How hard it is, picked by the host or whoever plays alone. foes = share of the map's own foes that turn up, crew = how many come on top for every
+ * further player (times the map's own), push = speed of their shells, haste = their time between shots, hp = bosses, wits = added to how sharp they are.
+ */
+export const LEVELS = [
+  { name: 'Easy', text: 'A quarter fewer enemies, slower to shoot. Two more lives.', foes: 0.75, crew: 0.3, push: 0.88, haste: 1.3, hp: 0.8, wits: -0.35, lives: 2 },
+  { name: 'Normal', text: 'The way it is meant to be played.', foes: 1, crew: 0.5, push: 1, haste: 1, hp: 1, wits: 0, lives: 0 },
+  { name: 'Hard', text: 'More enemies, quicker on the trigger.', foes: 1.2, crew: 0.8, push: 1.06, haste: 0.9, hp: 1.15, wits: 0.2, lives: 0 },
+  { name: 'Nightmare', text: 'Far more enemies, fast and sharp. One life less.', foes: 1.45, crew: 1.2, push: 1.14, haste: 0.78, hp: 1.35, wits: 0.45, lives: -1 },
+];
 export const START_LIVES = 3, LANTERN_EVERY = 5; // extra shared life after missions 5, 10, 15...
 
 // Tile codes used in level maps
