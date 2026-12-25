@@ -7,7 +7,7 @@
 // Guest doc: { v, b, n:name, r:0|1, o:host peer, t:clock ms, g:ping, i:[seq,mx,my,aim,fireHeld,fireCount,mineCount,skillCount,aimDist] }
 import { MAX_PLAYERS, PLAYER } from './const.js';
 
-const VER = 6, MAX_BYTES = 4096, FLUSH_MS = 33, BEAT_MS = 500, STALE_MS = 600, GONE_MS = 12000, LEFT_GRACE_MS = 1500;
+const VER = 7, MAX_BYTES = 4096, FLUSH_MS = 33, BEAT_MS = 500, STALE_MS = 600, GONE_MS = 12000, LEFT_GRACE_MS = 1500;
 const ROOM_WAIT_MS = 8000, FIND_HOST_MS = 12000, ADMIT_MS = 8000;
 const ALPHABET = 'bcdfghjkmnpqrstvwxz';   // no look-alikes, no vowels (so no accidental words)
 const PEERJS = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
@@ -29,7 +29,7 @@ export function cleanName(s) {
   const chars = Array.from(String(s ?? '').slice(0, 200).replace(/\s+/gu, ' ').replace(/\p{C}/gu, '').trim());
   let out = '';
   for (const c of chars) { if ((out + c).length > 16) break; out += c; }
-  return out.trim() || 'Wanderer';
+  return out.trim() || 'Recruit';
 }
 export function normalizeCode(s) {   // accepts any case, stray spaces, or a whole pasted invite link
   const str = String(s ?? '').trim(), m = /#join-([a-z]{4})$/i.exec(str);

@@ -1,4 +1,4 @@
-// The Long Below: floors, rooms, purse, lives and bargains. Pure rules, no DOM. Rooms as data: js/rooms.js. What happens inside a room: js/sim.js.
+// The Deep Raid (in code: below, delve): sectors, still called floors here, rooms, purse, lives and bargains. Pure rules, no DOM. Rooms as data: js/rooms.js. What happens inside a room: js/sim.js.
 //
 // Host:  run = newRun(seed, crew, classes)          g = roomGame(run, run.at, null, players)
 //        every step: step(g, inputs); tick(run, g);  then  if (g.exit) g = pass(run, g, players);
@@ -20,18 +20,18 @@ const GRACE = 2.2;                                // seconds before foes may fir
 const SAFE = 7;                                   // cells between the crew's door and the nearest foe
 const PRICE = [8, 13, 20, 30];                    // scrap, by grade
 export const KINDS = ['start', 'fight', 'hard', 'cache', 'shop', 'shrine', 'vault', 'secret', 'boss'];
-export const KIND_NAMES = { start: 'Landing', fight: 'Garrison', hard: 'Elite garrison', cache: 'Cache', shop: "Undertaker's cart", shrine: 'Shrine', vault: 'Vault', secret: 'Hidden room', boss: 'Boss' };
+export const KIND_NAMES = { start: 'Assembly area', fight: 'Enemy position', hard: 'Reinforced position', cache: 'Supply cache', shop: 'Supply truck', shrine: 'Field depot', vault: 'Locked bunker', secret: 'Hidden store', boss: 'Stronghold' };
 const PEACE = new Set(['start', 'cache', 'shop', 'shrine', 'vault', 'secret']);
 
-/** Bargains of the shrines. text = what you get, bad = what it costs; both are shown before anyone accepts. Index 0 is unused; at most 7 fit the wire. */
+/** Trades of the field depots (shrine). text = what you get, bad = what it costs; both are shown before anyone accepts. Index 0 is unused; at most 7 fit the wire. */
 export const DEALS = [null,
-  { key: 'blood',  give: ['r', 2], text: 'An item, epic or better.',        bad: 'The crew loses 1 life.',                         can: (run) => run.lives > 1,       pay: (run) => { run.lives--; } },
+  { key: 'blood',  give: ['r', 2], text: 'An item, epic or better.',        bad: 'The crew loses 1 reserve tank.',                         can: (run) => run.lives > 1,       pay: (run) => { run.lives--; } },
   { key: 'trade',  give: ['r', 2], text: 'An item, epic or better.',        bad: 'You lose 2 other items, picked at random.',      can: (run, l) => count(l) >= 2,    pay: (run, l, rng, but) => { lose(l, rng, but); lose(l, rng, but); } },
-  { key: 'alarm',  give: ['r', 1], text: 'An item, rare or better.',        bad: 'Foes reload 15% faster for the rest of this floor.', can: (run) => !run.curse,      pay: (run) => { run.curse = 1; } },
-  { key: 'heir',   give: ['life', 1], text: '1 life for the crew.',         bad: 'You lose 1 item, picked at random.',             can: (run, l) => count(l) >= 1,    pay: (run, l, rng) => lose(l, rng) },
-  { key: 'debt',   give: ['key', 1], text: '1 key.',                        bad: 'The next fight brings 2 more foes.',             can: (run) => run.debt < 6,        pay: (run) => { run.debt += 2; } },
+  { key: 'alarm',  give: ['r', 1], text: 'An item, rare or better.',        bad: 'Enemies reload 15% faster for the rest of this sector.', can: (run) => !run.curse,      pay: (run) => { run.curse = 1; } },
+  { key: 'heir',   give: ['life', 1], text: '1 reserve tank for the crew.',         bad: 'You lose 1 item, picked at random.',             can: (run, l) => count(l) >= 1,    pay: (run, l, rng) => lose(l, rng) },
+  { key: 'debt',   give: ['key', 1], text: '1 key.',                        bad: 'The next fight brings 2 more enemies.',             can: (run) => run.debt < 6,        pay: (run) => { run.debt += 2; } },
   { key: 'bare',   give: ['w', 2], text: 'A gun, epic or better.',          bad: 'The crew starts its next 3 fights without armour.', can: (run) => !run.bare,        pay: (run) => { run.bare = 3; } },
-  { key: 'pawn',   give: ['scrap', 18], text: '18 scrap.',                  bad: 'You lose 1 item, picked at random.',             can: (run, l) => count(l) >= 1,    pay: (run, l, rng) => lose(l, rng) },
+  { key: 'pawn',   give: ['scrap', 18], text: '18 spare parts.',                  bad: 'You lose 1 item, picked at random.',             can: (run, l) => count(l) >= 1,    pay: (run, l, rng) => lose(l, rng) },
 ];
 const count = (l) => l.r.reduce((a, n) => a + n, 0);
 function lose(l, rng, but = -1) {
@@ -193,11 +193,12 @@ const COST = { a: 1, b: 1.5, c: 2, d: 2, e: 2.5, f: 2.5, g: 3, h: 3, i: 4, j: 0.
 const KNOWN = ['ab', 'abcde', 'abcdefkh', 'bcdefghkjl', 'bcdefghijkl'];
 const LIKES = { trench: 'kaf', rime: 'hbc', tide: 'dgjm', dune: 'ckh', pyre: 'lie' };
 const ELITE = ['cd', 'eg', 'gi', 'gi', 'gi'];
+const OTHER = { rime: 'n', tide: 'r', dune: 'tt' }; // who may hold a floor in place of its army's own boss: the seed decides, with no dice of its own
 function man(d, rooms, biome, f, loop) {
   let last = '';
   for (const r of rooms) {
     r.foes = '';
-    if (r.kind === 'boss') { r.foes = BIOMES.find((b) => b.key === biome).boss + (f > 2 ? 'ab' : f > 1 ? 'a' : ''); continue; }
+    if (r.kind === 'boss') { r.foes = (OTHER[biome] && (rooms.length + r.gx * 3 + r.gy + r.dist) % 2 ? OTHER[biome] : BIOMES.find((b) => b.key === biome).boss) + (f > 2 ? 'ab' : f > 1 ? 'a' : ''); continue; }
     if (r.kind !== 'fight' && r.kind !== 'hard') continue;
     let left = [1.8, 4.6, 7.2, 9.4, 11.5][f] + Math.min(6, r.dist) * 0.5 + loop * 2 + d.rng() * 1.2;
     const known = KNOWN[f] + (f === 0 && r.dist > 1 ? 'cd' : ''), n = {}, add = (k) => { r.foes += k; n[k] = (n[k] ?? 0) + 1; left -= COST[k]; };
@@ -374,7 +375,7 @@ export function roomGame(run, roomId, fromDoor, players) {
   const loot = hidden(run, r.id), spent = loot.filter((_, n) => (st.spent >> n) & 1).map((l) => l.i);
   const mission = {
     id: boss ? (f + 1) * 10 : f * 10 + 1 + Math.min(8, r.dist), name: r.name, intro: '', chapter: fl.chapter, map: m.map((q) => q.join('')), fight: peace ? 1 : run.fights, delve: true, kind: r.kind,
-    room: r.id, floor: f, depth: depthOf(run), deep: run.deep, grace: GRACE, haste: run.curse ? 0.85 : 1, hp: boss ? BOSS_HP[f] * (1 + 0.35 * run.deep) / FOES[r.foes[0]].hp : 1,
+    room: r.id, floor: f, depth: depthOf(run), deep: run.deep, grace: GRACE, haste: run.curse ? 0.85 : 1, hp: boss ? BOSS_HP[f] * (1 + 0.35 * run.deep) / [...r.foes].reduce((n, k) => n + (FOES[k].boss ? FOES[k].hp : 0), 0) : 1,
   };
   const g = createGame({ level: run.level, mission, players: players.map((p) => ({ slot: p.slot, name: p.name, load: loads[p.slot] })), seed, loot, spent, delve: { bank: run, doors, things: st.things.map((q) => ({ ...q, hold: 0, ...(!peace && { found: true }) })), got: { ...st.got }, shaft: st.shaft ?? null, peace, visit: run.visit } });
   if (door === 'lift') spawns.forEach(([x, y], i) => { g.tiles[y * W + x] = under[i]; }); // mud stays mud
@@ -559,7 +560,7 @@ export function retry(run, g, players) {
 /** What a thing on the floor is, for its card. q from g.things or a snapshot; t = the viewer's tank (prices and grades are theirs); got as in g.got. */
 export function thingInfo(q, t, bank, got) {
   const deal = DEALS[q.deal] ?? null, list = { w: GUNS, p: PASSIVES, r: ITEMS }[q.kind], e = list?.[q.i];
-  const plain = { armor: ['Armour plate', '+1 armour.'], spare: ['Spare shells', `+${q.i} spare shells.`], scrap: ['Scrap', `${q.i} scrap.`], key: ['Key', 'Opens one locked door.'], life: ['Lantern', '+1 life for the crew.'] }[q.kind];
+  const plain = { armor: ['Armour plate', '+1 armour.'], spare: ['Spare shells', `+${q.i} spare shells.`], scrap: ['Spare parts', `${q.i} spare parts.`], key: ['Key', 'Opens one locked door.'], life: ['Reserve tank', '+1 tank for the crew.'] }[q.kind];
   const load = t && { w: t.w, wg: t.wg, p: t.p, pg: t.pg, r: t.relics }, n = q.n || 1, own = e ? copiesOf(q.kind, q.i, load) : 0, g = e ? grade(q.kind, q.i, load, n) : -1, cost = e && q.kind === 'r' ? badFor(q.i, own + 1) : '';
   return {
     name: e?.name ?? plain[0], text: e ? textFor(q.kind, q.i, own, true, n) : plain[1], rarity: g, css: g < 0 ? '#d8d2c2' : RARITY[g].css, itemBad: cost, deal: deal && { text: deal.text, bad: deal.bad }, bad: deal?.bad ?? cost,

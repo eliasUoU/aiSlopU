@@ -3,10 +3,11 @@
 // (same meshes, no memory) where the picture ends. The country of each side stops half way (uCut), so neither grows through the other.
 import * as THREE from 'three';
 import { GRID_W as W, GRID_H as H } from './const.js';
-import { Geo, M, bag, mulM, rod } from './props.js';
+import { M, mulM } from './props.js';
+import { lane } from './places.js';
 import { DOOR_SIDES, FRAME } from './doors.js';
 
-const { sin, cos, min, max, abs, floor, hypot, PI } = Math, col = h => new THREE.Color(h), ss = (a, b, x) => { x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+const { sin, cos, min, max, abs, floor, hypot, PI } = Math, ss = (a, b, x) => { x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 /** How far the arenas stand apart, in cells: a border on either side and the way between them. */
 export const GAP = 7;
 export const OUTWARD = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] };
@@ -27,29 +28,8 @@ export const SHEET = { vs: 'uniform vec4 uCut; varying float vCut;', at: `vCut=1
 /** The same for a shader of our own that draws plain depth. */
 export const CUT_DEPTH = `uniform vec4 uCut; void main(){ vec3 transformed=position; ${CUT} gl_Position=projectionMatrix*modelViewMatrix*vec4(transformed,1.); }`;
 
-/* ---------- the way: one half of it, from the doorway of a side to the half way line, in the look of the biome. In the frame of that side: x across, z = 0 the edge of the grid. ---------- */
-export function pourPath(G, side, { cw, ct, ci, cr, vary, flame }) {
-  const { mas, slab, iron, det, soft, glow, r, key, c } = G, F = FRAME[side], at = (...a) => mulM(F, M(...a)), Z0 = -1.52, Z1 = -GAP / 2, L = Z0 - Z1, mid = (Z0 + Z1) / 2, both = f => { f(-1); f(1); }, dim = (q, k) => vary(q, .1).multiplyScalar(k);
-  mas.box(2.7, 1.3, L, at(0, -.8, mid), cw);                             // the bank it lies on, going down into the dark
-  const lamp = (x, y, z) => { iron.box(.15, .03, .15, at(x, y, z), cr); glow.box(.08, .12, .08, at(x, y + .075, z), col(flame).multiplyScalar(1.7)); iron.lathe([[.11, .14], [0, .23]], 4, at(x, y, z), cr, true); };
-  const post = (x, z, h, cl, w = .1) => det.box(w, h + .5, w, at(x, h / 2 - .25, z, (r() - .5) * .08, r() * .4, (r() - .5) * .1), vary(cl, .15), .012, 2);
-  const rope = (z0, z1, x, y, cl, w = .016) => { let p = null; for (let i = 0; i <= 5; i++) { const t = i / 5, q = [x, y - sin(t * PI) * .09, z0 + (z1 - z0) * t]; if (p) rod(iron, F, p, q, w, cl, 4); p = q; } };
-  ({
-    trench() { // duckboards over the mud, bags along both sides, stakes and wire
-      for (let i = 0; i < 9; i++) det.box(1.72 + r() * .16, .07, .19, at((r() - .5) * .08, -.085, Z0 - .12 - i * L / 9, 0, (r() - .5) * .05, 0), dim(c.wood, 1.05), .012, i + 3); both(s => det.box(.1, .06, L, at(s * .62, -.13, mid), dim(c.wood, .7), .01, 5));
-      both(s => { for (let i = 0; i < 4; i++) { bag(G, at(s * 1.16, .06, Z0 - .28 - i * .5, 0, PI / 2 + (r() - .5) * .2, 0)); if (i & 1 || r() < .5) bag(G, at(s * 1.18, .23, Z0 - .5 - i * .44, 0, PI / 2 + (r() - .5) * .3, 0)); } post(s * 1.42, Z0 - .5, .85, c.wood); post(s * 1.42, Z1 + .2, .85, c.wood); rope(Z0 - .5, Z1 + .2, s * 1.42, .78, c.rust, .011); rope(Z0 - .5, Z1 + .2, s * 1.42, .5, c.rust, .011); }); lamp(1.3, .42, Z1 + .55); },
-    rime() { // flagstones swept clear between two banks of snow
-      for (let i = 0; i < 3; i++) both(s => slab.box(.96, .12, L / 3 - .03, at(s * .49, -.12, Z0 - L / 6 - i * L / 3, 0, (r() - .5) * .02, 0), dim(ct, .62), .03)); both(s => { for (let i = 0; i < 4; i++) soft.box(.52 + r() * .2, .34 + r() * .22, L / 4 + .12, at(s * (1.26 + r() * .06), .02, Z0 - L / 8 - i * L / 4, 0, (r() - .5) * .2, 0), dim(c.dress, .8), .12); post(s * 1.2, Z0 - .9, .95, c.wood); }); for (let i = 0; i < 4; i++) soft.box(.3 + r() * .4, .035, .2 + r() * .3, at((r() - .5) * 1.5, -.055, Z0 - .2 - r() * L * .8, 0, r() * 3, 0), dim(c.dress, .7), .015); lamp(1.2, .78, Z0 - .9); },
-    tide() { // a jetty: planks across, mooring posts, slack rope, black water on both sides
-      for (let i = 0; i < 7; i++) det.box(2.14, .08, L / 7 - .03, at((r() - .5) * .06, -.09, Z0 - L / 14 - i * L / 7, 0, (r() - .5) * .02, 0), dim(col(0x7a705a), .95), .012, i + 2); both(s => { det.box(.12, .1, L, at(s * 1.08, -.02, mid), dim(col(0x6f6652), .8), .015, 4); for (const z of [Z0 - .35, Z1 + .3]) { det.lathe([[.1, -.9], [.09, .5], [.06, .55], [0, .56]], 8, at(s * 1.14, 0, z), dim(c.wood, .95)); } rope(Z0 - .35, Z1 + .3, s * 1.14, .44, col(0x9a8a60), .024); }); lamp(-1.14, .56, Z1 + .3); },
-    dune() { // worn flags between low walls with a tiled band
-      for (let i = 0; i < 4; i++) { const o = i & 1 ? .24 : -.2; slab.box(1.0 + o, .12, L / 4 - .025, at(-.5 + o / 2, -.12, Z0 - L / 8 - i * L / 4), dim(ct, .72), .025); slab.box(.98 - o, .12, L / 4 - .025, at(.51 + o / 2, -.12, Z0 - L / 8 - i * L / 4), dim(ct, .66), .025); }
-      both(s => { mas.box(.3, .62, L, at(s * 1.2, .06, mid), vary(cw, .06), .04); slab.box(.38, .08, L, at(s * 1.2, .4, mid), dim(ct, .85), .02); for (let i = 0; i < 5; i++) det.box(.02, .1, .1, at(s * 1.045, .24, Z0 - .22 - i * L / 5, PI / 4, 0, 0), col(0x2fa39c).multiplyScalar(.7)); }); lamp(1.2, .45, Z1 + .5); },
-    pyre() { // riveted plates over a glowing channel, iron rails
-      for (let i = 0; i < 3; i++) { iron.box(1.86, .07, L / 3 - .05, at(0, -.09, Z0 - L / 6 - i * L / 3), dim(ci, 1.25), .015); both(s => { for (const z of [-.2, .2]) iron.box(.05, .03, .05, at(s * .84, -.05, Z0 - L / 6 - i * L / 3 + z), dim(ci, 2)); }); } det.box(2.3, .04, L, at(0, -.17, mid), col(0x120c0a));
-      both(s => { glow.box(.13, .03, L, at(s * 1.04, -.11, mid), col(flame).multiplyScalar(.95)); mas.box(.26, .46, L, at(s * 1.24, -.02, mid), vary(cw, .06), .03); for (const z of [Z0 - .4, Z1 + .35]) iron.box(.1, .75, .1, at(s * 1.24, .35, z), dim(ci, 1.6), .015); iron.box(.06, .06, L, at(s * 1.24, .68, mid), dim(ci, 1.5), .01); }); lamp(-1.24, .73, Z1 + .35); },
-  }[key])();
-}
+/** The way between two rooms: one half of it, from the gate of a side to the half way line. */
+export const pourPath = (G, side) => lane(G, G.key, (...a) => mulM(FRAME[side], M(...a)));
 
 /* ---------- the old room as a picture with depth ---------- */
 const NX = [160, 288], NY = [90, 162], DW = 640, DH = 360;

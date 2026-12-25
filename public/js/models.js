@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { FOES, LIVERY, BIOMES } from './const.js';
 import { PI, TAU, sin, cos, abs, min, max, atan2, lerp, clamp, ease, hash, lin, mixHex, C, prism, ngon, box, sheet, sweep, lathe, latheX, cyl, ball, dome, ring, arcWall, Kit, ironMaterial, pools, borrow, ARMY, paintArmy, HULL, borrowLine, returnLine, lineFor, LINE_W, GLOW, trackFrame, linkGeometry, linkCount, placeLinks, flame, cross, chain, patch, stack } from './kit.js';
 import { ARMIES } from './armies.js';
-import { BOSSES } from './bossmodels.js';
+import { crewTank, vehicle } from './hulls.js';
+import { BOSSES, HOME } from './bossmodels.js';
+import { GKit, BRASS, COPPER, slug, rocket, trackedCharge, plateMine } from './parts.js';
 export { makeDeath } from './deaths.js';
 
 // ---------------------------------------------------------------- designs
@@ -132,7 +134,10 @@ function digger(glow, main) { // class 3, the gravedigger: a toothed scoop in fr
       c.body.rotation.z = clamp(c.accel * 0.015, -0.05, 0.05) - way * 0.55; c.body.position.y = -c.under * 0.85; c.body.rotation.x = way * sin(c.t * 40) * 0.05; } }; // nose first into the ground
 }
 const DESIGNS = {
-  p(glow, main, cls = 0) { return [hearse, anvil, courier, digger][cls](glow, main); },
+  p(glow, main, cls = 0, slot = 0) { // the crews' own: dives under on the engineer's skill, the rest only rock on their springs
+    const { h, t, g, tr, m } = crewTank(cls, slot); return { hull: h, turret: t, tracks: tr, muzzle: m, extra: { gun: { kit: g, parent: 'turret' } }, recoil: 0.07,
+      anim(c) { const way = sin(min(1, c.under) * PI); c.body.rotation.z = clamp(c.accel * 0.01, -0.035, 0.035) - way * 0.5; c.body.position.y = -c.under * 0.8; } };
+  },
 
   a(glow) { // Husk: coffin-lid slab turret over a grave mound, held by roots
     const h = new Kit(glow);
@@ -437,10 +442,10 @@ const DESIGNS = {
 // ---------------------------------------------------------------- blueprint cache
 const blueprints = new Map();
 function blueprint(k, slot = 0, cls = 0, faction = 'trench') {
-  const boss = !!FOES[k]?.boss, key = k === 'p' ? 'p' + slot + cls : boss ? k : k + faction; let b = blueprints.get(key); if (b) return b;
+  const boss = !!BOSSES[k], key = k === 'p' ? 'p' + slot + cls : boss ? k : k + faction; let b = blueprints.get(key); if (b) return b;
   const lv = LIVERY[slot] || LIVERY[0], biome = BIOMES.find(b => b.key === faction) || BIOMES[0];
-  const make = k === 'p' ? DESIGNS.p : (boss ? BOSSES[k] : ARMIES[faction]?.[k] || ARMIES[FOES[k]?.home]?.[k]) || DESIGNS[k] || DESIGNS[boss ? 'z' : 'a'];
-  const d = k === 'p' ? make(lv.glow, lv.main, cls) : make(FOES[k].glow, biome);
+  const real = k === 'p' || boss ? null : vehicle(faction, k), make = real ? () => real : k === 'p' ? DESIGNS.p : (boss ? BOSSES[k] : ARMIES[faction]?.[k] || ARMIES[FOES[k]?.home]?.[k]) || DESIGNS[k] || DESIGNS[boss ? 'z' : 'a'];
+  const d = k === 'p' ? make(lv.glow, lv.main, cls, slot) : make(FOES[k].glow, biome);
   b = { ...d, hull: d.hull.build(), turret: d.turret.d.position.length ? d.turret.build() : null, extra: {} };
   for (const n in d.extra || {}) b.extra[n] = { ...d.extra[n], geo: d.extra[n].kit.build(), kit: null };
   blueprints.set(key, b); return b;
@@ -454,7 +459,7 @@ function slotOf(livery) { // accepts a slot number or one of the LIVERY entries
 
 let seeds = 0;
 export function makeTank(k, { livery, cls = 0, faction } = {}) {
-  k = known(k); const bp = blueprint(k, slotOf(livery), classOf(cls), faction), foe = FOES[k], boss = !!foe?.boss;
+  k = known(k); faction ??= HOME[k]; const bp = blueprint(k, slotOf(livery), classOf(cls), faction), foe = FOES[k], boss = !!foe?.boss;
   const root = new THREE.Group(), body = new THREE.Group(), turret = new THREE.Group(), inner = new THREE.Group(), muzzle = new THREE.Object3D();
   const mats = [borrow('iron')], meshes = []; let cloth = null;
   const mesh = (geo, parent, mat, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.renderOrder = HULL; m.receiveShadow = shadow && mat !== cloth; parent.add(m); meshes.push(m); return m; };
@@ -468,8 +473,8 @@ export function makeTank(k, { livery, cls = 0, faction } = {}) {
     links.frustumCulled = false; links.castShadow = false; links.receiveShadow = true; links.instanceMatrix.setUsage(THREE.DynamicDrawUsage); placeLinks(links, bp.tracks, 0, 0); body.add(links); meshes.push(links);
   }
   if (links) links.renderOrder = HULL;
-  const line = borrowLine(), edges = !foe ? [] : meshes.filter(m => m.castShadow && !m.isInstancedMesh).map(m => lineFor(m, line)), army = ARMY[faction] || ARMY.trench;
-  for (const m of mats) { const c = m.userData.uRimC.value; if (foe) { c.set(foe.glow).multiplyScalar(0.3); c.r += 0.3; c.g += 0.26; c.b += 0.2; m.userData.uRim.value = boss ? 1 : 1.5; paintArmy(m, army, boss); } else { c.setRGB(0.26, 0.2, 0.13); m.userData.uRim.value = 0.8; } }
+  const line = borrowLine(), edges = [], army = foe ? ARMY[faction] || ARMY.trench : ARMY.crew;
+  for (const m of mats) { m.userData.uRim.value = 0.5; paintArmy(m, army); }
   const ctx = { hatch: 0, x, body, inner, seed: (seeds++ * 1.7) % 9, t: 0, dt: 0, v: 0, dist: 0, accel: 0, tele: 0, phase: 0, plate: 3, armor: 0, on: 0, under: 0 };
   let flash = 0, cloak = 0, kick = 0, lastA = null, lastCd = 0, lastOut = 0, dead = false;
   const setCloak = v => {
@@ -483,7 +488,7 @@ export function makeTank(k, { livery, cls = 0, faction } = {}) {
     root, turret, muzzle, k, cls: classOf(cls), slot: slotOf(livery), body, inner, meshes, mat: mats[0], parts: x, // the second half is for js/gear.js
     update(tank, dt, t) {
       dt = min(dt || 0, 0.1); const a = tank.a || 0, vx = tank.vx || 0, vy = tank.vy || 0;
-      ctx.t = t || 0; ctx.dt = dt; ctx.phase = tank.phase || 0; ctx.plate = tank.plate ?? 3; ctx.armor = tank.armor || 0; ctx.st = tank.st | 0; ctx.on = lerp(ctx.on, tank.act > 0 ? 1 : 0, ease(dt, 12)); ctx.under = clamp(tank.under || 0, 0, 1);
+      ctx.t = t || 0; ctx.dt = dt; ctx.phase = tank.phase || 0; ctx.plate = tank.plate ?? 3; ctx.armor = tank.armor || 0; ctx.st = tank.st | 0; ctx.id = tank.id; ctx.on = lerp(ctx.on, tank.act > 0 ? 1 : 0, ease(dt, 12)); ctx.under = clamp(tank.under || 0, 0, 1);
       const v = vx * cos(a) + vy * sin(a); ctx.accel = lerp(ctx.accel, dt ? (v - ctx.v) / dt : 0, ease(dt, 10)); ctx.v = v; ctx.dist += v * dt;
       let da = lastA == null ? 0 : a - lastA; lastA = a; da = atan2(sin(da), cos(da));
       if (links) { const turn = da * bp.tracks.z, go = v * dt; if (abs(go) + abs(turn) > 1e-5) { offL += go + turn; offR += go - turn; placeLinks(links, bp.tracks, offL, offR); } }
@@ -507,106 +512,82 @@ function trailMaterial() { // additive, fades along the vertex colour toward the
   return new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
 }
 let trailMat = null, coreMat = null;
-// w: index in GUNS (7 and 8 fly no shell: fx.js draws their fire and bombs); 'a' = a piece of a broken Splitbell.
-// Whose is it: a crew's shell is worked metal, pale, with bands and a long clean tail in the livery. A foe's is always the same black, barbed ball of coal with a short, sooty red tail.
-const FOE_TAIL = 0xff2a12;
+// w: index in GUNS (7 and 8 fly no shell: fx.js draws their fire and bombs); 'a' = a segment of the Segment Shell, 'b' a splinter.
+// Whose is it: every shell burns a tracer at its base. A crew's burns amber and white (a shade of the livery in it), a foe's is always red. The bodies are plain steel.
+const FOE_TAIL = 0xff2410, OWN_TAIL = 0xffb648;
+const base = (k, x, r, c) => k.light(ball(r, 7, 5), { p: [x, 0, 0], c, g: 2 }); // the burning base
+// each builds the body, nose along +X, and returns [length of the tracer, its radius, turns per second]
 const SHELLS = {
-  1: (k, white) => { // Nail: a long square coffin nail, head and all, with a burning point
-    k.add(prism(ngon(0.085, 4, PI / 4), 0.04, { c: 0.01 }), 0xd8cfbe, { p: [-0.34, 0, 0], r: [0, 0, -PI / 2], ao: false }); k.add(latheX([[-0.32, 0.036], [0.16, 0.03], [0.17, 0]], 4), 0xc9beab, { ao: false }); k.light(latheX([[0.12, 0.034], [0.18, 0.04], [0.4, 0]], 4), { c: white, g: 1.7 }); k.light(ring(0.05, 0.016, 8, 3), { p: [-0.22, 0, 0], r: [0, 0, PI / 2], g: 1.5 }); return [1.0, 0.045, 14]; },
-  2: (k, white) => { k.light(new THREE.IcosahedronGeometry(0.066, 0), { c: white, g: 1.5 }); k.add(new THREE.IcosahedronGeometry(0.05, 0), 0x6b5a48, { p: [-0.045, 0.02, 0.03], ao: false }); k.light(ring(0.08, 0.013, 7, 3), { r: [0.4, 0, PI / 2], g: 1.3 }); return [0.2, 0.05, 16]; }, // Scatter: hot scrap
-  3: k => { // Skipper: a fat copper ball with a groove, tumbling end over end
-    k.add(ball(0.155, 10, 8), 0xc87a3c, { ao: false }); k.light(ring(0.158, 0.026, 14, 4), { r: [PI / 2, 0, 0], g: 1.5 }); k.add(ring(0.156, 0.014, 14, 4), 0x5a3218, { r: [PI / 2, 0, PI / 2], ao: false }); k.light(ball(0.045, 6, 4), { p: [0, 0, 0.14], g: 1.6 }); k.light(ball(0.045, 6, 4), { p: [0, 0, -0.14], g: 1.6 }); return [0.26, 0.12, 0]; },
-  4: k => { // Censer: a pierced iron pot of coals trailing its three chains
-    k.light(ball(0.155, 10, 8), { c: 0xff7a30, g: 1.3 }); for (let i = 0; i < 3; i++) k.add(new THREE.TorusGeometry(0.17, 0.022, 4, 14), C.ironDark, { r: [0, i * PI / 3, 0], ao: false }); k.add(ring(0.172, 0.026, 14, 4), C.brass, { ao: false }); k.light(ring(0.13, 0.016, 12, 4), { p: [0, 0.12, 0], g: 1.5 }); k.add(cyl(0.05, 0.02, 0.07, 6), C.brass, { p: [0, 0.15, 0], ao: false });
-    for (const z of [-0.09, 0, 0.09]) k.add(sweep([[-0.14, 0.05, z * 0.6], [-0.27, 0.07, z], [-0.4, 0.03, z * 1.5]], 0.014, 0.012, { seg: 4, steps: 4 }), C.brass, { ao: false }); return [0.3, 0.13, 0]; },
-  5: (k, white) => { // Twin Psalm: a slim pewter organ pipe, slit and all
-    k.add(latheX([[-0.2, 0], [-0.2, 0.05], [0.07, 0.05], [0.17, 0.018], [0.18, 0]], 8), 0xb4bcc4, { ao: false }); k.light(box(0.07, 0.012, 0.05, { c: 0 }), { p: [0.03, 0.045, 0], c: white, g: 1.5 }); k.light(ring(0.055, 0.017, 9, 4), { p: [-0.1, 0, 0], r: [0, 0, PI / 2], g: 1.6 }); k.light(ring(0.055, 0.017, 9, 4), { p: [-0.18, 0, 0], r: [0, 0, PI / 2], g: 1.6 }); return [0.62, 0.05, 3]; },
-  6: (k, white) => { // Long Vigil: one thin bolt, all light
-    k.light(latheX([[-0.5, 0], [-0.3, 0.022], [0.3, 0.036], [0.36, 0.05], [0.6, 0]], 6), { c: white, g: 1.8 }); for (const x of [-0.1, 0.14]) k.light(ring(0.06, 0.012, 8, 3), { p: [x, 0, 0], r: [0, 0, PI / 2], g: 1.6 }); return [1.5, 0.04, 9]; },
-  9: k => { // Splitbell: a green bell flying mouth first, three hot cracks down its side
-    k.add(latheX([[-0.17, 0], [-0.17, 0.07], [-0.08, 0.1], [0.06, 0.12], [0.15, 0.185], [0.17, 0.185], [0.13, 0.1], [0.12, 0]], 12), 0x6b9a7e, { ao: false }); k.add(ring(0.045, 0.016, 8, 4), 0x6b9a7e, { p: [-0.2, 0, 0], r: [PI / 2, 0, 0], ao: false });
-    for (let i = 0; i < 3; i++) { const a = i * TAU / 3 + PI / 2; k.light(sweep([[-0.15, sin(a) * 0.09, cos(a) * 0.09], [-0.04, sin(a + 0.14) * 0.118, cos(a + 0.14) * 0.118], [0.05, sin(a - 0.08) * 0.13, cos(a - 0.08) * 0.13], [0.16, sin(a) * 0.19, cos(a) * 0.19]], 0.017, 0.02, { seg: 4, steps: 5 }), { c: 0xffb060, g: 1.5 }); } k.light(ring(0.185, 0.016, 14, 4), { p: [0.165, 0, 0], r: [0, 0, PI / 2], g: 1.4 }); k.light(ball(0.055, 6, 5), { p: [0.15, 0, 0], g: 1.4 }); return [0.34, 0.13, 2.4]; },
-  a: k => { k.add(prism([[-0.12, -0.05], [0.02, -0.075], [0.14, -0.12], [0.13, 0.1], [-0.02, 0.06], [-0.11, 0.07]], 0.05, { c: 0.012 }), 0x6b9a7e, { p: [0, -0.025, 0], ao: false }); k.light(sweep([[-0.12, 0.01, 0.07], [-0.02, 0.01, 0.065], [0.13, 0.01, 0.1]], 0.02, 0.02, { seg: 4, steps: 3 }), { c: 0xffb060, g: 1.6 }); k.light(sweep([[-0.12, 0.01, -0.05], [0.02, 0.01, -0.075], [0.14, 0.01, -0.12]], 0.018, 0.018, { seg: 4, steps: 3 }), { g: 1.5 }); return [0.3, 0.07, 15]; }, // a third of it
-  10: k => { // Gaff: shaft, barbs, and an eye for the chain
-    k.add(latheX([[-0.38, 0], [-0.38, 0.026], [0.2, 0.026], [0.2, 0]], 6), 0x8a5a30, { ao: false }); k.add(prism([[0.44, 0], [0.16, -0.16], [0.21, -0.04], [0.1, 0], [0.21, 0.04], [0.16, 0.16]], 0.05, { c: 0.012 }), 0xd0cabb, { p: [0, -0.025, 0], ao: false }); k.add(prism([[0.12, 0], [-0.02, -0.09], [0.02, 0], [-0.02, 0.09]], 0.04, { c: 0.01 }), 0xb9b4a6, { p: [0, -0.02, 0], ao: false });
-    k.add(ring(0.05, 0.016, 9, 4), C.ironPale, { p: [-0.42, 0, 0], ao: false }); for (const x of [-0.14, -0.24]) k.light(ring(0.034, 0.017, 8, 4), { p: [x, 0, 0], r: [0, 0, PI / 2], g: 1.5 }); return [0.3, 0.03, 0]; },
-  11: k => (k.group([0, 0.02, 0], [0, 0, -0.72], () => { // Swarm of Wicks: a small lit candle, leaning into its flight
-    k.add(cyl(0.062, 0.054, 0.24, 8), 0xf0e4c0, { p: [0, -0.14, 0], ao: false, g: 0.3 }); k.add(ball(0.024, 4, 3), 0xf0e4c0, { p: [0.055, 0, 0.02], ao: false }); k.light(ring(0.064, 0.016, 9, 4), { p: [0, -0.1, 0], g: 1.5 }); k.add(cyl(0.085, 0.07, 0.022, 8), C.brass, { p: [0, -0.16, 0], ao: false }); k.light(ball(0.034, 6, 5), { p: [0, 0.14, 0], c: 0xfff0c0, g: 1.7, s: [1, 1.7, 1] }); }), [0.16, 0.03, 0]),
-  12: k => { // Gutter Blade: a round saw lying flat, its rim hot
-    const n = 12, pts = Array.from({ length: n * 2 }, (_, i) => { const a = i / n * PI, r = i % 2 ? 0.15 : 0.2; return [cos(a + (i % 2 ? 0 : 0.1)) * r, sin(a + (i % 2 ? 0 : 0.1)) * r]; }); k.add(prism(pts, 0.022, { c: 0 }), 0xc3c6cb, { p: [0, -0.011, 0], ao: false }); k.light(ring(0.135, 0.016, 16, 4), { p: [0, 0.012, 0], g: 1.7 }); k.add(cyl(0.05, 0.05, 0.05, 6), 0x4a3c30, { p: [0, -0.02, 0], ao: false }); return [0.34, 0.06, 0]; },
-  13: (k, white) => { // Shackle: half a cannonball with the eye of its chain
-    k.add(ball(0.12, 10, 8), 0x6d675f, { ao: false }); k.light(ring(0.122, 0.018, 12, 4), { r: [0, 0, PI / 2], g: 1.6 }); k.add(ring(0.055, 0.02, 9, 4), 0xa39a88, { p: [0, 0.12, 0], ao: false }); k.light(ball(0.04, 6, 4), { p: [0.1, 0, 0], c: white, g: 1.5 }); return [0.3, 0.08, 5]; },
-  14: (k, white) => { // Slow Winch: a bolt as long as a fence post, square head, three vanes
-    k.add(latheX([[-0.42, 0], [-0.42, 0.034], [0.2, 0.034], [0.2, 0]], 6), 0x7c5430, { ao: false }); k.add(latheX([[0.18, 0.03], [0.22, 0.085], [0.3, 0.07], [0.46, 0]], 4), 0xc9c2b2, { ao: false }); k.light(ring(0.06, 0.02, 8, 4), { p: [0.16, 0, 0], r: [0, 0, PI / 2], c: white, g: 1.6 }); k.light(ring(0.05, 0.014, 8, 3), { p: [-0.12, 0, 0], r: [0, 0, PI / 2], g: 1.5 });
-    for (let i = 0; i < 3; i++) k.add(prism([[-0.42, 0.03], [-0.2, 0.03], [-0.44, 0.15]], 0.014, { c: 0 }), 0xe0d6c0, { r: [i * TAU / 3, 0, 0], ao: false }); return [0.6, 0.05, 6]; },
-  15: (k, white) => { // Revenant: a bent, bone-pale crescent with a cold eye
-    const p = [[0.16, -0.16], [0.2, 0], [0.16, 0.16], [0.02, 0.24], [0.08, 0.1], [0.09, 0], [0.08, -0.1], [0.02, -0.24]]; k.add(prism(p, 0.05, { c: 0.012 }), 0xe6ddc6, { p: [-0.08, -0.025, 0], ao: false }); k.light(sweep([[-0.05, 0.03, -0.19], [0.06, 0.03, -0.09], [0.07, 0.03, 0.09], [-0.05, 0.03, 0.19]], 0.018, 0.018, { seg: 4, steps: 6 }), { g: 1.7 }); k.light(ball(0.045, 6, 5), { p: [0.05, 0.03, 0], c: white, g: 1.7 }); return [0.36, 0.1, 0]; },
-  16: (k, white) => { k.add(prism([[-0.16, -0.11], [0.08, -0.13], [0.17, 0.02], [0.05, 0.13], [-0.15, 0.09]], 0.018, { c: 0 }), 0xcfe6ea, { p: [0, -0.009, 0], ao: false, g: 0.35 }); k.light(sweep([[-0.16, 0.01, -0.11], [0.08, 0.01, -0.13], [0.17, 0.01, 0.02], [0.05, 0.01, 0.13]], 0.012, 0.012, { seg: 3, steps: 6 }), { c: white, g: 1.7 }); k.light(sweep([[-0.1, 0.012, 0.06], [0.1, 0.012, -0.07]], 0.01, 0.01, { seg: 3, steps: 2 }), { g: 1.5 }); return [0.24, 0.05, 11]; }, // Broken Window: a pane
-  b: (k, white) => { k.add(prism([[-0.13, -0.03], [0.17, 0], [-0.1, 0.05]], 0.016, { c: 0 }), 0xcfe6ea, { p: [0, -0.008, 0], ao: false, g: 0.35 }); k.light(sweep([[-0.13, 0.01, -0.03], [0.17, 0.01, 0]], 0.013, 0.008, { seg: 3, steps: 2 }), { c: white, g: 1.7 }); return [0.2, 0.03, 15]; }, // and a sliver of it
-  17: k => { // Clockwork Hound: runs on the floor, so it hangs below the height of shells
-    k.add(box(0.3, 0.12, 0.13, { c: 0.02 }), 0x8a7a5c, { p: [0, -0.2, 0], ao: false }); k.add(latheX([[0, 0.055], [0.1, 0.06], [0.19, 0.03], [0.2, 0]], 6), 0xa39272, { p: [0.14, -0.13, 0], ao: false }); for (const z of [-0.035, 0.035]) { k.add(new THREE.ConeGeometry(0.022, 0.07, 4), 0x6a5c44, { p: [0.17, -0.06, z], ao: false }); k.light(ball(0.016, 5, 4), { p: [0.27, -0.11, z * 0.9], c: 0xffb060, g: 1.8 }); }
-    for (const x of [-0.11, 0.11]) for (const z of [-0.06, 0.06]) k.add(cyl(0.018, 0.012, 0.18, 4), 0x4a4034, { p: [x, -0.42, z], r: [0, 0, z * x > 0 ? 0.35 : -0.35], ao: false }); k.add(cyl(0.01, 0.01, 0.1, 4), 0xc9a24a, { p: [-0.02, -0.14, 0], ao: false }); k.light(ring(0.045, 0.012, 9, 4), { p: [-0.02, -0.02, 0], r: [PI / 2, 0, 0], g: 1.5 }); k.add(sweep([[-0.14, -0.18, 0], [-0.24, -0.1, 0], [-0.27, -0.02, 0]], 0.012, 0.006, { seg: 4, steps: 4 }), 0x6a5c44, { ao: false }); return [0.02, 0.01, 0]; },
-  18: k => { // Iron Hive: a bee the length of a thumb
-    k.add(ball(0.042, 7, 5), 0x3a3026, { s: [1.5, 1, 1], ao: false }); k.light(ring(0.042, 0.012, 8, 3), { p: [-0.015, 0, 0], r: [0, 0, PI / 2], c: 0xffc04a, g: 1.6 }); k.light(new THREE.ConeGeometry(0.014, 0.06, 4), { p: [-0.085, 0, 0], r: [0, 0, PI / 2], g: 1.5 }); for (const z of [-1, 1]) k.add(prism([[-0.03, 0.01], [0.03, 0.01], [-0.01, 0.12]], 0.006, { c: 0 }), 0xd8e2e6, { p: [0.01, 0.035, 0], r: [z * PI / 2, 0, 0], ao: false, g: 0.4 }); return [0.14, 0.02, 0]; },
+  1: (k, hot) => { slug(k, 0.27, 0.028, 0x3a3b3c, [-0.12, 0, 0], [0, 0, 0], BRASS); base(k, -0.13, 0.026, hot); return [1.0, 0.026, 20]; }, // 57 mm: long and thin
+  2: (k, hot) => { k.add(ball(0.036, 7, 5), 0x4a4a48); base(k, -0.03, 0.026, hot); return [0.26, 0.022, 0]; }, // canister ball
+  3: (k, hot) => { k.add(latheX([[-0.12, 0], [-0.12, 0.066], [0.02, 0.07], [0.08, 0.058], [0.115, 0.03], [0.122, 0]], 12), 0x5b5f60); k.add(latheX([[-0.09, 0.073], [-0.065, 0.073]], 12), COPPER); k.add(latheX([[0.0, 0.0715], [0.02, 0.0715]], 12), 0xcfccc0); base(k, -0.13, 0.04, hot); return [0.42, 0.045, 9]; }, // round-nose shot
+  4: (k, hot) => { slug(k, 0.32, 0.075, 0x565c3a, [-0.15, 0, 0]); k.add(latheX([[0.02, 0.071], [0.045, 0.069]], 12), 0xc09a2e); base(k, -0.16, 0.036, hot); return [0.34, 0.04, 6]; }, // 95 mm high explosive
+  5: (k, hot) => { slug(k, 0.18, 0.026, 0x3a3b3c, [-0.09, 0, 0]); base(k, -0.1, 0.024, hot); return [0.62, 0.024, 20]; },
+  6: (k, hot) => { slug(k, 0.38, 0.042, 0x33353a, [-0.18, 0, 0]); k.add(latheX([[0.12, 0.034], [0.2, 0]], 10), 0xcfccc0); base(k, -0.19, 0.04, hot); return [1.7, 0.036, 16]; }, // 88 mm
+  9: (k, hot) => { slug(k, 0.3, 0.06, 0x55585a, [-0.14, 0, 0]); for (let i = 0; i < 3; i++) k.add(box(0.2, 0.006, 0.01, { c: 0 }), 0x15140f, { p: [0, 0, 0], r: [i * TAU / 3, 0, 0] }); for (let i = 0; i < 3; i++) k.group([0, 0, 0], [i * TAU / 3, 0, 0], () => k.add(box(0.19, 0.008, 0.012, { c: 0 }), 0x12110f, { p: [-0.02, 0.055, 0] })); base(k, -0.15, 0.036, hot); return [0.42, 0.04, 6]; }, // scored in three
+  a: (k, hot) => { k.add(prism([[-0.09, -0.04], [0.06, -0.045], [0.12, 0], [0.05, 0.035], [-0.09, 0.03]], 0.04, { c: 0.008 }), 0x6a6d6e, { p: [0, -0.02, 0] }); base(k, -0.09, 0.024, hot); return [0.3, 0.024, 13]; }, // a third of it
+  10: (k, hot) => { k.add(latheX([[-0.3, 0], [-0.3, 0.016], [0.14, 0.016], [0.24, 0]], 7), 0x8d8b84); for (let i = 0; i < 4; i++) k.group([0, 0, 0], [i * PI / 2 + PI / 4, 0, 0], () => { k.add(cyl(0.01, 0.01, 0.14, 5), 0x6d6c67, { p: [0.17, 0, 0], r: [0, 0, 0.95] }); k.add(new THREE.ConeGeometry(0.018, 0.06, 5), 0x8d8b84, { p: [0.09, 0.11, 0], r: [0, 0, -1.0] }); }); base(k, -0.31, 0.02, hot); return [0.2, 0.018, 0]; }, // grapnel on its wire
+  11: (k, hot) => { rocket(k, 0.26, 0.032, 0x575b38, [-0.13, 0, 0]); base(k, -0.14, 0.032, 0xffd890); return [0.3, 0.038, 0]; }, // light rocket
+  12: (k, hot) => { k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 20).rotateX(PI / 2), 0x5f5e59); k.add(new THREE.CylinderGeometry(0.12, 0.12, 0.062, 16).rotateX(PI / 2), 0x33322e); k.add(new THREE.CylinderGeometry(0.04, 0.04, 0.09, 9).rotateX(PI / 2), 0x8d8b84); for (let i = 0; i < 14; i++) { const a = i * TAU / 14; k.add(box(0.034, 0.026, 0.056, { c: 0 }), 0x8d8b84, { p: [cos(a) * 0.17, sin(a) * 0.17, 0], r: [0, 0, a] }); } for (let i = 0; i < 4; i++) k.light(ball(0.02, 5, 4), { p: [cos(i * PI / 2) * 0.13, sin(i * PI / 2) * 0.13, 0.03], c: 0xffc070, g: 2 }); return [0.3, 0.05, 0]; }, // rocket wheel, on edge, motors on the rim
+  13: (k, hot) => { k.add(ball(0.066, 11, 8), 0x3c3b38); k.add(ring(0.03, 0.01, 9, 4), 0x8d8b84, { p: [0, 0.066, 0] }); base(k, -0.07, 0.03, hot); return [0.34, 0.032, 0]; }, // shot with an eye for the chain
+  14: (k, hot) => { slug(k, 0.36, 0.036, 0xa9a9a4, [-0.17, 0, 0], [0, 0, 0], COPPER); base(k, -0.18, 0.036, hot); return [0.9, 0.034, 18]; }, // high-pressure dart
+  15: (k, hot) => { slug(k, 0.26, 0.045, 0x4a4d50, [-0.12, 0, 0]); k.add(ring(0.03, 0.01, 9, 4), 0x8d8b84, { p: [-0.15, 0, 0] }); k.light(ball(0.022, 6, 4), { p: [0.02, 0.045, 0], c: hot, g: 2 }); return [0.2, 0.024, 0]; }, // on its wire
+  16: (k, hot) => { slug(k, 0.22, 0.038, 0x7a6a3a, [-0.1, 0, 0]); for (let i = 0; i < 4; i++) k.add(latheX([[-0.05 + i * 0.03, 0.0385], [-0.044 + i * 0.03, 0.0385]], 10), 0x15140f); base(k, -0.11, 0.028, hot); return [0.4, 0.03, 10]; }, // splinter shell, ribbed
+  b: (k, hot) => { k.add(prism([[-0.07, -0.02], [0.08, 0], [-0.05, 0.03]], 0.016, { c: 0 }), 0x8a8880, { p: [0, -0.008, 0] }); base(k, -0.05, 0.017, hot); return [0.24, 0.016, 15]; }, // and a splinter of it
+  17: k => { trackedCharge(k, -0.352); return [0.02, 0.005, 0]; }, // the tracked charge runs on the floor, below the height of shells
+  18: (k, hot) => { rocket(k, 0.17, 0.02, 0x575b38, [-0.08, 0.06, 0]); k.light(ball(0.022, 6, 4), { p: [-0.09, 0.06, 0], c: 0xffd890, g: 2 }); return [0.18, 0.014, 0]; }, // small rocket from the roof rack
 };
 function shellParts(k, w = 0) {
   const key = k + w; if (shellCache.has(key)) return shellCache.get(key);
-  const player = k[0] === 'p', foe = FOES[k], fast = !!foe && foe.shellSpeed >= 9, big = !!foe?.boss;
-  const glow = player ? LIVERY[+k[1] || 0].glow : k === 'f' ? 0x9fd0ff : k === 'a' ? 0xffd98a : foe?.glow ?? 0xffa040, white = mixHex(glow, 0xffffff, 0.72), core = new Kit(glow);
-  let L = 0.46, R = 0.115, spin = 5;
-  if (SHELLS[w]) [L, R, spin] = SHELLS[w](core, white);
-  else if (player) { // iron-jacketed slug with fins and a burning nose
-    core.add(latheX([[-0.14, 0.04], [-0.13, 0.07], [0.02, 0.078], [0.03, 0.05]], 9), 0xd2c8b6, { ao: false }); core.light(latheX([[0.02, 0.074], [0.09, 0.06], [0.16, 0]], 9), { c: white, g: 1.5 });
-    core.light(latheX([[-0.07, 0.074], [-0.06, 0.086], [-0.03, 0.086], [-0.02, 0.076]], 9), { g: 1.5 });
-    for (let i = 0; i < 4; i++) core.add(prism([[-0.18, 0.05], [-0.07, 0.05], [-0.1, 0.12], [-0.2, 0.12]], 0.014, { c: 0 }), 0xa39a86, { r: [i * PI / 2 + PI / 4, 0, 0], ao: false }); L = 0.4; spin = 7;
-  } else if (fast) { // a black dart, red-hot at both ends
-    core.add(latheX([[-0.24, 0.03], [-0.06, 0.066], [0.1, 0.05], [0.12, 0]], 6), 0x1c1614, { ao: false }); core.light(latheX([[0.06, 0.056], [0.14, 0.044], [0.32, 0]], 6), { c: white, g: 1.7 }); for (let i = 0; i < 4; i++) core.add(prism([[-0.28, 0.03], [-0.1, 0.05], [-0.26, 0.13]], 0.016, { c: 0 }), 0x1c1614, { r: [i * PI / 2, 0, 0], ao: false }); core.light(ring(0.07, 0.016, 8, 4), { p: [-0.05, 0, 0], r: [0, 0, PI / 2], c: FOE_TAIL, g: 1.5 }); L = 0.8; R = 0.06; spin = 16; }
-  else { const r = big ? 0.125 : 0.105; // a coal in a black cage of barbs
-    core.light(ball(r, 10, 7), { c: mixHex(mixHex(glow, 0xffb060, 0.5), FOE_TAIL, 0.45), g: 1.5 }); for (const q of [[0, 0, PI / 2], [PI / 2, 0, 0], [0, 0, 0]]) core.add(ring(r * 1.1, 0.021, 12, 4), 0x1c1614, { r: q, ao: false });
-    for (let i = 0; i < 6; i++) { const q = i < 4 ? [cos(i * PI / 2 + PI / 4), 0, sin(i * PI / 2 + PI / 4)] : [0, i === 4 ? 1 : -1, 0]; core.add(new THREE.ConeGeometry(0.034, 0.1, 4), 0x1c1614, { p: q.map(v => v * (r + 0.05)), r: i < 4 ? [q[2] * PI / 2, 0, -q[0] * PI / 2] : [i === 4 ? 0 : PI, 0, 0], ao: false }); } L = 0.4; }
-  const tail = new THREE.ConeGeometry(R, L, 8, 4, true).rotateZ(PI / 2).translate(-L / 2, 0, 0), n = tail.attributes.position.count, col = new Float32Array(n * 3), c = lin(player ? glow : mixHex(glow, FOE_TAIL, 0.7));
-  for (let i = 0; i < n; i++) { const f = clamp(1 + tail.attributes.position.getX(i) / L, 0, 1) ** 1.6 * 0.95; col[i * 3] = c.r * f; col[i * 3 + 1] = c.g * f; col[i * 3 + 2] = c.b * f; }
-  tail.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const player = k[0] === 'p', foe = FOES[k], fast = !!foe && foe.shellSpeed >= 9, big = !!foe?.boss, tone = player ? mixHex(OWN_TAIL, LIVERY[+k[1] || 0].glow, 0.22) : FOE_TAIL, hot = player ? mixHex(tone, 0xffffff, 0.75) : 0xff7a58, core = new GKit(tone);
+  let L = 0.5, R = 0.036, spin = 12;
+  if (SHELLS[w]) [L, R, spin] = SHELLS[w](core, hot);
+  else if (player) { slug(core, 0.27, 0.044, 0x4a4d48, [-0.13, 0, 0]); core.add(latheX([[0.06, 0.034], [0.14, 0]], 10), 0x2b2a27); base(core, -0.14, 0.036, hot); L = 0.55; }
+  else if (fast) { slug(core, 0.36, 0.038, 0x232324, [-0.17, 0, 0]); base(core, -0.18, 0.038, hot); L = 1.0; R = 0.036; spin = 18; }
+  else { const r = big ? 0.066 : 0.05; slug(core, r * 6, r, 0x2a2a28, [-r * 3, 0, 0]); base(core, -r * 3.1, r * 0.95, hot); L = big ? 0.6 : 0.5; R = r * 0.9; }
+  const tail = new THREE.ConeGeometry(R, L, 7, 4, true).rotateZ(PI / 2).translate(-L / 2 - 0.1, 0, 0), n = tail.attributes.position.count, col = new Float32Array(n * 4), c = lin(tone), h = lin(hot); // runs from white hot to nothing; painted over the ground, not added to it, so it shows on pale sand as well as on mud
+  for (let i = 0; i < n; i++) { const f = clamp(1 + (tail.attributes.position.getX(i) + 0.1) / L, 0, 1), q = f ** 3; col.set([lerp(c.r, h.r, q) * 1.25, lerp(c.g, h.g, q) * 1.25, lerp(c.b, h.b, q) * 1.25, f ** 1.4 * 0.95], i * 4); }
+  tail.setAttribute('color', new THREE.BufferAttribute(col, 4));
   const out = { core: core.build(), tail, spin }; shellCache.set(key, out); return out;
 }
-// k is a foe letter, 'p', or 'p0'..'p3' for a livery-tinted player shell. piece: a fragment of a broken Splitbell or a sliver of the Broken Window.
+// k is a foe letter, 'p', or 'p0'..'p3' for a player's shell. piece: a fragment of the Segment Shell or the Splinter Shells.
 export function makeShell(k = 'p', w = 0, piece = false) {
-  w = SHELLS[w] ? w : 0; const S = shellParts(k[0] === 'p' || FOES[k] ? k : 'b', piece && w === 9 ? 'a' : piece && w === 16 ? 'b' : w), root = new THREE.Group(), core = new THREE.Mesh(S.core, coreMat ||= ironMaterial()), tail = new THREE.Mesh(S.tail, trailMat ||= trailMaterial());
+  w = SHELLS[w] ? w : 0; const S = shellParts(k[0] === 'p' || FOES[k] ? k : 'b', piece && w === 9 ? 'a' : piece && w === 16 ? 'b' : w), root = new THREE.Group(), core = new THREE.Mesh(S.core, coreMat ||= ironMaterial()), tail = new THREE.Mesh(S.tail, trailMat ||= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
   let age = 0; root.add(core, tail);
-  return { root, update(shell, dt) { age += dt || 0; if (shell && (shell.vx || shell.vy)) root.rotation.y = -atan2(shell.vy, shell.vx); const f = 1 + sin(age * 38) * 0.1; tail.scale.set(min(1, age * 9 + 0.15) * f, f, f); if (w === 3) core.rotation.z = -age * 11; else if (w === 4) { core.rotation.x = sin(age * 9) * 0.35; core.scale.setScalar(1 + sin(age * 11) * 0.06); } else if (w === 11) core.rotation.x = sin(age * 7) * 0.16; else if (w === 12) core.rotation.y = -age * 26; else if (w === 15) core.rotation.y = -age * 13; else if (w === 17) { core.position.y = abs(sin(age * 17)) * 0.05; core.rotation.z = sin(age * 17) * 0.13; } else if (w === 18) { core.position.y = 0.1 + sin(age * 31) * 0.03; core.rotation.x = sin(age * 47) * 0.4; } else core.rotation.x = age * S.spin; }, dispose() { root.removeFromParent(); } };
+  return { root, update(shell, dt) { age += dt || 0; if (shell && (shell.vx || shell.vy)) root.rotation.y = -atan2(shell.vy, shell.vx); const f = 1 + sin(age * 38) * 0.08; tail.scale.set(min(1, age * 9 + 0.15) * f, f, f); if (w === 12) core.rotation.z = -age * 13; else if (w === 13) core.rotation.y = age * 8; else if (w === 17) core.position.y = abs(sin(age * 23)) * 0.006; else core.rotation.x = age * S.spin; }, dispose() { root.removeFromParent(); } };
 }
-/** A bomb of the Grave Mortar or a Howitzer, nose along +X: one geometry, drawn instanced by fx.js. */
+/** A mortar bomb, nose along +X: one geometry, drawn instanced by fx.js. */
 export function bombGeometry() {
-  const k = new Kit(0xff7a30); k.add(latheX([[-0.12, 0.05], [-0.06, 0.15], [0.05, 0.17], [0.15, 0.11], [0.2, 0.04], [0.22, 0]], 10), 0x8a8478, { ao: false }); k.light(latheX([[-0.02, 0.166], [0, 0.184], [0.04, 0.184], [0.06, 0.168]], 10), { c: 0xffffff, g: 1.2 });
-  for (let i = 0; i < 4; i++) k.add(prism([[-0.3, 0.04], [-0.08, 0.04], [-0.14, 0.17], [-0.34, 0.17]], 0.02, { c: 0 }), 0x8a8478, { r: [i * PI / 2 + PI / 4, 0, 0], ao: false }); k.light(ball(0.05, 6, 4), { p: [-0.2, 0, 0], g: 1.6 }); return k.build();
+  const k = new GKit(0xff7a30); k.add(latheX([[-0.17, 0.02], [-0.08, 0.05], [0, 0.092], [0.07, 0.088], [0.14, 0.045], [0.165, 0.022], [0.19, 0.02], [0.195, 0]], 12), 0x8a8c6c); k.add(latheX([[0.02, 0.0945], [0.045, 0.0935]], 12), 0xd0a838); k.add(latheX([[-0.27, 0], [-0.27, 0.026], [-0.15, 0.024]], 8), 0x55554c);
+  for (let i = 0; i < 6; i++) k.add(prism([[-0.28, 0.02], [-0.18, 0.02], [-0.2, 0.082], [-0.28, 0.082]], 0.008, { c: 0 }), 0x6a6a58, { r: [i * PI / 3, 0, 0] }); return k.build();
 }
 
 // ---------------------------------------------------------------- mines
-let minePieces = null, potPiece = null;
-/** The Dripper's charge: a flat black blob of tar with a short wick in it. Harmless to crews, so it carries none of a mine's red. */
-function makePot() {
-  if (!potPiece) { const k = new Kit(0xffa040); k.add(lathe([[0, 0.12], [0.07, 0.11], [0.12, 0.06], [0.17, 0.02], [0.2, 0]], 9), 0x0c0a09, { ao: false }); for (let i = 0; i < 5; i++) k.add(dome(0.05, 6, 2), 0x0c0a09, { p: [cos(i * 1.3) * 0.2, 0, sin(i * 1.3) * 0.2], s: [1.3, 0.5, 1], ao: false }); k.add(ring(0.085, 0.014, 10, 4), C.rust, { p: [0, 0.1, 0], ao: false }); k.add(cyl(0.013, 0.01, 0.09, 4), 0xb0986a, { p: [0, 0.1, 0], r: [0, 0, 0.4], ao: false }); k.light(ball(0.028, 5, 4), { p: [-0.045, 0.2, 0], g: 1.5 }); potPiece = k.build(); }
-  const root = new THREE.Group(), m = new THREE.Mesh(potPiece, coreMat ||= ironMaterial()); m.castShadow = true; root.add(m);
+let minePieces = null, stickyPiece = null;
+/** A sticky bomb, thrown from the rack at the tail: a dark ball on a wooden handle in a smear of its own glue. Harmless to crews, so it carries no lamp of a mine. */
+function makeSticky() {
+  if (!stickyPiece) { const k = new GKit(0xffa040); k.add(ball(0.095, 12, 8), 0x26261f, { p: [0, 0.075, 0] }); k.add(latheX([[-0.02, 0.097], [0.02, 0.097]], 12), 0x4c4d38, { p: [0, 0.075, 0] }); k.add(cyl(0.024, 0.02, 0.15, 8), 0x7d6340, { p: [-0.05, 0.12, 0.02], r: [0.2, 0, 0.75] }); k.add(ring(0.018, 0.005, 8, 4), 0x8d8b84, { p: [-0.155, 0.235, 0.05] }); for (let i = 0; i < 6; i++) k.add(dome(0.045, 6, 2), 0x1c1a14, { p: [cos(i * 1.1) * 0.09, 0, sin(i * 1.1) * 0.09], s: [1.3, 0.35, 1] }); stickyPiece = k.build(); }
+  const root = new THREE.Group(), m = new THREE.Mesh(stickyPiece, coreMat ||= ironMaterial()); m.castShadow = true; root.add(m);
   return { root, update(mine) { root.scale.setScalar(min(1, 0.4 + (mine?.t ?? 1) * 4)); }, dispose() { root.removeFromParent(); } };
 }
+/** A plate mine in a hole that is too shallow for it: a ring of fresh earth, the steel disc, the igniter in the middle and a small tell-tale lamp. The lamp blinks amber when it is live, red and fast when it is about to go up. */
 export function makeMine(small = false) {
-  if (small) return makePot();
+  if (small) return makeSticky();
   if (!minePieces) {
-    const k = new Kit(0xffb347), glass = new Kit(0xffb347);
-    k.add(prism(ngon(0.215, 8, PI / 8), 0.05, { c: 0.016 }), C.iron, { ao: false }); k.add(prism(ngon(0.15, 8, PI / 8), 0.03, { c: 0.01 }), C.brass, { p: [0, 0.05, 0], ao: false });
-    for (let i = 0; i < 4; i++) { const a = i * PI / 2 + PI / 4; k.add(box(0.026, 0.16, 0.026, { c: 0 }), C.ironDark, { p: [cos(a) * 0.115, 0.07, sin(a) * 0.115], r: [0, -a, 0], ao: false }); k.add(new THREE.ConeGeometry(0.028, 0.075, 4), C.ironPale, { p: [cos(a) * 0.205, 0.065, sin(a) * 0.205], r: [sin(a) * 0.9, 0, -cos(a) * 0.9], ao: false }); }
-    k.add(new THREE.ConeGeometry(0.1, 0.055, 8, 1), C.iron, { p: [0, 0.25, 0], ao: false }); cross(k, [0, 0.26, 0], 0.62, C.brass);
-    glass.light(lathe([[0.1, 0.08], [0.125, 0.13], [0.12, 0.19], [0.09, 0.225]], 10)); glass.light(ring(0.18, 0.013, 16, 4), { p: [0, 0.055, 0], g: 0.9 });
-    const halo = new THREE.CircleGeometry(0.42, 24).rotateX(-PI / 2), n = halo.attributes.position.count, col = new Float32Array(n * 3); col[0] = col[1] = col[2] = 0.6; halo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const k = new GKit(0xffb347), glass = new GKit(0xffb347);
+    for (let i = 0; i < 15; i++) { const a = i / 15 * TAU + hash(i) * 0.3, r = 0.2 + hash(i * 3) * 0.045; k.add(new THREE.IcosahedronGeometry(0.03 + hash(i * 7) * 0.026, 0), i % 3 ? 0x4a3b28 : 0x5c4a33, { p: [cos(a) * r, 0.004, sin(a) * r], s: [1.4, 0.6, 1.2], r: [i, i * 2, 0] }); }
+    k.add(cyl(0.21, 0.225, 0.014, 18), 0x3e3222); plateMine(k, 0.172, 0, 0.012, 0, 0x6b6c4e); k.add(ring(0.125, 0.006, 20, 4), 0x3a3b2a, { p: [0, 0.078, 0] }); for (const s of [1, -1]) k.add(box(0.05, 0.012, 0.014, { c: 0 }), 0x3a3b2a, { p: [s * 0.15, 0.056, 0] }); k.add(cyl(0.022, 0.026, 0.024, 9), 0x2b2a27, { p: [0.085, 0.062, 0.06] });
+    glass.light(dome(0.024, 9, 5), { p: [0.085, 0.084, 0.06] });
+    const halo = new THREE.CircleGeometry(0.2, 20).rotateX(-PI / 2), n = halo.attributes.position.count, col = new Float32Array(n * 3); col[0] = col[1] = col[2] = 0.6; halo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     minePieces = { iron: k.build(), glass: glass.build(), halo, free: [] };
   }
   const root = new THREE.Group(), pair = minePieces.free.pop() || { m: ironMaterial(), h: trailMaterial() };
   const iron = new THREE.Mesh(minePieces.iron, coreMat ||= ironMaterial()), glass = new THREE.Mesh(minePieces.glass, pair.m), halo = new THREE.Mesh(minePieces.halo, pair.h);
-  iron.castShadow = true; halo.position.y = 0.02; root.add(iron, glass, halo); let ph = 0, dead = false;
+  iron.castShadow = true; halo.position.set(0.085, 0.1, 0.06); root.add(iron, glass, halo); let ph = 0, dead = false;
   return { root, update(mine, dt, t) {
-      const hot = !!mine?.hot, armed = !!mine?.armed, late = clamp(((mine?.t || 0) - 6) / 3, 0, 1); ph += (dt || 0) * TAU * (hot ? 7 : armed ? 1 + late * 2 : 0.6);
-      const p = 0.5 + 0.5 * sin(ph), g = hot ? 0.5 + p * 1.1 : armed ? 0.9 + p * 1.1 : 0.5 + p * 0.3; pair.m.userData.uGlow.value = g; pair.m.color.setRGB(1, 1, 1);
-      pair.m.emissive.setRGB(hot ? 0.5 + 1.4 * p : 0, 0, 0); pair.h.color.setRGB(g * (hot ? 0.5 : 0.2), g * (hot ? 0.03 : 0.09), g * 0.015); halo.scale.setScalar(hot ? 1.1 + p * 0.5 : 1); glass.scale.set(1, hot ? 1 + p * 0.08 : 1, 1); root.scale.setScalar(min(1, 0.4 + (mine?.t ?? 1) * 4)); },
+      const hot = !!mine?.hot, armed = !!mine?.armed, late = clamp(((mine?.t || 0) - 6) / 3, 0, 1); ph += (dt || 0) * TAU * (hot ? 7 : armed ? 1 + late * 2 : 0);
+      const on = hot ? 0.4 + 0.6 * (sin(ph) > 0 ? 1 : 0) : armed ? (sin(ph) > 0.2 ? 1 : 0.15) : 0.05; pair.m.userData.uGlow.value = on * 1.6; pair.m.color.setRGB(1, hot ? 0.12 : 0.75, hot ? 0.06 : 0.4);
+      pair.m.emissive.setRGB(hot ? 1.8 * on : 0, 0, 0); pair.h.color.setRGB(on * (hot ? 1.1 : 0.5), on * (hot ? 0.08 : 0.24), on * 0.03); halo.scale.setScalar(hot ? 1.6 : 0.8); root.scale.setScalar(min(1, 0.4 + (mine?.t ?? 1) * 4)); },
     dispose() { if (dead) return; dead = true; root.removeFromParent(); minePieces.free.push(pair); } };
 }
 
@@ -614,29 +595,31 @@ export function makeMine(small = false) {
 let charMat = null;
 // A burnt-out hull: { hull, turret } pivots plus the figures deaths.js poses them by. Without a death scene it is returned already collapsed.
 export function makeWreck(k, { cls = 0, faction, whole = false } = {}) {
-  k = known(k); const bp = blueprint(k, 0, classOf(cls), faction), root = new THREE.Group(), boss = !!FOES[k]?.boss, n = k.charCodeAt(0);
+  k = known(k); const bp = blueprint(k, 0, classOf(cls), faction), root = new THREE.Group(), boss = !!BOSSES[k], n = k.charCodeAt(0);
   if (!charMat) { charMat = ironMaterial({ color: 0x40352c, roughness: 0.95, metalness: 0.05 }); charMat.userData.uGlow.value = 0.05; charMat.userData.uRim.value = 0.12; }
   const add = (g, to) => { const m = new THREE.Mesh(g, charMat); m.castShadow = m.receiveShadow = true; to.add(m); return m; };
   const hull = add(bp.hull, root), tilt = [(hash(n) - 0.5) * 0.16, (hash(n + 1) - 0.5) * 0.14], lean = [(hash(n + 4) - 0.5) * 0.4, -0.14], extra = [];
   let turret = null, mid = 0.3, top = 0.3, lie = 0.12;
   if (bp.turret) { // pivots on its own middle, so it can tumble
-    if (!bp.turret.boundingBox) bp.turret.computeBoundingBox(); const q = bp.turret.boundingBox; mid = q.min.y + min(0.4, q.max.y - q.min.y) * 0.4; top = q.max.y; lie = min(0.14, (min(q.max.y, 0.5) - mid) * 0.74);
+    if (!bp.turret.boundingBox) bp.turret.computeBoundingBox(); const q = bp.turret.boundingBox; mid = q.min.y + min(0.4, q.max.y - q.min.y) * 0.4; top = q.max.y; lie = min(0.18, min(q.max.y, 0.6) - mid);
     turret = new THREE.Group(); turret.position.y = mid; root.add(turret); add(bp.turret, turret).position.y = -mid;
   } else { if (!bp.hull.boundingBox) bp.hull.computeBoundingBox(); top = bp.hull.boundingBox.max.y; }
   if (!whole && turret && bp.extra.gun) add(bp.extra.gun.geo, turret).position.y = -mid;
-  if (whole) for (const e in bp.extra) { const x = bp.extra[e]; if (x.cloth || k === 'p' && x.noShadow) continue; const up = x.parent === 'turret' && turret, m = add(x.geo, up ? turret : root); if (x.p) m.position.set(...x.p); if (up) m.position.y -= mid; extra.push(m); }
-  root.userData = { hull, turret, tilt, lean, mid, top, lie, extra };
-  if (!whole) { hull.scale.y = 0.5; hull.rotation.set(tilt[0], 0, tilt[1]); if (turret) { turret.scale.y = 0.74; turret.position.y = mid * 0.5 - 0.09 * (boss ? 1.6 : 1); turret.rotation.set(lean[0], 0.8 + hash(n + 5) * 1.6, lean[1]); } }
+  if (whole) for (const e in bp.extra) { const x = bp.extra[e]; if (x.cloth || k === 'p' && x.noShadow) continue; const up = x.parent === 'turret' && turret, m = add(x.geo, up ? turret : root); m.userData.world = x.world; if (x.p) m.position.set(...x.p); if (up) m.position.y -= mid; extra.push(m); }
+  let links = null; if (bp.tracks && !k.match(/[nqrs]/)) { links = new THREE.InstancedMesh(linkGeometry(), charMat, linkCount(bp.tracks) * 2); links.frustumCulled = false; links.receiveShadow = true; placeLinks(links, bp.tracks, 0, 0); hull.add(links); }
+  if ('nqrs'.includes(k)) { tilt.fill(0); lean.fill(0); } // rails and concrete do not give way
+  root.userData = { hull, turret, tilt, lean, mid, top, lie, extra, links };
+  if (!whole) { hull.scale.y = 0.92; hull.rotation.set(tilt[0], 0, tilt[1]); if (turret) { turret.position.y = mid - 0.04; turret.rotation.set(lean[0], 0.8 + hash(n + 5) * 1.6, lean[1]); } }
   return root; // geometry and material are shared: just remove it from the scene
 }
 
-// ---------------------------------------------------------------- bestiary turntables (one renderer for all)
+// ---------------------------------------------------------------- turntables of the menus, in daylight (one renderer for all)
 let stage = null; const shows = new Set();
 function getStage() {
   if (stage) return stage;
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'low-power' }); r.setPixelRatio(1); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
-  scene.add(new THREE.HemisphereLight(0xb3a27c, 0x2a1c10, 1.2)); const key = new THREE.DirectionalLight(0xffd9a8, 3); key.position.set(3, 4, 3); const back = new THREE.DirectionalLight(0xd08a4a, 2.4); back.position.set(-3, 3, -4); scene.add(key, back);
+  scene.add(new THREE.HemisphereLight(0xc4d2e0, 0x5a5346, 1.7)); const key = new THREE.DirectionalLight(0xfff2de, 3.2); key.position.set(3, 4, 3); const back = new THREE.DirectionalLight(0xc8d4e0, 1); back.position.set(-3, 3, -4); scene.add(key, back);
   return stage = { r, scene, cam, raf: 0, last: 0, w: 0, h: 0 };
 }
 function tick(now) {
@@ -646,7 +629,7 @@ function tick(now) {
     const q = min(devicePixelRatio || 1, 2), w = min(512, Math.round(box.width * q)), h = min(512, Math.round(box.height * q)); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     if (S.w !== w || S.h !== h) { S.r.setSize(S.w = w, S.h = h, false); }
     s.t += dt; s.tank.root.rotation.y = s.t * 0.6 - 0.7; s.fake.st = s.t % 6 > 4.9 ? 1 : 0; s.fake.vx = 0.5; s.tank.update(s.fake, dt, s.t); s.tank.turret.rotation.y = sin(s.t * 0.7) * 0.4;
-    const f = s.boss ? 2.05 : s.small ? 0.62 : 1; S.cam.aspect = w / h; const d = max(1, 1.05 / S.cam.aspect) * 2.7 * f; S.cam.position.set(0, d * 0.62, d * 0.8); S.cam.lookAt(0, 0.27 * f, 0); S.cam.updateProjectionMatrix();
+    const f = s.boss ? 2.05 : s.small ? 0.62 : 1; S.cam.aspect = w / h; const d = max(1, 1.05 / S.cam.aspect) * (s.boss || s.small ? 2.7 : 2.2) * f; S.cam.position.set(0, d * 0.62, d * 0.8); S.cam.lookAt(0, 0.2 * f, 0); S.cam.updateProjectionMatrix();
     S.scene.add(s.tank.root); S.r.render(S.scene, S.cam); S.scene.remove(s.tank.root); s.ctx.clearRect(0, 0, w, h); s.ctx.drawImage(S.r.domElement, 0, 0, w, h);
   }
 }

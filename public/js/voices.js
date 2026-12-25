@@ -16,7 +16,7 @@ const SECS = {
   trench: [2.7, 2.5, 2.3, 2.2, 2.4, 1.9, 2.6, 2.1, 1.6, 1.2, 1.7], rime: [2.3, 2.2, 2.7, 3, 2.6, 1.9, 1.6, 2.3, 2.4, 0.9, 1.4], tide: [2.4, 2.4, 1.8, 1.8, 1.5, 1.6, 2.8, 2.3, 2.4, 0.8, 2],
   dune: [2.4, 2.9, 2.6, 2.8, 2, 3, 3, 1.6, 2.3, 1.1, 1.2], pyre: [2.2, 2.4, 2.9, 2.3, 2, 2.3, 1.8, 2.4, 1.3, 1.6, 1.6],
 };
-const MUTE = 'jhm';                              // nobody in a mite or a Brander; what sits in a Shade has no words
+const MUTE = 'jm';                               // nobody in a demolition charge or an explosive vehicle
 /**
  * One for a whole crew, on the machine that runs the rules: deals the lines out, so that everybody hears the same one. cue(biome, kind, t, force) for each
  * death, t in seconds; returns the number of the line from 1 on, or 0 for none. It goes out with the event as `say`, and say() is told of it.
@@ -68,7 +68,7 @@ export function createVoices(ctx, out, { base = 'voice/', random = Math.random }
    *  pan -1..1, muffle 0..1 (0 = near, 1 = far or buried), delay = seconds from now. force = this one must be heard (a boss, the last foe):
    *  no chance, no gap, and it cuts off a line still being spoken. line = the very line, from 1 on, as dealt out by createCues for the whole crew. */
   function say(key, kind, { pan = 0, muffle = 0, delay = 0, force = false, line = 0 } = {}) {
-    if (kind === 'j' || kind === 'h') return false;
+    if (kind === 'j') return false;
     try {
       const clips = banks[key]?.clips, c = ctx.currentTime, t = c + Math.max(0, delay);
       if (!on || !level || !clips?.some(Boolean) || (ctx.state === 'suspended' && !ctx.startRendering)) return false;
@@ -79,7 +79,7 @@ export function createVoices(ctx, out, { base = 'voice/', random = Math.random }
       }
       const i = line ? line - 1 : draw(key, clips), s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), p = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
       const m = clamp(+muffle || 0, 0, 1), open = 9000 * Math.pow(0.18, m), k = typeof kind === 'string' && kind.length === 1 ? kind : ' ';
-      s.buffer = clips[i]; s.playbackRate.value = ('fikvwyuz'.includes(k) ? 0.94 : 'cg'.includes(k) ? 1.05 : 1) * (line ? 0.985 + (line * 5 % 7) * 0.005 : 0.985 + random() * 0.03);
+      s.buffer = clips[i]; s.playbackRate.value = ('fikvwyuznrt'.includes(k) ? 0.94 : 'cg'.includes(k) ? 1.05 : 1) * (line ? 0.985 + (line * 5 % 7) * 0.005 : 0.985 + random() * 0.03);
       f.type = 'lowpass'; f.Q.value = 0.5; g.gain.value = level * (VOICES[key].gain || 1) * (1 - 0.35 * m);
       f.frequency.setValueAtTime(open * 0.2, t); f.frequency.exponentialRampToValueAtTime(open, t + 0.09);           // the hatch bursts open on the first sound
       const chain = p ? [s, f, g, p, out] : [s, f, g, out]; if (p) p.pan.value = clamp(+pan || 0, -1, 1);

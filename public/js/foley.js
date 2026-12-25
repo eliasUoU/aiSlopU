@@ -194,12 +194,8 @@ const SHELF = {
     for (const [t, a] of [[0, 1], [late, 0.42], [late * 1.55, 0.24], [late * 1.85, 0.12]]) { noiseBody(d, 0.12 + t, r, { f: 82, a: a * 1.9, tau: 0.055 }); steel(d, 0.12 + t, r, { f, a: a * 1.1, n: 60, tau: 0.3 * (0.35 + 0.65 * a), top: 1500 + 500 * a, aspect: tilt, curve: 2 }); hiss(d, 0.12 + t, 0.05, r, { f: 1300, q: 0.8, a: fall(a * 0.8, 0.006, 0.0003) }); } }],
   cry: [CRIES.length, 0.68, 0.8, (d, r, i) => cry(d, r, CRIES[i])],
   ...Object.fromEntries(Object.keys(CRY).map(k => ['cry_' + k, [9, 1.35, 0.8, (d, r, i) => armyCry(d, r, i, k)]])),       // three takes for light hulls, three for middling, three for heavy
-  // nobody human: a mite's jaws and wings, and whatever it is that sits in a Shade
-  cry_mite: [3, 0.5, 0.7, (d, r, i) => { for (let k = 0, t = 0; k < 11; k++) { const f = [1150, 1400, 980][i] * (1 - k * 0.045) * (0.95 + r() * 0.1); ring(d, t, f, 0.6, 0.009, 1.3); ring(d, t + 0.004, f * 1.414, 0.45, 0.007, 0.8); hiss(d, t, 0.02, r, { f: f * 1.2, q: 4, a: fall(0.6, 0.004) }); t += 0.016 + k * 0.0045; } }],
-  cry_shade: [3, 1.2, 0.7, (d, r, i) => { const x = new Float32Array(d.length); hiss(x, 0, 1.2, r, { f: t => [700, 520, 900][i] * (1 + 1.6 * t * t), q: 7, a: t => 2.2 * (t < 0.85 ? (t / 0.85) ** 2.2 : Math.max(0, 1 - (t - 0.85) / 0.05)) });      // breath running backwards, torn off, on a tone no throat makes
-    op(() => { for (let k = 0; k < x.length; k++) { const t = k / SR; d[k] += x[k] * (0.45 + 0.55 * Math.sin(TAU * 83 * t)) * (0.6 + 0.4 * Math.sin(TAU * (31 - 18 * t) * t)); } }); hiss(d, 0, 1.2, r, { f: t => 2700 - 1200 * t, q: 9, a: 0.9, src: x }); for (const m of [1, 1.06, 1.414]) ring(d, 0.05, 311 * m, 0.1, 0.24, 1.35); }],
   wet: [3, 0.42, 0.7, (d, r) => { hiss(d, 0, 0.3, r, { type: 'lp', f: t => 900 * Math.exp(-t * 14) + 160, q: 1.4, a: fall(1.4, 0.05) }); for (let k = 0; k < 7; k++) hiss(d, 0.03 + k * 0.035 + r() * 0.02, 0.07, r, { f: 320 + r() * 460, q: 5, a: fall(0.9 - k * 0.1, 0.014, 0.004) }); }],
-  burn: [2, 2.4, 0.6, (d, r) => {          // crackle over a low flame, and a hiss that runs out of breath
+  burn: [2, 2.4, 0.6, (d, r) => {          // crackle over a low flame, and a hiss that dies away
     hiss(d, 0, 2.4, r, { type: 'lp', f: t => 330 - 60 * t, q: 0.7, a: t => 1.1 * Math.min(1, t / 0.12) * Math.exp(-t / 0.75) * (0.8 + 0.2 * Math.sin(t * 31 + 2 * Math.sin(t * 13))) });
     hiss(d, 0.1, 2.2, r, { f: t => 2300 * Math.exp(-t * 0.55), q: 1.1, a: t => 0.34 * Math.min(1, t / 0.2) * Math.exp(-t / 0.62) });
     for (let k = 0; k < 46; k++) hiss(d, 2.2 * r() ** 1.4, 0.02, r, { f: 700 + r() * 1700, q: 2, a: fall(0.4 + r() * 1.1, 0.0035, 0.0004) }); }],
@@ -219,19 +215,17 @@ const SHELF = {
   shot_dune: [2, 1.6, 0.9, (d, r) => { blast(d, 0, r, { f0: 74, f1: 29, tau: 0.26, a: 1, top: 800 }); hiss(d, 0.12, 1.4, r, { type: 'lp', f: t => 420 * Math.exp(-t * 1.6) + 70, q: 0.7, a: fall(0.8, 0.36, 0.12) }); }],
   shot_pyre: [2, 0.9, 0.9, (d, r, i) => { blast(d, 0, r, { f0: 120, f1: 40, tau: 0.13, a: 0.9, top: 1500 }); sheet(d, 0.004, r, 196 + i * 21, 0.42, 0.11); hiss(d, 0.03, 0.6, r, { f: t => 700 * Math.exp(-t * 3) + 180, q: 0.8, a: fall(0.8, 0.12, 0.03) }); }],
   // three seconds of something huge giving way; the blasts themselves are added live
-  end_v: [1, 3.7, 0.9, (d, r) => {         // pipes sag as the bellows burst, vaults come down
-    [58.3, 87.3, 116.5, 138.6, 174.6].forEach((f, k) => { let ph = 0; const n = Math.floor(2.9 * SR), h = 0.24 / (1 + k * 0.3), off = 0.08 * k; const x = new Float32Array(n);
-      op(() => { for (let i = 0; i < n; i++) { const t = i / SR; ph += f * (1 - 0.33 * (t / 2.9) ** (1.4 + k * 0.3)) * (1 + 0.012 * Math.sin(t * (19 + k * 3) * (1 + t))) / SR; ph %= 1; x[i] = (ph * 2 - 1 + 0.5 * Math.sign(ph - 0.3)) * Math.min(1, t / 0.12) * Math.max(0, 1 - t / 2.8) ** 0.8 * (0.8 + 0.2 * Math.sin(t * 23 + k)); } });
-      hiss(d, off, 2.8, r, { type: 'lp', f: t => 900 - 230 * t, q: 1.6, a: h, src: x }); });
+  end_v: [1, 3.7, 0.9, (d, r) => {         // the carriage bends, rivets go, concrete comes down
+    rip(d, 0, 2.6, r, { rate: t => 52 - 14 * t, bands: [[88, 12, 1.8], [147, 14, 1.4], [262, 14, 0.9]], a: swell(1.1, 0.5, 2.6) });
+    for (let k = 0; k < 12; k++) sheet(d, 0.05 + 2.2 * (k / 12) + r() * 0.08, r, 110 + r() * 300, 0.2 + r() * 0.25, 0.08 + r() * 0.1);
     for (let k = 0; k < 44; k++) { const t = 0.25 + 2.7 * (k / 44) ** 0.75; stone(d, t + r() * 0.05, r, 150 + r() * 480, (0.3 + r() * 0.5) * (t < 2.3 ? 0.5 + t * 0.35 : 1.2 - (t - 2.3))); }
     hiss(d, 0.4, 3.2, r, { type: 'lp', f: 190, q: 0.8, a: swell(1.7, 1.9, 3.2) }); }],
   end_w: [1, 3.7, 0.9, (d, r) => {
     for (let k = 0; k < 30; k++) { const t = 2.5 * (k / 30) ** 0.8 + r() * 0.05, a = 0.3 + r() * 0.5; ring(d, t, 1300 + r() * 900, a * 0.35, 0.02 + r() * 0.02, 0.12); ring(d, t, 300 + r() * 420, a * 0.6, 0.06 + r() * 0.07, 0.5); hiss(d, t, 0.04, r, { f: 1400, q: 1, a: fall(a, 0.007, 0.0004) }); }
     hiss(d, 0.3, 3.3, r, { f: t => 1900 - 380 * t, q: 0.8, a: swell(0.5, 0.8, 3.3) }); hiss(d, 0, 3.4, r, { type: 'lp', f: 130, q: 0.9, a: swell(2.2, 2.1, 3.3) });
     rip(d, 0.5, 1.5, r, { rate: t => 26 + 14 * t, bands: [[185, 12, 1.6], [297, 12, 1.2]], a: swell(1, 0.7, 1.5) }); }],
-  end_y: [1, 3.7, 0.9, (d, r) => {         // one stroke, then the wall splits: the partials part company
-    const x = new Float32Array(d.length); [[0.5, 0.5, 1.5], [1, 1, 1.1], [1.19, 0.5, 0.9], [1.5, 0.25, 0.6], [2, 0.45, 0.5], [2.67, 0.16, 0.3]].forEach(([m, a, tau]) => { ring(x, 0, 131 * m, a, tau, 0.96); ring(x, 0.7, 131 * m * (0.91 + r() * 0.06), a * 0.8, tau * 0.7, 0.8); ring(x, 0.7, 131 * m * 1.07, a * 0.5, tau * 0.5, 0.7); });
-    hiss(d, 0, 3.6, r, { type: 'lp', f: t => (t < 0.7 ? 2200 : 340 + 1200 * Math.exp(-(t - 0.7) * 2.2)), q: 0.8, a: 0.8, src: x });
+  end_y: [1, 3.7, 0.9, (d, r) => {         // the hull takes the blow, then the side splits and the water comes in
+    for (const [t, f, a, tau] of [[0, 92, 0.9, 0.3], [0.7, 74, 0.8, 0.24], [0.74, 131, 0.5, 0.16], [1.6, 63, 0.6, 0.3]]) sheet(d, t, r, f, a, tau);
     rip(d, 0.68, 0.55, r, { rate: t => 110 - 120 * t, bands: [[410, 10, 1.3], [690, 12, 1.1], [1120, 12, 0.6]], a: fall(1, 0.17, 0.004) });
     for (let k = 0; k < 60; k++) { const t = 0.85 + 2.6 * (k / 60); bubble(d, t + r() * 0.05, 110 + r() * 420, (0.1 + r() * 0.24) * (1.2 - t / 3.4), 0.025 + r() * 0.045); }
     hiss(d, 0.8, 2.8, r, { type: 'lp', f: 210, q: 1, a: swell(1.7, 0.9, 2.7) }); }],
@@ -245,6 +239,14 @@ const SHELF = {
     hiss(d, 0, 2.4, r, { f: t => 170 + 60 * t, q: 5, a: swell(1.8, 1.7, 2.3) });
     for (let k = 0; k < 16; k++) { const t = 0.5 + 2.4 * (k / 16) ** 0.8 + r() * 0.06; sheet(d, t, r, 120 + r() * 260, 0.16 + r() * 0.24, 0.07 + r() * 0.1); }
     rip(d, 1.7, 1.2, r, { rate: t => 90 - 50 * t, bands: [[230, 10, 1.4], [390, 12, 1.2], [640, 12, 0.7]], a: swell(0.9, 0.3, 1.2) }); }],
+  // the wider war, and the wire that brings news of it
+  far: [3, 3.4, 0.85, (d, r, i) => {       // a battery a few kilometres off: dull single shots, and the ground passing them on
+    for (const [t, a] of [[[0, 1], [0.62, 0.7], [1.3, 0.8]], [[0, 0.9], [0.34, 0.8]], [[0, 1]]][i]) { blast(d, t, r, { f0: 72, f1: 36, tau: 0.17, a, top: 340 }); hiss(d, t + 0.05, 1.9, r, { type: 'lp', f: u => 300 * Math.exp(-u * 1.3) + 80, q: 0.8, a: u => 1.5 * a * Math.min(1, u / 0.09) * Math.exp(-u / 0.36) * (0.7 + 0.3 * Math.sin(u * 17 + 3 * Math.sin(u * 6))) }); } }],
+  radio: [3, 0.62, 0.6, (d, r, i) => {     // the press-to-talk switch, carrier hiss in a narrow band, and the squelch tail
+    hiss(d, 0, 0.02, r, { f: 1500, q: 1.2, a: fall(2, 0.0025, 0.0003) }); sheet(d, 0.002, r, 840 + i * 60, 0.2, 0.012); hiss(d, 0.05, 0.34, r, { f: 1450 + i * 90, q: 1.7, a: t => 0.75 * Math.min(1, t / 0.01) * (t > 0.29 ? Math.max(0, 1 - (t - 0.29) / 0.04) : 1) * (0.8 + 0.2 * Math.sin(t * 90)) });
+    hiss(d, 0.42, 0.09, r, { f: 1900, q: 1, a: fall(1.5, 0.018, 0.001) }); hiss(d, 0.5, 0.02, r, { f: 1200, q: 1.4, a: fall(1.4, 0.003, 0.0003) }); }],
+  phone: [2, 1.5, 0.6, (d, r, i) => {      // a field telephone: the hammer rattles on a small dented cup, twice
+    for (const from of [0, 0.62]) for (let k = 0; k < 9; k++) { const t = from + k * 0.045 + r() * 0.004; hiss(d, t, 0.015, r, { f: 2100, q: 1.5, a: fall(0.7, 0.002, 0.0003) }); sheet(d, t, r, (k % 2 ? 1010 : 1130) + i * 50, 0.4, 0.028); } }],
   // loops
   drive: [4, 1.5, 0.8, (d, r, i) => {      // one engine per class: [cylinders firing a second, body Hz, limp, tick level, rattle]
     const [cyl, f, limp, tick, rat] = [[8, 62, 0.3, 0.35, 0.3], [5.333, 44, 0.2, 0.2, 0.12], [13.333, 92, 0.12, 0.5, 0.15], [8, 70, 0.5, 0.3, 0.8]][i], n = Math.round(cyl * 1.5), g = Array.from({ length: 4 }, (_, k) => (k === 2 ? 1 - limp : 0.9 + r() * 0.2));

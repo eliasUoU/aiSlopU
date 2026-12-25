@@ -1,4 +1,4 @@
-// The screens and HUD parts of The Long Below: floor title, map, card of a thing on the floor, end of a run. Built into ui.js, which lends its helpers.
+// The screens and HUD parts of the Deep Raid: floor title, map, card of a thing on the floor, end of a run. Built into ui.js, which lends its helpers.
 import { BIOMES, LIVERY, GRID_W as W, GRID_H as H } from './const.js';
 import { KIND_NAMES, SIDES, FLOORS } from './delve.js';
 import { RARITY } from './items.js';
@@ -53,16 +53,16 @@ function drive(s, crew) {
 }
 
 export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carried, span, call }) {
-  const title = v => `Floor ${v.floor + 1 + v.deep * FLOORS}`, biome = v => BIOMES[v.chapter];
+  const title = v => `Sector ${v.floor + 1 + v.deep * FLOORS}`, biome = v => BIOMES[v.chapter];
   const coin = (sign, n, word) => h('span', { class: 'coin', role: 'img', 'aria-label': `${n} ${word}` }, icon(sign), h('b', {}, String(n)));
-  const burdens = v => [v.curse && 'Foes reload 15% faster on this floor.', v.debt > 0 && `The next fight brings ${v.debt} more foes.`, v.bare > 0 && (v.bare === 1 ? 'The next fight starts without armour.' : `The next ${v.bare} fights start without armour.`)].filter(Boolean);
+  const burdens = v => [v.curse && 'Enemies reload 15% faster in this sector.', v.debt > 0 && `The next fight brings ${v.debt} more enemies.`, v.bare > 0 && (v.bare === 1 ? 'The next fight starts without armour.' : `The next ${v.bare} fights start without armour.`)].filter(Boolean);
 
   const screens = {
     /** A new floor: its name, its army. */
     floor(d) {
       const v = d.view, b = biome(v);
-      return { el: h('div', { class: 'newland' }, h('p', {}, v.deep ? 'Further down' : 'The Long Below'), h('h2', {}, title(v)), rule(), h('p', { class: 'army' }, `${b.name}. ${b.army}`), h('p', { class: 'intro' }, b.sub + '.'),
-        h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys'))) };
+      return { el: h('div', { class: 'newland' }, h('p', {}, v.deep ? 'Second line' : 'Deep Raid'), h('h2', {}, title(v)), rule(), h('p', { class: 'army' }, `${b.name}. ${b.army}`), h('p', { class: 'intro' }, b.sub + '.'),
+        h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'spare parts'), coin('key', v.keys, 'keys'))) };
     },
     map(d) {
       const box = h('div', { class: 'mapbox' }), side = h('div', { class: 'mapside' }), says = h('p', { class: 'ridesays', role: 'status' }), born = performance.now(); let key = '', rides = [], seat = -1;
@@ -77,23 +77,23 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
         box.classList.toggle('travel', !!d.travel); says.hidden = !d.travel;
         box.replaceChildren(plan(v, false), ...rides.map(q => q[0])); drive(box.firstChild, d.dots ?? []); place();
         if (held) (rides.find(q => q[1] === seat) ?? rides[0])?.[0].focus({ preventScroll: true });
-        side.replaceChildren(d.travel ? says : '', h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'scrap'), coin('key', v.keys, 'keys')),
+        side.replaceChildren(d.travel ? says : '', h('div', { class: 'purse' }, lanterns(v.lives), coin('scrap', v.scrap, 'spare parts'), coin('key', v.keys, 'keys')),
           h('ul', { class: 'legend' }, kinds.map(q => h('li', {}, q === 'unknown' ? h('b', {}, '?') : icon(signOf[q]), nameOfKind(q))), v.rooms.some(r => r.left > 0 && r.state !== 'here') && h('li', {}, h('i', { class: 'leftdot' }), 'Something left there'),
-            v.rooms.some(r => r.lift > 1) && h('li', { class: 'litline' }, icon('klift'), 'Coffin lift'), v.rooms.some(r => r.lift === 1) && h('li', { class: 'chainline' }, icon('klift'), 'Lift, still chained'),
-            ways.includes('locked') && h('li', {}, h('i', { class: 'lockline' }), 'Locked door')),
+            v.rooms.some(r => r.lift > 1) && h('li', { class: 'litline' }, icon('klift'), 'Freight lift'), v.rooms.some(r => r.lift === 1) && h('li', { class: 'chainline' }, icon('klift'), 'Lift, not running yet'),
+            ways.includes('locked') && h('li', {}, h('i', { class: 'lockline' }), 'Locked gate')),
           h('ul', { class: 'burdens', hidden: !bad.length }, bad.map(t => h('li', {}, t))));
       };
       update(d);
-      return { el: plate('map', d.travel ? 'Where does the lift go?' : `${title(d.view)}: ${biome(d.view).name}`, () => call('resume'), h('div', { class: 'mapcols' }, box, side), d.coop && h('p', { class: 'note' }, d.travel ? 'The whole crew rides along.' : 'The others drive on while you look.')), update, focus: rides.length ? '.ride' : '.back', mounted: place, dispose: () => watch?.disconnect() };
+      return { el: plate('map', d.travel ? 'Choose where to ride' : `${title(d.view)}: ${biome(d.view).name}`, () => call('resume'), h('div', { class: 'mapcols' }, box, side), d.coop && h('p', { class: 'note' }, d.travel ? 'The whole crew rides along.' : 'The others drive on while you look.')), update, focus: rides.length ? '.ride' : '.back', mounted: place, dispose: () => watch?.disconnect() };
     },
     belowEnd(d) {
       const v = d.view, at = v.floor + 1 + v.deep * FLOORS;
-      const acts = d.canRestart === false ? [h('p', { class: 'small' }, d.win ? 'The host decides whether to go deeper.' : 'The host can start another run.')]
-        : [d.win ? btn('Go deeper', () => call('deeper'), 'ink', 'start') : btn('Go down again', () => call('restart'), 'ink', 'start')];
-      return { el: paper('end below ' + (d.win ? 'won' : 'lost'), h('h2', {}, d.win ? 'The last bell is silent' : d.gaveUp ? 'You turned back' : 'No lanterns left'),
-        h('p', { class: 'intro' }, d.win ? 'Five floors are behind you. The shaft goes on, and everything below is stronger.' : `You came as far as floor ${at}, ${biome(v).name}.`), rule(),
-        h('div', { class: 'facts3' }, h('span', {}, h('b', {}, String(at)), 'floor'), h('span', {}, h('b', {}, String(d.kills)), d.kills === 1 ? 'kill' : 'kills'), h('span', {}, h('b', {}, String(d.items)), d.items === 1 ? 'item' : 'items'), h('span', {}, h('b', {}, d.time < 90 ? Math.round(d.time) + ' s' : span(d.time)), 'time')),
-        h('p', { class: 'small' }, d.newBest ? 'Your best run so far.' : d.best ? `Best so far: floor ${d.best.depth}, ${d.best.kills} kills.` : ''),
+      const acts = d.canRestart === false ? [h('p', { class: 'small' }, d.win ? 'The host decides whether to go on.' : 'The host can start another run.')]
+        : [d.win ? btn('Go on', () => call('deeper'), 'ink', 'start') : btn('Start again', () => call('restart'), 'ink', 'start')];
+      return { el: paper('end below ' + (d.win ? 'won' : 'lost'), h('h2', {}, d.win ? 'Breakthrough' : d.gaveUp ? 'Raid called off' : 'No tanks left'),
+        h('p', { class: 'intro' }, d.win ? 'Five sectors taken. There is a second line behind them, and it is stronger.' : `You came as far as sector ${at}, ${biome(v).name}.`), rule(),
+        h('div', { class: 'facts3' }, h('span', {}, h('b', {}, String(at)), 'sector'), h('span', {}, h('b', {}, String(d.kills)), d.kills === 1 ? 'kill' : 'kills'), h('span', {}, h('b', {}, String(d.items)), d.items === 1 ? 'item' : 'items'), h('span', {}, h('b', {}, d.time < 90 ? Math.round(d.time) + ' s' : span(d.time)), 'time')),
+        h('p', { class: 'small' }, d.newBest ? 'Your best run so far.' : d.best ? `Best so far: sector ${d.best.depth}, ${d.best.kills} kills.` : ''),
         d.tally.length > 1 && tally(d.tally), carried(d.load, d.crew),
         h('div', { class: 'acts' }, acts, btn(d.win && d.canRestart !== false ? 'End the run here' : 'Back to title', () => call('quit'), 'line', 'back'))), focus: '.btn' };
     },
@@ -102,11 +102,11 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
   /** The entry in the main menu, once there is something to go on with or to beat. */
   function sub(d, closeSub) {
     const s = d.save, b = d.best;
-    return { el: plate('below', 'The Long Below', closeSub, h('div', { class: 'scroll' }, h('p', { class: 'lead' }, 'Five floors of rooms, laid out anew for every run. Search them for guns and items, and find the way down.'),
-      s && h('p', {}, `Your run waits on floor ${s.depth}, ${BIOMES[s.chapter].name}, with ${s.lives} ${s.lives === 1 ? 'life' : 'lives'} and ${s.items} ${s.items === 1 ? 'item' : 'items'}.`),
-      b && h('p', { class: 'dim' }, `Best run: floor ${b.depth}, ${b.kills} kills.`),
-      h('div', { class: 'stack' }, s && btn('Go on', () => call('below', true), 'wax', 'start'), btn(s ? 'New run' : 'Go down', () => call('below', false), s ? '' : 'wax', 'start')),
-      s && h('p', { class: 'note' }, 'A new run replaces the one that waits.'))), focus: '.stack .btn' };
+    return { el: plate('below', 'Deep Raid', closeSub, h('div', { class: 'scroll' }, h('p', { class: 'lead' }, 'Five enemy sectors, laid out anew for every run. Search them for guns and equipment, and break through.'),
+      s && h('p', {}, `Your run is saved in sector ${s.depth}, ${BIOMES[s.chapter].name}, with ${s.lives} ${s.lives === 1 ? 'tank' : 'tanks'} and ${s.items} ${s.items === 1 ? 'item' : 'items'}.`),
+      b && h('p', { class: 'dim' }, `Best run: sector ${b.depth}, ${b.kills} kills.`),
+      h('div', { class: 'stack' }, s && btn('Go on', () => call('below', true), 'wax', 'start'), btn(s ? 'New run' : 'Start', () => call('below', false), s ? '' : 'wax', 'start')),
+      s && h('p', { class: 'note' }, 'A new run replaces the saved one.'))), focus: '.stack .btn' };
   }
 
   // ---------- HUD ----------
@@ -119,10 +119,10 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
     if (!t) return;
     if (changed('thing', t.id)) {
       card.className = `h-thing g${Math.max(0, t.rarity)} ${place}`; card.style.setProperty('--rc', t.css);
-      const word = t.rarity >= 0 ? RARITY[t.rarity].name : '', kind = { w: 'gun', p: 'passive arm', r: 'item', lift: 'way between rooms' }[t.kind] ?? 'supplies';
-      body.replaceChildren(h('span', { class: 'tsign' }, icon(t.sign)), h('div', {}, h('p', { class: 'trank' }, t.deal ? 'Bargain: ' : t.price ? 'For sale: ' : '', word && h('b', {}, word + ' '), kind), h('strong', {}, t.name),
+      const word = t.rarity >= 0 ? RARITY[t.rarity].name : '', kind = { w: 'gun', p: 'passive arm', r: 'item', lift: 'way between areas' }[t.kind] ?? 'supplies';
+      body.replaceChildren(h('span', { class: 'tsign' }, icon(t.sign)), h('div', {}, h('p', { class: 'trank' }, t.deal ? 'Trade: ' : t.price ? 'For sale: ' : '', word && h('b', {}, word + ' '), kind), h('strong', {}, t.name),
         h('p', {}, t.text), t.itemBad && h('p', { class: 'tbad' }, h('b', {}, 'Drawback: '), t.itemBad), t.deal && h('p', { class: 'tbad' }, h('b', {}, 'The price: '), t.deal.bad),
-        t.price > 0 && h('p', { class: 'tcost' + (t.poor ? ' poor' : '') }, icon('scrap'), `${t.price} scrap`), t.swaps && h('p', { class: 'tswap' }, t.kind === 'w' ? `Replaces your ${t.swaps}, which stays here.` : `Replaces ${t.swaps}, which stays here.`)));
+        t.price > 0 && h('p', { class: 'tcost' + (t.poor ? ' poor' : '') }, icon('scrap'), `${t.price} spare parts`), t.swaps && h('p', { class: 'tswap' }, t.kind === 'w' ? `Replaces your ${t.swaps}, which stays here.` : `Replaces ${t.swaps}, which stays here.`)));
     }
     if (changed('how', t.how)) how.textContent = t.how; if (changed('can', !!t.can)) card.classList.toggle('no', !t.can);
     if (changed('hold', Math.round(t.hold * 30))) bar.style.transform = `scaleX(${Math.min(1, t.hold).toFixed(3)})`;
@@ -130,7 +130,7 @@ export function belowParts({ h, btn, plate, paper, rule, lanterns, tally, carrie
   function hud(b, root, find = null) {                // find: in the campaign, what lies on the floor there
     if (changed('on', !!b)) { purse.hidden = mapB.hidden = !b; root.classList.toggle('below', !!b); if (!b) { was.plan = was.purse = null; thing(null, root); } }
     if (!b) return thing(find, root);
-    if (changed('purse', `${b.scrap},${b.keys}`)) purse.replaceChildren(coin('scrap', b.scrap, 'scrap'), coin('key', b.keys, b.keys === 1 ? 'key' : 'keys'));
+    if (changed('purse', `${b.scrap},${b.keys}`)) purse.replaceChildren(coin('scrap', b.scrap, 'spare parts'), coin('key', b.keys, b.keys === 1 ? 'key' : 'keys'));
     if (was.plan !== b.view) { was.plan = b.view; const k = JSON.stringify([b.view.at, b.view.floor, b.view.rooms]); if (changed('planKey', k)) mapB.replaceChildren(plan(b.view, true)); }
     drive(mapB.firstChild, b.dots ?? []);
     thing(b.thing, root);

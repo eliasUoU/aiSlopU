@@ -31,8 +31,8 @@ export const SONGS = {
     hush: 'bass low kit pulse', still: '',
     layers: {
       reed: ['reed', 0, 0.95, 0.35, 0, { lp: 1600 }], pad: ['strings', 0, 0.5, 0.45], bass: ['bass', 0, 0.5, 0.05], mel: ['viol', 0, 0.85, 0.5], call: ['bugle', 0, 0.2, 1, 0, { src: 'bell' }],
-      toll: ['bell', 0.15, 0.4, 0.7, 0, { len: 16 }], heart: ['drums', 0.1, 0.62, 0.12], pulse: ['acid', 0.16, 0.5, 0.12, 0, { top: [220, 620] }], kit: ['drums', 0.2, 0.55, 0.4, 0, { raw: 1 }], choir: ['choir', 0.32, 0.7, 0.5], low: ['tuba', 0.5, 0.5, 0.2],
-      lead: ['horn', 0.6, 0.42, 0.45, 0, { src: 'mel', duo: 1 }], top: ['choir', 0.78, 0.8, 0.6, 1, { src: 'mel' }],
+      toll: ['tuba', 0.15, 0.4, 0.7, 0, { len: 16 }], heart: ['drums', 0.1, 0.62, 0.12], pulse: ['acid', 0.16, 0.5, 0.12, 0, { top: [220, 620] }], kit: ['drums', 0.2, 0.55, 0.4, 0, { raw: 1 }], choir: ['strings', 0.32, 0.7, 0.5], low: ['tuba', 0.5, 0.5, 0.2],
+      lead: ['horn', 0.6, 0.42, 0.45, 0, { src: 'mel', duo: 1 }], top: ['strings', 0.78, 0.8, 0.6, 1, { src: 'mel' }],
     },
     pat: {
       bass: ['1...............|1.........5.....'], low: ['1.....1.5.......|1.....1.3...2...'], pulse: ['.1.1.1.1.1.1.1.1', '.1.1.1.8.1.1.1.8|.1.1.1.8.1.1.5.0'], toll: ['8...............|................'],
@@ -64,7 +64,7 @@ export const SONGS = {
     layers: {
       kit: ['drums', 0, 0.9, 0.03], acid: ['acid', 0, 0.8, 0.05], reed: ['reed', 0, 0.55, 0.3, 0, { lp: 2400 }], mel: ['mute', 0, 0.99, 0.3, 0, { duo: 1 }], tuba: ['tuba', 0.1, 0.6, 0.1],
       hats: ['drums', 0.26, 0.6, 0.04], perc: ['drums', 0.2, 0.94, 0.25], clap: ['drums', 0.34, 0.8, 0.14], chop: ['stab', 0.34, 0.5, 0.2, 0, { ch: 1, len: 1.4 }], arp: ['syn', 0.42, 0.62, 0.16, 1, { in: 'ACE' }],
-      lead: ['horn', 0.5, 0.62, 0.3, 0, { src: 'mel', in: 'BLD' }], march: ['drums', 0.55, 0.6, 0.16], choir: ['choir', 0.64, 0.8, 0.4, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.7, 0.12],
+      lead: ['horn', 0.5, 0.62, 0.3, 0, { src: 'mel', in: 'BLD' }], march: ['drums', 0.55, 0.6, 0.16], choir: ['strings', 0.64, 0.8, 0.4, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.7, 0.12],
     },
     pat: {
       acid: ['..1A..1A..1A.81A|..1A..1A..1A.B0A', 'A.11.1A.1.1A.1C.|A.11.1A.1.1A.2B.', '.1A1.1A1.1A1.1H1|.1A1.1A1.1C1.2B0'],
@@ -96,14 +96,14 @@ export const SONGS = {
     },
   },
 
-  // Rime: men's voices without words over a rolling floor, iron bells between the beats, steel strings in tremolo, and a button accordion that comes up out of the cold.
+  // Rime: low strings over a rolling floor, iron bells between the beats, steel strings in tremolo, and a button accordion that comes up out of the cold.
   rime: {
     bpm: 134, steps: 16, gain: 0.494, level: [-2.8, 0, 1.4], form: 'ABACDLBEACDL', scale: 'b c# d e f# g a', extra: 'a# c', echo: [6, 0.22, 'mel'], sift: [210, 14000], roll: 'N',
     hush: 'kit reese lead bayan bells clap', still: 'hot',
     layers: {
-      kit: ['drums', 0, 0.9, 0.04], reese: ['reese', 0, 0.53, 0.04], deep: ['choir', 0, 0.8, 0.45, -1], mel: ['trem', 0, 1.32, 0.35], bells: ['drums', 0.18, 1.01, 0.2],
+      kit: ['drums', 0, 0.9, 0.04], reese: ['reese', 0, 0.53, 0.04], deep: ['strings', 0, 0.8, 0.45, -1], mel: ['trem', 0, 1.32, 0.35], bells: ['drums', 0.18, 1.01, 0.2],
       bayan: ['reed', 0.26, 1.28, 0.2, 0, { ch: 1, len: 1.7 }], hats: ['drums', 0.32, 0.5, 0.05], clap: ['drums', 0.34, 0.8, 0.2], pluck: ['dry', 0.42, 0.62, 0.2, 1, { in: 'ACE' }],
-      lead: ['reed', 0.48, 0.9, 0.3, 0, { src: 'mel', duo: 1, in: 'BLD' }], choir: ['choir', 0.6, 0.85, 0.5, 0, { in: 'BLEC' }], hot: ['drums', 0.74, 0.75, 0.15],
+      lead: ['reed', 0.48, 0.9, 0.3, 0, { src: 'mel', duo: 1, in: 'BLD' }], choir: ['strings', 0.6, 0.85, 0.5, 0, { in: 'BLEC' }], hot: ['drums', 0.74, 0.75, 0.15],
     },
     pat: {
       reese: ['..AA..AA..AA..A.|..AA..AA..AA..C0', '..A..A..A.A..A..|..A..A..A.A.B.0.', '.1A1.1A1.1A1.1A1'],
@@ -140,7 +140,7 @@ export const SONGS = {
     layers: {
       kit: ['drums', 0, 0.86, 0.05], reese: ['reese', 0, 0.8, 0.05], drum: ['drums', 0, 0.72, 0.28], pad: ['strings', 0, 0.5, 0.4], mel: ['flute', 0, 0.85, 0.45], hull: ['drums', 0, 0.8, 0.8, 0, { raw: 1 }],
       koto: ['koto', 0.1, 0.95, 0.3, 0, { v: 1, len: 3 }], hats: ['drums', 0.3, 0.45, 0.06], clap: ['drums', 0.36, 0.72, 0.25], line: ['dry', 0.42, 0.95, 0.22, 0, { src: 'mel' }],
-      odd: ['drums', 0.46, 0.8, 0.25], lead: ['viol', 0.52, 1.02, 0.36, 0, { src: 'mel', in: 'BLD' }], choir: ['choir', 0.62, 0.7, 0.45, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.8, 0.18],
+      odd: ['drums', 0.46, 0.8, 0.25], lead: ['viol', 0.52, 1.02, 0.36, 0, { src: 'mel', in: 'BLD' }], choir: ['strings', 0.62, 0.7, 0.45, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.8, 0.18],
     },
     pat: {
       reese: ['A..A..A.....A.A.|A..A..A...A.B.0.', '..A..A...A..A...|..A..A...A..C.B.', 'A.....A..A..A...|A.....A..A.0A.B.'],
@@ -213,14 +213,14 @@ export const SONGS = {
     },
   },
 
-  // Pyre: a requiem at a run. Organ and small pipes in sixteenths, horns in pairs, anvil, press and tolling bell; choir and trombones as it builds.
+  // Steelworks: accordion and small pipes in sixteenths, horns in pairs, anvil and press; strings and trombones as it builds.
   pyre: {
     bpm: 146, steps: 16, gain: 0.374, level: [-2.6, 0, 1.3], form: 'ABACDLBEACDL', scale: 'a b c d e f g', extra: 'bb g#', sift: [200, 13000], roll: 'N',
     hush: 'kit acid hammer stab clap', still: 'hot',
     layers: {
-      kit: ['drums', 0, 0.86, 0.04], acid: ['acid', 0, 0.74, 0.05], organ: ['organ', 0, 0.75, 0.35], mel: ['horn', 0, 0.73, 0.35, 0, { duo: 1 }], toll: ['bell', 0, 0.45, 0.6, 0, { len: 16 }],
+      kit: ['drums', 0, 0.86, 0.04], acid: ['acid', 0, 0.74, 0.05], organ: ['reed', 0, 0.75, 0.35], mel: ['horn', 0, 0.73, 0.35, 0, { duo: 1 }], toll: ['tuba', 0, 0.45, 0.6, 0, { len: 16 }],
       hammer: ['drums', 0.2, 0.7, 0.24], hats: ['drums', 0.3, 0.46, 0.04], clap: ['drums', 0.36, 0.74, 0.18], pipes: ['syn', 0.4, 0.62, 0.24, 1, { v: 1, in: 'ACEL' }], stab: ['stab', 0.46, 0.5, 0.2, 0, { ch: 1, len: 1.5 }],
-      top: ['organ', 0.54, 0.95, 0.3, 0, { src: 'mel', in: 'BLD' }], choir: ['choir', 0.6, 0.85, 0.45, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.75, 0.12],
+      top: ['reed', 0.54, 0.95, 0.3, 0, { src: 'mel', in: 'BLD' }], choir: ['strings', 0.6, 0.85, 0.45, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.75, 0.12],
     },
     pat: {
       toll: ['8...............|................', '................|8...............'], acid: ['.AA1.AA1.AA1.AA1|.AA1.AA1.AA1.CB0', '..11..11..11..81|..11..11..A.B.0.', 'A11A11A11A11A.A.|A11A11A11A11C.B.'],
@@ -257,7 +257,7 @@ export const SONGS = {
     layers: {
       kit: ['drums', 0, 0.86, 0.04], acid: ['acid', 0, 0.82, 0.05], mel: ['horn', 0, 0.73, 0.28, 0, { duo: 1 }], reed: ['reed', 0, 0.42, 0.25, 0, { lp: 2600 }], tuba: ['tuba', 0.06, 0.55, 0.08],
       iron: ['drums', 0.18, 0.75, 0.2], hats: ['drums', 0.26, 0.55, 0.04], clap: ['drums', 0.32, 0.8, 0.14], chop: ['stab', 0.28, 0.5, 0.2, 0, { ch: 1, len: 1.4 }], arp: ['syn', 0.44, 0.6, 0.14, 1, { in: 'AE' }],
-      bray: ['mute', 0.48, 0.62, 0.28, 0, { src: 'mel', in: 'BLD' }], choir: ['choir', 0.56, 0.8, 0.4, 0, { in: 'BLE' }], lead: ['stab', 0.72, 0.6, 0.26, 0, { src: 'mel', len: 3, in: 'AL' }], hot: ['drums', 0.74, 0.8, 0.1],
+      bray: ['mute', 0.48, 0.62, 0.28, 0, { src: 'mel', in: 'BLD' }], choir: ['strings', 0.56, 0.8, 0.4, 0, { in: 'BLE' }], lead: ['stab', 0.72, 0.6, 0.26, 0, { src: 'mel', len: 3, in: 'AL' }], hot: ['drums', 0.74, 0.8, 0.1],
     },
     pat: {
       acid: ['A1A1.1A1A1A1.1B0|A1A1.1A1A1C1.2B0', '..1A..1A..1A.81A|..1A..1A..1A.C.B', '.111A11A.111A1H1'], tuba: ['..A...A...A...A.|..A...A...C...B.', '..A...E...A...E.'],
@@ -284,14 +284,14 @@ export const SONGS = {
     },
   },
 
-  // Mother Avalanche: the falling line of the ice, doubled, with bells on.
+  // KV-5: the falling line of the ice, doubled, with bells on.
   'boss-w': {
     bpm: 152, steps: 16, gain: 0.392, level: [-2.7, 0, 1.5], form: 'ABADLBELA', scale: 'b c# d e f# g a', extra: 'a# c', push: 1.04, sift: [240, 14000], roll: 'N',
     hush: 'kit reese lead bayan clap', still: 'hot',
     layers: {
-      kit: ['drums', 0, 0.88, 0.04], reese: ['reese', 0, 0.64, 0.04], deep: ['choir', 0, 0.6, 0.45, -1], mel: ['trem', 0, 1.65, 0.28], bells: ['drums', 0.1, 0.94, 0.16], lead: ['horn', 0.24, 0.6, 0.3, 0, { src: 'mel', in: 'BLD' }],
+      kit: ['drums', 0, 0.88, 0.04], reese: ['reese', 0, 0.64, 0.04], deep: ['strings', 0, 0.6, 0.45, -1], mel: ['trem', 0, 1.65, 0.28], bells: ['drums', 0.1, 0.94, 0.16], lead: ['horn', 0.24, 0.6, 0.3, 0, { src: 'mel', in: 'BLD' }],
       hats: ['drums', 0.28, 0.5, 0.04], clap: ['drums', 0.3, 0.8, 0.16], bayan: ['reed', 0.38, 1.2, 0.2, 0, { ch: 1, len: 1.6 }], pluck: ['dry', 0.46, 0.6, 0.18, 1, { in: 'AE' }],
-      choir: ['choir', 0.54, 0.85, 0.45, 0, { in: 'BLE' }], top: ['reed', 0.73, 0.85, 0.28, 0, { src: 'mel', duo: 1, in: 'AL' }], hot: ['drums', 0.74, 0.8, 0.1],
+      choir: ['strings', 0.54, 0.85, 0.45, 0, { in: 'BLE' }], top: ['reed', 0.73, 0.85, 0.28, 0, { src: 'mel', duo: 1, in: 'AL' }], hot: ['drums', 0.74, 0.8, 0.1],
     },
     pat: {
       reese: ['.AA1.AA1.AA1.AA1|.AA1.AA1.AA1.CB0', '..AA..AA..A.A.A.|..AA..AA..A.C.B.'], bayan: ['..A...A...A...A.', '..A..A....A..A..|..A..A....A.A.A.'],
@@ -322,9 +322,9 @@ export const SONGS = {
     bpm: 146, steps: 14, gain: 0.347, level: [-2.4, 0, 1.3], form: 'ABADLBELA', scale: 'c d eb f g ab bb', extra: 'db b', push: 1.05, echo: [6, 0.22, 'mel'], sift: [250, 13000], roll: 'T',
     hush: 'kit reese line drum clap', still: 'hot',
     layers: {
-      kit: ['drums', 0, 0.86, 0.05], reese: ['reese', 0, 0.8, 0.05], drum: ['drums', 0, 0.7, 0.2], mel: ['flute', 0, 0.82, 0.38], line: ['dry', 0, 0.85, 0.2, 0, { src: 'mel' }], pad: ['strings', 0, 0.5, 0.3], toll: ['bell', 0.1, 0.42, 0.5, 0, { len: 14 }],
+      kit: ['drums', 0, 0.86, 0.05], reese: ['reese', 0, 0.8, 0.05], drum: ['drums', 0, 0.7, 0.2], mel: ['flute', 0, 0.82, 0.38], line: ['dry', 0, 0.85, 0.2, 0, { src: 'mel' }], pad: ['strings', 0, 0.5, 0.3], toll: ['tuba', 0.1, 0.42, 0.5, 0, { len: 14 }],
       hats: ['drums', 0.26, 0.45, 0.05], clap: ['drums', 0.3, 0.75, 0.2], koto: ['koto', 0.4, 0.85, 0.22, 0, { v: 1, len: 3, in: 'AE' }], lead: ['viol', 0.36, 0.98, 0.32, 0, { src: 'mel', in: 'BLD' }],
-      stab: ['stab', 0.46, 0.46, 0.22, 0, { ch: 1, len: 1.5 }], choir: ['choir', 0.56, 0.8, 0.42, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.8, 0.12],
+      stab: ['stab', 0.46, 0.46, 0.22, 0, { ch: 1, len: 1.5 }], choir: ['strings', 0.56, 0.8, 0.42, 0, { in: 'BLE' }], hot: ['drums', 0.74, 0.8, 0.12],
     },
     pat: {
       reese: ['.AA1.AA1.A.AA.|.AA1.AA1.A.CB.', 'A..A..A.A..A..|A..A..A.A..C.B'], stab: ['......A.......|......A...A...', '..........A.A.|..............'], toll: ['8.............|..............'],
@@ -383,14 +383,14 @@ export const SONGS = {
     },
   },
 
-  // The Pyre Regent: full organ, full brass, every hammer.
+  // P.75: accordion, full brass, every hammer.
   'boss-z': {
     bpm: 158, steps: 16, gain: 0.367, level: [-2.3, 0, 1], form: 'ABADLBELA', scale: 'a b c d e f g', extra: 'bb g#', push: 1.04, sift: [240, 13000], roll: 'N',
     hush: 'kit acid hammer clap stab', still: 'hot lead',
     layers: {
-      kit: ['drums', 0, 0.86, 0.04], acid: ['acid', 0, 0.78, 0.05], mel: ['horn', 0, 0.74, 0.28, 0, { duo: 1 }], organ: ['organ', 0, 0.7, 0.28], pipes: ['syn', 0.2, 0.6, 0.2, 1, { v: 1 }],
-      hammer: ['drums', 0.16, 0.75, 0.18], hats: ['drums', 0.28, 0.46, 0.04], clap: ['drums', 0.3, 0.75, 0.16], stab: ['stab', 0.38, 0.5, 0.2, 0, { ch: 1, len: 1.5 }], choir: ['choir', 0.46, 0.85, 0.4, 0, { in: 'BLE' }],
-      toll: ['bell', 0.6, 0.5, 0.5, 0, { len: 12 }], lead: ['stab', 0.72, 0.6, 0.26, 0, { src: 'mel', len: 3, in: 'AB' }], top: ['organ', 0.74, 0.8, 0.28, 0, { src: 'mel', in: 'L' }], hot: ['drums', 0.74, 0.8, 0.1],
+      kit: ['drums', 0, 0.86, 0.04], acid: ['acid', 0, 0.78, 0.05], mel: ['horn', 0, 0.74, 0.28, 0, { duo: 1 }], organ: ['reed', 0, 0.7, 0.28], pipes: ['syn', 0.2, 0.6, 0.2, 1, { v: 1 }],
+      hammer: ['drums', 0.16, 0.75, 0.18], hats: ['drums', 0.28, 0.46, 0.04], clap: ['drums', 0.3, 0.75, 0.16], stab: ['stab', 0.38, 0.5, 0.2, 0, { ch: 1, len: 1.5 }], choir: ['strings', 0.46, 0.85, 0.4, 0, { in: 'BLE' }],
+      toll: ['tuba', 0.6, 0.5, 0.5, 0, { len: 12 }], lead: ['stab', 0.72, 0.6, 0.26, 0, { src: 'mel', len: 3, in: 'AB' }], top: ['reed', 0.74, 0.8, 0.28, 0, { src: 'mel', in: 'L' }], hot: ['drums', 0.74, 0.8, 0.1],
     },
     pat: {
       acid: ['.111.111.111.1H1|.111.111.111.CB0', 'A1.1A1.1A1.1A1.1|A1.1A1.1C1.1B1.0'], pipes: ['1232123412321234|1232123454324321', '1.3.2.4.3.5.4.3.', '4321432143214321'],
@@ -416,14 +416,14 @@ export const SONGS = {
     },
   },
 
-  // The bells are allowed to ring.
+  // Mission won.
   win: {
     bpm: 74, steps: 16, gain: 0.483, level: [-1.3, 0, 1.2], form: 'ABDL', scale: 'd e f# g a b c#', extra: '', echo: [6, 0.25, 'call'], sift: [260, 12000],
     hush: 'bass kit lead beat run', still: '',
     layers: {
-      beat: ['drums', 0, 0.72, 0.06], run: ['acid', 0.1, 0.6, 0.08], organ: ['organ', 0, 0.65, 0.4], pad: ['strings', 0, 0.8, 0.4], bass: ['bass', 0, 0.4, 0.05], mel: ['horn', 0, 0.52, 0.4, 0, { duo: 1 }], call: ['bugle', 0, 0.18, 1, 0, { src: 'bell' }],
-      kit: ['drums', 0, 0.75, 0.35], choir: ['choir', 0.15, 0.78, 0.5], toll: ['bell', 0.2, 0.5, 0.6, 0, { len: 16 }], lead: ['viol', 0.4, 0.72, 0.4, 0, { src: 'mel' }],
-      low: ['tuba', 0.6, 0.5, 0.2], top: ['choir', 0.7, 0.9, 0.5, 1, { src: 'mel' }],
+      beat: ['drums', 0, 0.72, 0.06], run: ['acid', 0.1, 0.6, 0.08], organ: ['reed', 0, 0.65, 0.4], pad: ['strings', 0, 0.8, 0.4], bass: ['bass', 0, 0.4, 0.05], mel: ['horn', 0, 0.52, 0.4, 0, { duo: 1 }], call: ['bugle', 0, 0.18, 1, 0, { src: 'bell' }],
+      kit: ['drums', 0, 0.75, 0.35], choir: ['strings', 0.15, 0.78, 0.5], toll: ['tuba', 0.2, 0.5, 0.6, 0, { len: 16 }], lead: ['viol', 0.4, 0.72, 0.4, 0, { src: 'mel' }],
+      low: ['tuba', 0.6, 0.5, 0.2], top: ['strings', 0.7, 0.9, 0.5, 1, { src: 'mel' }],
     },
     pat: {
       bass: ['1...............|1.......5.......'], run: ['.A.A.A.8.A.A.A.8|.A.A.A.8.A.C.B.0'], toll: ['8...............|................', '8.......5.......'], low: ['1.......5.......|1.......3...2...'],
@@ -452,8 +452,8 @@ export const SONGS = {
     bpm: 66, steps: 16, gain: 0.728, level: [-1.1, 0, 0.3], form: 'ABDL', scale: 'd e f g a bb c', extra: 'eb c#', sift: [150, 700],
     hush: 'bass kit motor', still: '',
     layers: {
-      heart: ['drums', 0, 0.62, 0.12], motor: ['reese', 0.1, 0.55, 0.08, 0, { top: [200, 480] }], reed: ['reed', 0, 0.8, 0.4, 0, { lp: 1900 }], pad: ['strings', 0, 0.55, 0.45], bass: ['bass', 0, 0.45, 0.06], mel: ['viol', 0, 0.85, 0.5], toll: ['bell', 0, 0.42, 0.6, 0, { len: 16 }],
-      call: ['bugle', 0, 0.2, 1, 0, { src: 'bell' }], kit: ['drums', 0.1, 0.6, 0.4], deep: ['choir', 0.2, 0.7, 0.5, -1], choir: ['choir', 0.45, 0.75, 0.5],
+      heart: ['drums', 0, 0.62, 0.12], motor: ['reese', 0.1, 0.55, 0.08, 0, { top: [200, 480] }], reed: ['reed', 0, 0.8, 0.4, 0, { lp: 1900 }], pad: ['strings', 0, 0.55, 0.45], bass: ['bass', 0, 0.45, 0.06], mel: ['viol', 0, 0.85, 0.5], toll: ['tuba', 0, 0.42, 0.6, 0, { len: 16 }],
+      call: ['bugle', 0, 0.2, 1, 0, { src: 'bell' }], kit: ['drums', 0.1, 0.6, 0.4], deep: ['strings', 0.2, 0.7, 0.5, -1], choir: ['strings', 0.45, 0.75, 0.5],
       low: ['horn', 0.6, 0.6, 0.45, -1, { src: 'mel' }],
     },
     pat: {
@@ -485,9 +485,9 @@ export const SONGS = {
     bpm: 84, steps: 12, gain: 0.514, level: [0.6, 0, 0.8], form: 'ABACDBAC', scale: 'e f# g a b c d', extra: 'f bb d#', disc: [0.5, 0.34], sift: [170, 3400],
     hush: 'acid iron stab lead', still: 'snare hot',
     layers: {
-      kit: ['drums', 0, 0.74, 0.08], reed: ['reed', 0, 0.7, 0.4, 0, { lp: 2000 }], pad: ['strings', 0, 0.45, 0.45], acid: ['acid', 0, 0.72, 0.08, 0, { top: [220, 1500] }], mel: ['mute', 0, 0.5, 0.6], toll: ['bell', 0, 0.4, 0.7, 0, { len: 12 }],
+      kit: ['drums', 0, 0.74, 0.08], reed: ['reed', 0, 0.7, 0.4, 0, { lp: 2000 }], pad: ['strings', 0, 0.45, 0.45], acid: ['acid', 0, 0.72, 0.08, 0, { top: [220, 1500] }], mel: ['mute', 0, 0.5, 0.6], toll: ['tuba', 0, 0.4, 0.7, 0, { len: 12 }],
       far: ['drums', 0, 0.34, 1, 0, { to: 0.42, raw: 1 }], tuba: ['tuba', 0.24, 0.6, 0.14], hats: ['drums', 0.3, 0.6, 0.1], iron: ['drums', 0.38, 0.7, 0.3, 0, { raw: 1 }], stab: ['stab', 0.46, 0.46, 0.25, 0, { ch: 1, len: 2 }],
-      lead: ['horn', 0.5, 0.5, 0.35, 0, { src: 'mel', duo: 1 }], choir: ['choir', 0.62, 0.7, 0.45, 0, { in: 'BC' }], snare: ['drums', 0.66, 0.6, 0.2, 0, { raw: 1 }], hot: ['drums', 0.8, 0.6, 0.12, 0, { raw: 1 }],
+      lead: ['horn', 0.5, 0.5, 0.35, 0, { src: 'mel', duo: 1 }], choir: ['strings', 0.62, 0.7, 0.45, 0, { in: 'BC' }], snare: ['drums', 0.66, 0.6, 0.2, 0, { raw: 1 }], hot: ['drums', 0.8, 0.6, 0.12, 0, { raw: 1 }],
     },
     pat: {
       acid: ['.1A.1A.1A.1A|.1A.1A.1A.2B', '..A..A..A.1A|..A..A..A.C.', '.1A.1A.8A.1A|.1A.1A.5A.0A'], tuba: ['..A..A..A..A', '..A..E..A..E'],
@@ -515,9 +515,9 @@ export const SONGS = {
     bpm: 112, steps: 16, gain: 0.510, level: [-1.5, 0, 1.9], form: 'ABACDC', scale: 'b c# d e f# g a', extra: 'a# c', echo: [6, 0.28, 'mel'], disc: [0.42, 0.34], sift: [170, 3400],
     hush: 'reese lead hats', still: 'hot',
     layers: {
-      kit: ['drums', 0, 0.76, 0.08], deep: ['choir', 0, 0.8, 0.5, -1], pad: ['strings', 0, 0.4, 0.45], reese: ['reese', 0, 0.8, 0.06, 0, { top: [200, 900] }], mel: ['trem', 0, 0.9, 0.45], far: ['drums', 0, 0.45, 1, 0, { to: 0.4, raw: 1 }],
+      kit: ['drums', 0, 0.76, 0.08], deep: ['strings', 0, 0.8, 0.5, -1], pad: ['strings', 0, 0.4, 0.45], reese: ['reese', 0, 0.8, 0.06, 0, { top: [200, 900] }], mel: ['trem', 0, 0.9, 0.45], far: ['drums', 0, 0.45, 1, 0, { to: 0.4, raw: 1 }],
       bells: ['drums', 0.24, 0.66, 0.28, 0, { raw: 1 }], bayan: ['reed', 0.32, 0.6, 0.26, 0, { ch: 1, len: 2 }], hats: ['drums', 0.34, 0.6, 0.1], clap: ['drums', 0.42, 0.7, 0.24, 0, { raw: 1 }],
-      lead: ['reed', 0.48, 0.72, 0.38, 0, { src: 'mel', duo: 1 }], choir: ['choir', 0.6, 0.78, 0.5, 0, { in: 'BC' }], hot: ['drums', 0.76, 0.75, 0.2, 0, { raw: 1 }],
+      lead: ['reed', 0.48, 0.72, 0.38, 0, { src: 'mel', duo: 1 }], choir: ['strings', 0.6, 0.78, 0.5, 0, { in: 'BC' }], hot: ['drums', 0.76, 0.75, 0.2, 0, { raw: 1 }],
     },
     pat: {
       reese: ['..A...A...A...A.|..A...A...A.A.0.', '..A..A..A...A...|..A..A..A...C.B.'], bayan: ['..A...A...A...A.', '......A...A.....|......A...A...A.'],
@@ -546,7 +546,7 @@ export const SONGS = {
     layers: {
       kit: ['drums', 0, 0.74, 0.1], pad: ['strings', 0, 0.5, 0.45], scrape: ['bow', 0, 0.4, 0.6, 0, { v: 1, len: 12 }], reese: ['reese', 0, 0.76, 0.06, 0, { top: [200, 900] }], mel: ['flute', 0, 0.68, 0.55], far: ['drums', 0, 0.8, 1, 0, { to: 0.4, raw: 1 }],
       koto: ['koto', 0.04, 0.95, 0.38, 0, { v: 1, len: 4 }], drum: ['drums', 0.2, 0.7, 0.3, 0, { raw: 1 }], hats: ['drums', 0.32, 0.55, 0.1], odd: ['drums', 0.4, 0.75, 0.28, 0, { raw: 1 }],
-      lead: ['viol', 0.46, 0.78, 0.4, 0, { src: 'mel' }], choir: ['choir', 0.6, 0.75, 0.46, 0, { in: 'BC' }], hot: ['drums', 0.76, 0.75, 0.18, 0, { raw: 1 }],
+      lead: ['viol', 0.46, 0.78, 0.4, 0, { src: 'mel' }], choir: ['strings', 0.6, 0.75, 0.46, 0, { in: 'BC' }], hot: ['drums', 0.76, 0.75, 0.18, 0, { raw: 1 }],
     },
     pat: {
       reese: ['A....A..A...|A....A..A.B.', '..A..A...A..|..A..A...C.0'], scrape: ['2...........|............', '3...........|............'], koto: ['1.23.5.32.6.|1.23.5.43.2.', '5..3..2..1..|1..2..3..5..'],
@@ -607,9 +607,9 @@ export const SONGS = {
     bpm: 110, steps: 16, gain: 0.513, level: [-1.3, 0, 1.3], form: 'ABACDC', scale: 'a b c d e f g', extra: 'bb g#', disc: [0.38, 0.34], sift: [170, 3200],
     hush: 'acid hammer stab lead', still: 'hot',
     layers: {
-      kit: ['drums', 0, 0.74, 0.08], organ: ['organ', 0, 0.7, 0.45], acid: ['acid', 0, 0.72, 0.07, 0, { top: [210, 1400] }], mel: ['horn', 0, 0.52, 0.48], deep: ['choir', 0, 0.55, 0.5, -1], toll: ['bell', 0, 0.45, 0.7, 0, { len: 16 }],
+      kit: ['drums', 0, 0.74, 0.08], organ: ['reed', 0, 0.7, 0.45], acid: ['acid', 0, 0.72, 0.07, 0, { top: [210, 1400] }], mel: ['horn', 0, 0.52, 0.48], deep: ['strings', 0, 0.55, 0.5, -1], toll: ['tuba', 0, 0.45, 0.7, 0, { len: 16 }],
       far: ['drums', 0, 0.34, 1, 0, { to: 0.4, raw: 1 }], pipes: ['syn', 0.24, 0.5, 0.3, 1, { v: 1, in: 'AC', top: [500, 2200] }], hats: ['drums', 0.32, 0.55, 0.1], hammer: ['drums', 0.34, 0.75, 0.25, 0, { raw: 1 }],
-      stab: ['stab', 0.48, 0.48, 0.22, 0, { ch: 1, len: 1.6 }], lead: ['stab', 0.56, 0.5, 0.3, 0, { src: 'mel', len: 5, in: 'BC' }], choir: ['choir', 0.62, 0.75, 0.42, 0, { in: 'BC' }], top: ['organ', 0.74, 0.9, 0.35, 0, { src: 'mel', in: 'AD' }], hot: ['drums', 0.78, 0.74, 0.12, 0, { raw: 1 }],
+      stab: ['stab', 0.48, 0.48, 0.22, 0, { ch: 1, len: 1.6 }], lead: ['stab', 0.56, 0.5, 0.3, 0, { src: 'mel', len: 5, in: 'BC' }], choir: ['strings', 0.62, 0.75, 0.42, 0, { in: 'BC' }], top: ['reed', 0.74, 0.9, 0.35, 0, { src: 'mel', in: 'AD' }], hot: ['drums', 0.78, 0.74, 0.12, 0, { raw: 1 }],
     },
     pat: {
       acid: ['..A1..A1..A1..A1|..A1..A1..A1.CB0', '.1A..1A..1A..8A.|.1A..1A..1A.B.0.'], pipes: ['1.2.3.2.4.3.2.3.', '3..2..1.3..2..4.'], stab: ['A.....A.........|............A.B.', '......A.....A...|A...............'],
@@ -639,7 +639,7 @@ export const SONGS = {
     layers: {
       horn: ['tuba', 0, 0.62, 0.15], chop: ['dry', 0, 0.7, 0.2, 0, { ch: 1, len: 3, lp: 1700 }], squeeze: ['reed', 0, 0.5, 0.25, 0, { ch: 1, len: 3, lp: 1800 }], mel: ['viol', 0, 1, 0.35],
       pad: ['strings', 0, 0.4, 0.4], wheel: ['drums', 0, 0.9, 0.25], answer: ['mute', 0, 0.32, 0.35, 0, { src: 'bell' }], lead: ['mute', 0.4, 0.42, 0.35, 0, { src: 'mel', duo: 1 }],
-      bass: ['bass', 0.55, 0.4, 0.05], choir: ['choir', 0.7, 0.45, 0.5],
+      bass: ['bass', 0.55, 0.4, 0.05], choir: ['strings', 0.7, 0.45, 0.5],
     },
     pat: {
       horn: ['A...........|5...........', 'A...........|C.......5...'], chop: ['....A...A...'], squeeze: ['....A...A...', '....A.......|....A...A...'], bass: ['1...........'],
@@ -663,4 +663,4 @@ export const SONGS = {
   },
 };
 // Older names, and the plain fallback for a boss without a score of its own.
-SONGS.ossuary = SONGS.trench; SONGS.cistern = SONGS.tide; SONGS.boss = SONGS['boss-v'];
+SONGS.ossuary = SONGS.trench; SONGS.cistern = SONGS.tide; SONGS.boss = SONGS['boss-v']; SONGS['boss-n'] = SONGS['boss-w']; SONGS['boss-r'] = SONGS['boss-y']; SONGS['boss-t'] = SONGS['boss-u'];

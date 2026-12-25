@@ -1,9 +1,11 @@
 // Wires everything together: menus, solo runs, co-op hosting and joining, the frame loop.
 // The host (or solo player) runs the simulation; guests draw the host's snapshots and predict only their own tank.
-import { TICK, FOES, CLASSES, BIOMES, START_LIVES, LANTERN_EVERY, SNAP_HZ, LEVELS } from './const.js';
+import { TICK, FOES, CLASSES, BIOMES, START_LIVES, LANTERN_EVERY, SNAP_HZ, LEVELS, modelName } from './const.js';
 import { MISSIONS, CHAPTERS, foeOf } from './levels.js';
-import { createGame, step, moveTank, castShell, packSnap, unpackSnap, wrapAngle, statsOf, speedOf, useSkill, tickSkill, lobSpot, loose, canTake, DOOR_AT } from './sim.js';
+import { createGame, step, moveTank, castShell, packSnap, unpackSnap, wrapAngle, statsOf, speedOf, turnOf, traverseOf, penOf, useSkill, tickSkill, lobSpot, loose, canTake, DOOR_AT } from './sim.js';
 import { lootIn } from './loot.js';
+import { foresee, GUN } from './armour.js';
+import { createHitcam } from './hitcam.js';
 import * as D from './delve.js';
 import { GUNS, PASSIVES, ITEMS, PAIRS, CREWS } from './items.js';
 import { newLoadout, cleanLoadout, mulberry, roundsAfter, offer, take, dealRun, dealRelics, statsFor, fanOf, CHOICE_S, QUICK_PICKS } from './rogue.js';
@@ -53,6 +55,7 @@ const U = createUI(document.getElementById('ui'), {
   quit: () => { if (run?.below && run.role === 'solo') { if (run.phase === 'victory') store.set('below', null); else if (run.phase === 'play') saveBelow(run); } toTitle(); }, unpick: showTitle, settings: applySettings, uiSound: n => { A.unlock(); A.ui(n); },
   copyInvite: () => {},
 });
+const HC = createHitcam(document.getElementById('ui'));
 const R = createRenderer(canvas, { quality: U.settings.quality });
 R.onSound = ev => A.event(ev);                  // what a hull does after its death: a lid, fists, the shells going
 const I = createInput(canvas, () => {
@@ -75,12 +78,12 @@ N.setPick([myCls, 0, 0]);
 function setClass(cls) { if (!CLASSES[cls]) return; myCls = cls; store.set('cls', cls); if (inLobby && N.role === 'host') tellRoom(); else N.setPick([cls, 0, 0]); if (inLobby && N.role) showLobby(); }
 
 const checkpoint = m => Math.floor((m - 1) / LANTERN_EVERY) * LANTERN_EVERY + 1;
-const bossIn = m => (/[uvwyz]/.exec(m.map.join('')) || [''])[0], scoreFor = m => bossIn(m) ? 'boss-' + bossIn(m) : chapterOf(m).theme;
+const bossIn = m => (/[uvwyznrt]/.exec(m.map.join('')) || [''])[0], scoreFor = m => bossIn(m) ? 'boss-' + bossIn(m) : chapterOf(m).theme;
 const chapterOf = m => CHAPTERS[m.chapter];
 const lobbyLink = code => inviteLink(window.claude?.use ? HOSTED_URL : location.href, code);
 
 function applySettings(s) {
-  setPadMap(s.pad, s.padSwap);
+  setPadMap(s.pad, s.padSwap); HC.on = s.hitcam !== false;
   A.setVolume({ master: s.master, music: s.music, sfx: s.sfx });
   R.setQuality(s.quality); R.setShake(s.shake); R.setGore(s.gore !== false); A.setGore(s.gore !== false);
   if (run?.role === 'solo' && run.ff !== ffAlone()) { run.ff = ffAlone(); if (run.g) run.g.ff = run.ff; }
@@ -129,7 +132,7 @@ N.on('joined', p => {
     if (run.choice?.offers) { delete run.choice.offers[p.slot]; delete run.choice.picked[p.slot]; }
   }
   if (run.below && run.role === 'host') delete run.below.hull[p.slot];
-  U.toast(`${p.name} will join ${run.below ? 'in the next room' : 'at the next mission'}.`);
+  U.toast(`${p.name} will join ${run.below ? 'in the next area' : 'at the next mission'}.`);
 });
 N.on('left', p => {
   if (!run) return;
@@ -256,7 +259,7 @@ function beginMission() {
   r.acc = 0; r.pend = { fire: false, mine: false, skill: false };
   enterMission(r, ms, r.g.tiles, foeList(r.g.tanks));
 }
-const FF_OFF = 'Friendly fire is off: nothing a comrade fires or lays harms you.', FF_FULL = 'Full friendly fire: every shot hurts whoever it hits. Let them shoot each other.';
+const FF_OFF = 'Friendly fire is off: nothing a comrade fires or lays harms you.', FF_FULL = 'Full friendly fire: every shot hurts whoever it hits, enemies included.';
 function tellFire(r) { if (r.ff !== true) U.toast(r.ff ? FF_FULL : FF_OFF); }
 /** The crates still standing that hold something: every machine knows them by itself. A shell that strikes one makes it rattle. */
 function hide(r, loot, tiles) { r.hidden = new Set(loot.map(l => l.i).filter(i => tiles[i] === 'x')); }
@@ -317,7 +320,7 @@ function onOver(r, over) {
 function gather(r) {
   const g = r.g; if (g.over !== 'win' || g.overT > GATHER_S) return false;
   const some = g.things?.some(q => q.found && !loose(q) && g.tanks.some(t => t.slot >= 0 && canTake(q, t)));
-  if (some && !r.gathers) { r.gathers = true; U.toast('The floor is quiet. Take what you found, or stay away from it.'); }
+  if (some && !r.gathers) { r.gathers = true; U.toast('Area clear. Collect what you found.'); }
   return some;
 }
 function settle(r) {
@@ -325,7 +328,7 @@ function settle(r) {
   if (!r.won) { r.found.spent.push(...r.g.spent); r.found.things = r.g.things.filter(q => q.found || !loose(q)).map(q => ({ ...q, hold: 0, lock: undefined })); }
   if (r.won) {
     if (r.m >= MISSIONS.length) { r.phase = 'victory'; return showEnd(r); }
-    if (r.m % LANTERN_EVERY === 0) { r.lives++; U.toast('A lantern is lit. One more life.'); }
+    if (r.m % LANTERN_EVERY === 0) { r.lives++; U.toast('A reserve tank has arrived.'); }
     if (r.m + 1 > best) store.set('best', best = r.m + 1);
   } else if (--r.lives <= 0) { r.phase = 'gameover'; return showEnd(r); }
   r.phase = 'result'; r.left = RESULT_S; showEnd(r);
@@ -419,7 +422,7 @@ function belowCues(v) {
   run.purse = scrap; run.open = open;
   if (run.lift && run.lit !== run.quiet) {
     if (run.lit === false) A.event({ e: 'liftfree', x: run.lift.x, y: run.lift.y });
-    if (run.quiet && run.kind !== 'start' && !store.get('rode', 0)) U.toast('The coffin lift here is free. Stand still on it to ride to another one.');
+    if (run.quiet && run.kind !== 'start' && !store.get('rode', 0)) U.toast('The freight lift here is free. Stand still on it to ride to another one.');
     run.lit = run.quiet;
   }
 }
@@ -446,7 +449,7 @@ function showRoom(r, ms, tiles, tanks, card, was = null, left = PAN_S) {
   const slot = r.role === 'guest' ? N.mySlot : 0, me = tanks.find(t => t.slot === slot);
   A.setPlayer({ slot, cls: me?.cls ?? myCls, w: me?.w ?? 0, p: me?.p ?? [] }); A.music(belowScore(r, tanks.filter(t => t.slot < 0 && t.alive).length), r.quiet ? 0.1 : 0.3);
   const fresh = [...new Set(tanks.filter(t => t.slot < 0).map(t => t.k))].filter(k => !U.hasMet(k)); fresh.forEach(U.meet);
-  for (const k of fresh.slice(0, 2)) U.toast(`New: ${FOES[k].name}. ${FOES[k].blurb}`);
+  for (const k of fresh.slice(0, 2)) U.toast(`New: ${modelName(k, theme)}. ${FOES[k].blurb}`);
 }
 const belowScore = (r, foes) => r.boss && foes ? 'boss-' + r.boss : r.kind === 'shop' ? 'shop' : 'below-' + D.floorOf(r.below).biome;
 /** The map as this player may see it, not older than a fifth of a second. */
@@ -464,7 +467,7 @@ function tickBelow(r, dt) {        // solo and host only
   else if (r.phase === 'over' && r.left <= 0) {
     const g = D.retry(r.below, r.g, dealIn(r));
     if (!g) { r.phase = 'gameover'; r.lives = 0; r.dirty = performance.now(); return showEnd(r); }
-    roomUp(r, g); U.toast(`A life is spent. ${r.lives === 1 ? 'This is the last one.' : r.lives + ' are left.'}`);
+    roomUp(r, g); U.toast(`Tank lost. ${r.lives === 1 ? 'This is the last one.' : r.lives + ' are left.'}`);
   }
 }
 /** A won fight, and a moment to see it: everybody chooses a card, then the room goes on as it was. */
@@ -484,7 +487,7 @@ function belowStep(r) {
   r.quiet = g.over === 'win'; r.time = d.time;
   if (news) r.dirty = performance.now();
   if (r.phase !== 'play') return false;
-  if (r.quiet && !was && r.kind === 'boss') U.toast('A shaft opens. It leads down.');
+  if (r.quiet && !was && r.kind === 'boss') U.toast('The way to the next sector is open.');
   if (D.fate(d, g) === 'lost') {
     r.phase = 'over'; r.left = LOST_S; r.dirty = performance.now(); onOver(r);
     if (!r.coop) { if (d.lives > 1) { d.lives--; saveBelow(r); d.lives++; } else store.set('below', null); }     // closing the page now does not undo it
@@ -542,8 +545,8 @@ function liftView(r) {
 }
 function liftCard(r, me) {
   if (!r.lift || !r.quiet || r.phase !== 'play' || !D.inCage(r.lift, me)) return null;
-  const n = ridesOf(r).length, how = !n ? 'No other lift is lit yet. Clear a room that has one.' : r.liftOff ? 'Stand still to choose where to go.' : 'Open the map to ride, or drive off and back on.';
-  return { id: 'lift', kind: 'lift', sign: 'klift', name: 'Coffin lift', text: `It goes to any other lift that is lit.${r.coop ? ' The whole crew rides along.' : ''}`, rarity: -1, css: '#bfe85c', itemBad: '', price: 0, swaps: '', how, can: n > 0 && r.liftOff, hold: r.liftT / STILL_S, low: r.lift.y < 8.5 };
+  const n = ridesOf(r).length, how = !n ? 'No other lift is running yet. Clear an area that has one.' : r.liftOff ? 'Stand still to choose where to go.' : 'Open the map to ride, or drive off and back on.';
+  return { id: 'lift', kind: 'lift', sign: 'klift', name: 'Freight lift', text: `It goes to any other lift that is running.${r.coop ? ' The whole crew rides along.' : ''}`, rarity: -1, css: '#bfe85c', itemBad: '', price: 0, swaps: '', how, can: n > 0 && r.liftOff, hold: r.liftT / STILL_S, low: r.lift.y < 8.5 };
 }
 const placeName = id => { const q = D.floorOf(run.below).rooms[id]; return !q ? '' : q.kind === 'fight' || q.kind === 'start' ? q.name : D.KIND_NAMES[q.kind]; };
 function giveUp() { const r = run; if (!r?.below || r.role === 'guest' || !['count', 'play'].includes(r.phase)) return; paused = false; r.below.over = 'lost'; r.gaveUp = true; r.phase = 'gameover'; r.dirty = performance.now(); showEnd(r); }
@@ -553,7 +556,7 @@ function showBelowEnd(r) {
   A.music(win ? 'win' : 'lose', win ? 1 : 0.6); U.countdown(null);
   r.viewAt = 0; U.show('belowEnd', { win, gaveUp: !!r.gaveUp, view: viewOf(r), kills: killsBelow(r), items: itemsIn(load), time: d.time, best: readBest(), newBest: !!r.newBest, tally: tally(r), load, canRestart: r.role !== 'guest' });
 }
-const SUPPLY = { armor: ['Armour plate', () => '+1 armour.'], spare: ['Spare shells', i => `+${i} spare shells.`], key: ['Key', () => 'It opens one locked door.'], life: ['Lantern', () => 'One more life for the crew.'] };
+const SUPPLY = { armor: ['Armour plate', () => '+1 armour.'], spare: ['Spare shells', i => `+${i} spare shells.`], key: ['Key', () => 'It opens one locked door.'], life: ['Reserve tank', () => 'One more tank for the crew.'] };
 function belowEvent(ev) {
   const slot = guest ? N.mySlot : 0, mine = ev.slot === slot, q = CARDS[ev.kind]?.[ev.i], s = SUPPLY[ev.kind];
   if (ev.e === 'pick' && (q || s)) {
@@ -562,9 +565,9 @@ function belowEvent(ev) {
   }
   if (ev.e === 'lift' && !mine && run.coop && placeName(ev.i)) U.toast(`${run.names[ev.slot] || 'An ally'} takes the crew to: ${placeName(ev.i)}.`);
   if (ev.e === 'door' && ev.i === 1) U.toast('Unlocked.');
-  if (ev.e === 'door' && ev.i === 2) U.toast('The wall falls. There is a way behind it.');
+  if (ev.e === 'door' && ev.i === 2) U.toast('The wall is down. There is a way through.');
   if (ev.e === 'door' && ev.i === 3) U.toast('Locked. You need a key.');
-  if (ev.e === 'canary' && mine) U.toast('All at once it is too quiet. A hidden wall is near.');
+  if (ev.e === 'canary' && mine) U.toast('A hollow wall is near.');
 }
 /** What we carry has changed: into the record with it, and say what a bargain or a contract took. */
 function watchLoad(r, me) {
@@ -581,14 +584,14 @@ function thingNear(r, v, me) {
   if (!q) return null;
   const got = r.role === 'guest' ? (r.below && r.below.at === r.room ? r.below.rooms[r.room]?.got : null) : v.got, bank = v.bank ?? r.below ?? NO_PURSE, i = D.thingInfo(q, me, bank, got), poor = i.price > bank.scrap;
   const mineYet = r.drop && Math.hypot(r.drop.x - q.x, r.drop.y - q.y) < 0.3 && (q.kind === 'w' || q.kind === 'p');
-  const how = mineYet ? 'You have just put this down.' : q.off ? 'You cannot pay for this now.' : i.served ? 'One for each of you. You have had yours.' : poor ? `You need ${i.price - bank.scrap} more scrap.` : i.can ? 'Stand still to take it. Drive on to leave it.'
+  const how = mineYet ? 'You have just put this down.' : q.off ? 'You cannot afford this now.' : i.served ? 'One for each of you. You have had yours.' : poor ? `You need ${i.price - bank.scrap} more spare parts.` : i.can ? 'Stand still to take it. Drive on to leave it.'
     : q.kind === 'w' ? 'You carry this gun already.' : q.kind === 'armor' ? 'You cannot carry more armour.' : 'You cannot carry more of these.';
   return { ...i, id: `${q.id},${q.kind},${q.i},${i.price},${i.rarity},${i.swaps},${poor}`, kind: q.kind, sign: CARDS[q.kind]?.[q.i]?.key ?? q.kind, how, poor, can: i.can && !mineYet, hold: q.hold || 0, low: q.y < 8.5 };
 }
 function belowHud(r, v, me) {
   const view = viewOf(r), dots = v.tanks.filter(t => t.slot >= 0 && t.alive && Number.isFinite(t.x + t.y)).map(t => ({ slot: t.slot, x: t.x, y: t.y })), bank = v.bank ?? r.below, here = view.rooms.find(q => q.id === r.room), fight = !here || here.kind === 'fight' || here.kind === 'start';
   if (paused && U.screen === 'map') U.show('map', { view, dots, coop: r.coop, travel: r.riding });
-  return { title: `Floor ${view.floor + 1 + view.deep * D.FLOORS}`, room: fight ? D.floorOf(r.below).rooms[r.room]?.name ?? '' : D.KIND_NAMES[here.kind], scrap: bank.scrap, keys: bank.keys, view, dots, quiet: v.over === 'win', thing: thingNear(r, v, me) ?? liftCard(r, me) };
+  return { title: `Sector ${view.floor + 1 + view.deep * D.FLOORS}`, room: fight ? D.floorOf(r.below).rooms[r.room]?.name ?? '' : D.KIND_NAMES[here.kind], scrap: bank.scrap, keys: bank.keys, view, dots, quiet: v.over === 'win', thing: thingNear(r, v, me) ?? liftCard(r, me) };
 }
 /** The run for the guests: for a while after every change, and now and then for whoever missed it. */
 function belowWire(r, seq) {
@@ -624,7 +627,9 @@ function readInput() {
   if (i.aimMode === 'pointer') { if (t) { const p = R.pick(i.px, i.py); if (Number.isFinite(p.x)) { aim = Math.atan2(p.y - t.y, p.x - t.x); aimDist = Math.hypot(p.x - t.x, p.y - t.y); } } }
   else if (t && statsOf(t).lob) aimDist = stickRange(t, aim, i.reach);
   if (!I.enabled) { aim = last.aim; aimDist = last.aimDist; }
-  return last = { mx: i.mx, my: i.my, aim, aimDist, fire: i.fire, mine: i.mine, skill: i.skill };
+  // On touch the stick that aims also fires: it waits for the barrel, or every first shot would go wide.
+  const early = i.fire && currentDevice() === 'touch' && t && !statsOf(t).wind && Math.abs(wrapAngle(aim - t.ta)) > 0.14;
+  return last = { mx: i.mx, my: i.my, aim, aimDist, fire: i.fire && !early, mine: i.mine, skill: i.skill };
 }
 function myTank() {
   if (guest) return guest.me;
@@ -681,7 +686,7 @@ function readChoice(v) {
   for (const q of v[3].slice(0, 4)) if (Array.isArray(q) && int(q[0], -1, 9) in [0, 1, 2, 3]) loads[q[0]] = cleanLoadout({ cls: q[1], w: q[2] % 64, wg: Math.floor(q[2] / 64) + 1, r: readItems(q[3]), p: q[4], pg: q[5] });
   return { id: v[0], kind, offers, picked, into: {}, loads };
 }
-const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'pull', 'crack']);
+const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'pull', 'crack', 'strike']);
 /** Session state plus snapshot. A crowded fight with long names can outgrow the 4 KiB limit: then the oldest and least telling events go. */
 function hostState(r) {
   let evs = r.log.map(e => e.ev);
@@ -721,18 +726,19 @@ function playEvent(ev) {
     if (ev.e === 'bounce' || ev.e === 'fizzle') rattle(run, ev);
     else if (ev.e === 'crate') { const i = ev.i ?? Math.floor(ev.y) * 24 + Math.floor(ev.x); if (run.hidden.delete(i)) { A.event({ e: 'unbox', x: ev.x, y: ev.y }); if (!document.hidden) R.event({ e: 'unbox', x: ev.x, y: ev.y }); } }
   }
-  if (ev.e === 'phase') U.banner(ev.phase === 1 ? 'It cracks' : 'It burns', 'The next blow comes faster', 1800);
+  if (ev.e === 'strike') { const me = 'p' + (guest ? N.mySlot : 0), t = (guest ? guest.snaps.at(-1)?.tanks : run?.g?.tanks)?.find(t => t.id === ev.id); if (ev.id === me || ev.by === me) HC.show(ev, t, ev.id === me); }
+  if (ev.e === 'phase') U.banner(ev.phase === 1 ? 'Armour damaged' : 'On fire', 'It will attack faster now', 1800);
   if (ev.e === 'pair') wake(ev);
   if (run) belowEvent(ev);
   if (ev.e === 'spent' && ev.slot === (guest ? N.mySlot : 0) && ITEMS[ev.i]) { U.toast(`${ITEMS[ev.i].name} is gone.`); if (run) run.told = ev.i; }
-  if (ev.e === 'die' && ev.slot >= 0 && run?.coop) U.toast(ev.slot === (guest ? N.mySlot : 0) ? 'Your hull is lost. Watch the others.' : `${run.names[ev.slot] || 'A hearse'} is lost.`);
+  if (ev.e === 'die' && ev.slot >= 0 && run?.coop) U.toast(ev.slot === (guest ? N.mySlot : 0) ? 'Your tank is knocked out. Watching the others.' : `${run.names[ev.slot] || 'An ally'} is knocked out.`);
 }
 
 /** A secret pair: a moment for whoever carries it, a line for the others. Once per run, however often the sim says so. */
 function wake(ev) {
   const q = PAIRS[ev.i], id = ev.slot + ':' + ev.i; if (!q || !run || (run.awake ??= new Set()).has(id)) return;
   run.awake.add(id);
-  if (ev.slot !== (guest ? N.mySlot : 0)) { if (run.coop) U.toast(`${run.names[ev.slot] || 'An ally'} has woken a secret: ${q.name}.`); return; }
+  if (ev.slot !== (guest ? N.mySlot : 0)) { if (run.coop) U.toast(`${run.names[ev.slot] || 'An ally'} found a combination: ${q.name}.`); return; }
   U.recordPair(ev.i);
   const now = performance.now(), at = Math.max(now, run.pairTill || 0), r = run; r.pairTill = at + 3600;        // two at once: one after the other
   const say = () => { if (run === r && ['play', 'over'].includes(r.phase)) { U.banner(q.name, q.text, 3400, 'pair'); } };
@@ -751,7 +757,7 @@ function saneSnap(snap) {
   return snap;
 }
 const NEAR = [-3, 27], ID = /^([pem]\d{1,5})?$/;            // positions: the arena and a little beyond
-const FIELDS = { x: NEAR, y: NEAR, x2: NEAR, y2: NEAR, a: [-7, 7], r: [0, 8], t: [0, 10], hp: [0, 9999] }, WHOLE = { slot: [-1, 3], w: [0, GUNS.length - 1], i: [0, 9999], plate: [0, 9], phase: [0, 9], say: [0, 11] };
+const FIELDS = { x: NEAR, y: NEAR, x2: NEAR, y2: NEAR, a: [-7, 7], a2: [-7, 7], a3: [-7, 7], r: [0, 8], t: [0, 10], hp: [0, 9999] }, WHOLE = { slot: [-1, 3], w: [0, GUNS.length - 1], i: [0, 9999], plate: [0, 9], phase: [0, 9], say: [0, 11], c: [0, 63], mm: [0, 4095], pen: [0, 4095] };
 /** Copies the fields we know, each within its bounds; anything else about the event makes it void. */
 function saneEvent(e) {
   if (!e || !EVENTS.has(e.e) || !Number.isSafeInteger(e.n)) return null;
@@ -769,6 +775,7 @@ function saneEvent(e) {
   if (e.e === 'spent' && !(ITEMS[o.i] && o.slot >= 0)) return null;
   if (e.e === 'pick') { if (!SUPPLIES.includes(e.kind) && (!Object.hasOwn(CARDS, e.kind) || !CARDS[e.kind][o.i])) return null; o.kind = e.kind; }
   if (e.e === 'door' && !(o.i <= 3) || ['canary', 'lift'].includes(e.e) && !(o.slot >= 0)) return null;
+  if (e.e === 'strike' && !['a', 'a2', 'a3', 'id', 'k', 'c', 'i', 'mm', 'pen'].every(k => o[k] !== undefined)) return null;
   return o;
 }
 function guestState(s) {
@@ -835,7 +842,7 @@ function syncClock(g, snap, prev, now) {
   g.offTo = Math.min(o.at(-1) - g.gap * 1.6 - 0.012, o[Math.floor(o.length * 0.1)] - g.gap * 1.1);
   if (g.off == null || g.offs.length < 3 || Math.abs(g.offTo - g.off) > 0.6) g.off = g.offTo;
 }
-const FROM_HOST = ['hp', 'shellsOut', 'minesOut', 'name', 'cls', 'w', 'p', 'pg', 'relics', 'pairs', 'armor', 'spare', 'pas', 'stun', 'slow'], SKILL = ['skill', 'skillN', 'act', 'under'];
+const FROM_HOST = ['hp', 'shellsOut', 'minesOut', 'name', 'cls', 'w', 'p', 'pg', 'relics', 'pairs', 'armor', 'spare', 'pas', 'stun', 'slow', 'brk', 'lost'], SKILL = ['skill', 'skillN', 'act', 'under'];
 /** Compares where the host has us with where we were when that input left. Packet times wobble, so the nearest point of our own
  *  recent path counts: only real disagreement (a shove, a lost input) moves the tank. */
 function reconcile(snap, now) {
@@ -873,7 +880,7 @@ function predict(g, dt, input, tanks, tiles, now) {
     g.skillTo = now + m.act + N.ping / 1000 + 0.35; g.dashes.push(now); playEvent({ e: 'skill', x: m.x, y: m.y, a: m.a, k: m.cls, id: m.id, slot: m.slot });
   }
   g.dashes = g.dashes.filter(at => now - at < 1.5 + N.ping / 1000);
-  moveTank(arena, m, input.mx, input.my, speedOf(m), st.turn, dt);
+  moveTank(arena, m, input.mx, input.my, speedOf(m), turnOf(m), dt);
   tickSkill(m, dt);
   const gone = m.under > 0.5 || (m.cls === 2 && m.act > 0);    // nothing touches us, and we cannot fire
   if (!gone) for (const t of tanks) if (t.alive && t.slot !== m.slot && !(t.under > 0.5)) {
@@ -881,12 +888,12 @@ function predict(g, dt, input, tanks, tiles, now) {
     if (over > 0 && d > 1e-3) { m.x += x / d * over; m.y += y / d * over; }
   }
   moveTank(arena, m, 1, 0, 1e-6, 0, dt);                        // no drive, only clear of the walls
-  const turn = wrapAngle(input.aim - m.ta), most = st.slew ? st.slew * dt : 9;
+  const turn = wrapAngle(input.aim - m.ta), most = traverseOf(m) * dt;
   m.ta = wrapAngle(m.ta + Math.min(most, Math.max(-most, turn)));
   g.hist.push({ t: now, x: m.x, y: m.y, a: m.a }); while (g.hist[0].t < now - 1.2) g.hist.shift();
   g.cd -= dt;
   g.shots = g.shots.filter(at => now - at < 1 + N.ping / 1000);
-  if (input.fire && g.cd <= 0 && !gone && !st.flame && !st.lob && !st.wind && m.shellsOut + g.shots.length < st.shells + m.spare) {   // flash and report now, the shell follows from the host
+  if (input.fire && g.cd <= 0 && !gone && !(m.brk?.[GUN] > 0) && !st.flame && !st.lob && !st.wind && m.shellsOut + g.shots.length < st.shells + m.spare) {   // flash and report now, the shell follows from the host
     g.cd = st.cooldown; g.shots.push(now);
     const at = castShell({ tiles, w: 24, h: 16 }, m.x, m.y, m.ta, 0, m.r + 0.2).at(-1);
     playEvent({ e: 'fire', x: at.x, y: at.y, a: m.ta, k: 'p', id: m.id, w: m.w });
@@ -985,7 +992,7 @@ let hudBoss = null;
 function drawHud(v, slot) {
   const r = run, ps = v.tanks.filter(t => t.slot >= 0), me = ps.find(t => t.slot === slot), foes = v.tanks.filter(t => t.slot < 0 && t.alive), boss = foes.find(t => FOES[t.k].boss);
   if (me) watchLoad(r, me);
-  hudBoss = boss ? { name: FOES[boss.k].name, hp: boss.hp, max: boss.maxHp } : null;
+  hudBoss = boss ? { name: FOES[boss.k].name, hp: boss.hp, max: boss.maxHp } : null; if (boss?.k === 't') hudBoss = { name: 'Tank Aces', hp: foes.reduce((n, t) => n + (t.k === 't' ? t.hp : 0), 0), max: boss.maxHp * 2 };
   U.hud({ mission: r.m, below: r.below && belowHud(r, v, me), thing: r.below ? null : thingNear(r, v, me), lives: r.below ? (v.bank ?? r.below).lives : r.lives, foesLeft: foes.length, boss: hudBoss, ping: r.role === 'guest' ? N.ping : 0, spectating: !!r.coop && r.phase === 'play' && !me?.alive,
     players: ps.map(t => { const st = statsOf(t); return { slot: t.slot, name: t.name, alive: t.alive, me: t.slot === slot, maxShells: st.shells + t.spare, maxMines: st.mines,
       shells: st.shells + t.spare - t.shellsOut, mines: st.mines - t.minesOut, armor: t.armor }; }),
@@ -1009,6 +1016,15 @@ function lineOf(v, me, input) {
   if (st.lob) return [{ x: me.x, y: me.y }, lobSpot(v, me, input.aimDist)];
   return castShell(v, me.x, me.y, me.ta, st.bounces, aimReach(st), st.pierce);
 }
+/** Where the barrel really points, at the distance of the cursor, and whether a shot would go in: along the barrel and along the aim. */
+function sight(v, me, input) {
+  const st = me && statsOf(me); if (!st || st.noAim) return HC.aim(null);
+  const d = currentDevice(), p = d === 'keys' ? U.mouse : null, reach = p ? Math.max(0.7, input.aimDist) : st.lob ? input.aimDist : 3.2, off = Math.abs(wrapAngle(input.aim - me.ta)), at = a => R.project(me.x + Math.cos(a) * reach, me.y + Math.sin(a) * reach, 0.45);
+  if (d === 'keys' && !p) return HC.aim(null);
+  const plain = !st.lob && !st.flame && !st.burst, army = v.army ?? BIOMES[run.chapter]?.key, others = v.tanks.filter(t => t.id !== me.id), pen = penOf(me, army, st.wind ? me.wound || 0 : 0), look = (a, bounces) => plain ? foresee(castShell(v, me.x, me.y, a, bounces, aimReach(st), st.pierce), others.filter(t => t.slot < 0 || run.ff === 'full'), pen, army) : null;
+  const met = off < 0.035, px = me.x + Math.cos(input.aim) * reach, py = me.y + Math.sin(input.aim) * reach, over = !met && others.some(t => t.alive && t.slot < 0 && Math.hypot(t.x - px, t.y - py) < t.r + 0.25);
+  HC.aim(at(me.ta), p ?? at(input.aim), look(me.ta, st.bounces), over ? look(input.aim, 0) : null, met, !p);
+}
 let mood = 0, moodAt = 0;
 function frame(dt) {
   if (attract) {
@@ -1029,7 +1045,8 @@ function frame(dt) {
   const st = playing && alive ? statsOf(me) : null, aimAt = st?.lob && !st.noAim ? lobSpot(v, me, input.aimDist) : null; // the mortar's mark stays even with the aim line switched off
   if (run.below) { belowCues(v); liftStep(run, me, input, dt); lookAhead(run, v); }
   R.frame({ tanks: v.tanks, shells: v.shells, mines: v.mines, embers: v.embers, t: v.t, mySlot: slot, aimLine: line, aimAt, aim: input.aim, attract: false, things: v.things, doors: v.doors, shaft: v.shaft, lift: run.below ? liftView(run) : null }, paused && !run.coop ? 0 : dt);
-  drawHud(v, slot);
+  drawHud(v, slot); HC.modules(me); HC.tick(paused && !run.coop ? 0 : dt, () => v.tanks.filter(t => t.alive).map(t => R.project(t.x, t.y, 0.2)));
+  if (playing && !paused && alive && U.screen === 'hud') sight(v, me, input); else HC.aim(null);
   U.cursor(playing && !paused && U.screen === 'hud' ? atCursor(v, me, alive ? statsOf(me) : null, aimAt) : null);
   if (playing && !paused) A.engine(alive ? Math.min(1, Math.hypot(input.mx, input.my)) : -1);
   if (playing && performance.now() - moodAt > 700) {   // the score leans in as danger grows

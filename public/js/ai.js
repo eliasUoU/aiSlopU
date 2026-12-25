@@ -31,6 +31,11 @@ const MIND = {
   y: { react: 0,    err: 0.1,  lead: 0.3,  dodge: 0 },
   u: { react: 0,    err: 0.1,  lead: 0.4,  dodge: 0 },
   z: { react: 0.4,  err: 0.06, lead: 0.6,  dodge: 0.55 },
+  n: { react: 0,    err: 0.1,  lead: 0.4,  dodge: 0 },
+  q: { react: 0,    err: 0.09, lead: 0.4,  dodge: 0 },
+  r: { react: 0,    err: 0.05, lead: 0.5,  dodge: 0 },
+  s: { react: 0,    err: 0.09, lead: 0.4,  dodge: 0 },
+  t: { react: 0,    err: 0.06, lead: 0.5,  dodge: 0.5 },
 };
 
 // ───────── shared per-game scratch ─────────
@@ -298,7 +303,8 @@ function perceive(c, g, t, dt) {
     for (const p of c.marks) {
       const d = Math.hypot(p.x - t.x, p.y - t.y) + (p.ghost ? 3 : 0);
       if (d < nd) { nd = d; m.near = p; }
-      if (!p.ghost && d < ed && canSee(g, t.x, t.y, p.x, p.y)) { ed = d; m.eye = p; }
+      const e = d + (Math.abs(wrap(Math.atan2(t.y - p.y, t.x - p.x) - p.a)) < 0.8 ? 1.5 : 0); // of two in sight rather the one that shows its flank
+      if (!p.ghost && e < ed && canSee(g, t.x, t.y, p.x, p.y)) { ed = e; m.eye = p; }
     }
   }
   if (m.near && !m.near.alive) { m.look = 0; m.near = c.marks[0]; m.eye = null; }
@@ -358,6 +364,13 @@ function idleAim(g, t) {
 }
 export const at = (t, p) => !p || Math.hypot(p.x - t.x, p.y - t.y) < 0.6;
 
+/** Standing still: the hull turns its front to p, a little askew so that shells meet the plate at an angle. */
+function present(t, p) {
+  if (Math.hypot(out.mx, out.my) > 0.05 || !p) return;
+  const d = wrap(Math.atan2(p.y - t.y, p.x - t.x) + 0.45 * (t.ai.skew ??= t.x + t.y & 1 ? 1 : -1) - t.a), a = t.a + Math.max(-1.4, Math.min(1.4, d));
+  out.mx = Math.cos(a) * 0.04; out.my = Math.sin(a) * 0.04;
+}
+
 // ───────── one mind per foe ─────────
 const minds = {
   a(c, g, t) { // Husk: swings about its post until something has stood in view a while
@@ -376,7 +389,7 @@ const minds = {
     const hides = duck(c, g, t);
     if (!hides) { if (m.goal) route(c, g, t, m.goal.x, m.goal.y); else go.x = go.y = 0; }
     const slow = !hides && m.eye && Math.hypot(m.eye.x - t.x, m.eye.y - t.y) < 4 ? 0.3 : 1;
-    steer(c, g, t, go.x * slow, go.y * slow, dt, MIND.b.dodge);
+    steer(c, g, t, go.x * slow, go.y * slow, dt, MIND.b.dodge); present(t, m.eye);
     if (!gun(c, g, t)) idleAim(g, t);
   },
   c(c, g, t, dt) { // Lancer: finds a long line, holds it, backs off when crowded
@@ -399,7 +412,7 @@ const minds = {
     m.wait = m.eye && t.cd < 0.35 ? (m.wait ?? 0) + dt : 0;
     const aiming = m.eye && t.cd < 0.35 && d > 4.5 && m.wait % 4 < 2.5; // plants itself to shoot; no shot to be had, moves on
     if (aiming || !duck(c, g, t)) { if (!at(t, m.goal) && !aiming) route(c, g, t, m.goal.x, m.goal.y); else go.x = go.y = 0; }
-    steer(c, g, t, go.x, go.y, dt, MIND.c.dodge);
+    steer(c, g, t, go.x, go.y, dt, MIND.c.dodge); present(t, m.eye);
     if (!gun(c, g, t)) idleAim(g, t);
     t.st = aiming && m.seen > 0.2 && t.cd < 0.3 ? 1 : 0;
   },

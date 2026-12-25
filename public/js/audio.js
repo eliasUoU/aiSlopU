@@ -579,7 +579,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     return ctx.createPeriodicWave(new Float32Array(im.length), im);
   };
   const harm = (n, p) => Array.from({ length: n }, (_, i) => Math.pow(i + 1, -p));
-  const WAVES = { choir: wave([1, 0.62, 0.42, 0.34, 0.2, 0.16, 0.1, 0.07, 0.05, 0.03]), cello: wave(harm(16, 1.1)), bass: wave([1, 0.6, 0.3, 0.16, 0.08]) };
+  const WAVES = { cello: wave(harm(16, 1.1)), bass: wave([1, 0.6, 0.3, 0.16, 0.08]) };
 
   // ---------------- sfx voices
   const voices = new Set();
@@ -648,16 +648,6 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     metal(f, parts, dur, peak, at = 0) {
       parts.forEach((r, i) => this.tone(f * r, f * r * 0.995, dur / (1 + i * 0.35), peak / (1 + i * 0.6), { at }));
     }
-    breath(freqs, fall, dur, peak, at = 0) {       // a small choir gliding down through an open vowel
-      const f1 = this.add(filter('bandpass', 620, 1.6)), f2 = this.add(filter('bandpass', 1050, 3)), g = this.env(peak, at, dur * 1.5, dur * 0.22);
-      f1.connect(g); f2.connect(g);
-      for (const f of freqs) {
-        const s = this.add(ctx.createOscillator()), t = this.t + at;
-        s.setPeriodicWave(WAVES.choir); s.detune.value = (rnd() - 0.5) * 22;
-        s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * fall, t + dur);
-        s.connect(f1); s.connect(f2); this.run(s, at, dur);
-      }
-    }
     /** Let go early, without a click: the same gun is already speaking again. */
     hush(tau) {
       const t = now(), end = Math.min(this.end, t + tau * 6);
@@ -720,7 +710,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     trench: ['shot_trench', 0.75, 1.06, 0.8, 1.15], rime: ['shot_rime', 0.62, 0.84, 1.15, 0.6], tide: ['shot_tide', 0.55, 1.3, 0.68, 1.25],
     dune: ['shot_dune', 0.55, 0.88, 1.3, 0.75], pyre: ['shot_pyre', 0.6, 1, 1, 0.95],
   };
-  const BOSS = 'vwyuz', HEAVY = 'fik', LIGHT = 'cgh';
+  const BOSS = 'vwyuznrt', HEAVY = 'fikqs', LIGHT = 'cgh';
   let biome = 'trench', gore = true, me = 0, cls = 0, bedOn = false, say = null, crew = null;
   const deaths = [], cries = [], fuses = new Map(); // the sound a Brander is making, by hull
   const hushFuse = id => { const v = fuses.get(id); if (v) { fuses.delete(id); if (!v.stolen && v.end > now()) v.steal(); } };
@@ -756,14 +746,14 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     const i = fresh('cry', VARIANTS.cry);
     if (gore) v.play('cry', 0.3, { at: 0.26, i, rate: 0.86 });
   }
-  function ownDeath(pan) {                              // the blast is close and short; then the score is gone, and one bell and the wind are left
+  function ownDeath(pan) {                              // the blast is close and short; then the score is gone, and the wind and a battery far away are left
     const v = voice('dieown', 10, pan * 0.5, 1, 0.6, 0.2);
     if (!v) return;
     duck(0.88, 2.6);
     v.play('armor.own', 1, { rate: 0.85 }); v.play('cook', 0.95, { at: 0.075, i: 0, rate: 0.8 }); v.tone(58, 24, 1.1, 0.5, { at: 0.075, fall: 0.8 });
     v.play('debris', 0.24, { at: 0.35, rate: 0.6 }); v.play('burn', 0.4, { at: 0.5, attack: 0.5, rate: 0.8 });
     if (gore) v.play('cry', 0.34, { at: 0.62, i: 7, rate: 0.84 });                     // a breath let go
-    v.sample(kit.bell(98), 0.42, 2.2, 1.05);
+    v.play('far', 0.5, { at: 1.05 });
     v.noise('bandpass', 380, 260, 3, 2.6, 0.5, { at: 0.7, attack: 0.9 });
     v.play('clang', 0.16, { at: 1.75, rate: 0.6 });
   }
@@ -779,15 +769,14 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     v.play('debris', 0.45, { at: last + 0.2, rate: 0.6, dur: 2 });
     const a = fresh('cry', TAKES);
     if (gore) { if (!(mood = speak(k, pan * 0.6, 0.4, true, line))) v.play('cry_' + biome, 0.5, { at: 0.38, i: 6 + a, rate: 0.9 }); v.play('cry_' + biome, 0.3, { at: last - 0.35, i: 6 + (a + 1) % TAKES, rate: 0.84 }); }
-    if (k === 'y') v.sample(kit.bell(65.4), 0.5, 1.6, 0.05);
     if (k === 'w' || k === 'y') v.play(k === 'w' ? 'ice' : 'splash', 0.7, { at: last, rate: 0.55 });
     return mood;
   }
   // ---------------- the guns of the armies as single buffers: (sketch, rnd, army), two takes each
   const FX = {};
   /** A foe's gun: the kind's own weight and breech under the army's report. */
-  const foeGun = k => [2, 'kvyzuw'.includes(k) ? 2 : 1.3, (v, r, b) => {
-    const big = 'kvyzuw'.includes(k);
+  const foeGun = k => [2, 'kvyzuwr'.includes(k) ? 2 : 1.3, (v, r, b) => {
+    const big = 'kvyzuwr'.includes(k);
     const [f0, f1, len, nz] = GUNS[k], [shot, sl, ap, al, an] = ARMY[b], d = (1 + (r() - 0.5) * 0.08) * ap, l = len * al, low = Math.max(48, Math.sqrt(f0 * f1)) * d;
     noiseBody(v.d, 0, r, { f: low, a: 0.34, tau: l * 0.17 }); v.tone(Math.min(170, f0) * d, Math.max(26, f1 * d), l, 0.22, { fall: l * 0.45 });
     v.noise('lowpass', nz * an, 160, 0.8, l * 0.7, 0.4); v.noise('highpass', 900, 900, 0.7, 0.03, 0.3);
@@ -859,7 +848,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
   const landing = (ev, pan, part) => { const A = isCrew(ev) && gunArms(ev.w); return A && A[part] ? arm(ev, pan, A[part], { prio: 3 }) : null; };
 
   // ---------------- steel (steel.js): what was hit, and how much of it is going on
-  const HEAVYGUN = new Set([...'kvyzuw']), crowds = {}; let spent = { t: -9, x: 0, y: 0 };
+  const HEAVYGUN = new Set([...'kvyzuwr']), crowds = {}; let spent = { t: -9, x: 0, y: 0 };
   const armourOf = k => (BOSS.includes(k) ? 'hit.boss' : HEAVY.includes(k) ? 'hit.heavy' : 'hit.light');
   /** How many of a kind there were in the last `span` seconds, this one not counted. */
   const crowd = (key, span) => { const t = now(), q = (crowds[key] ||= []); while (q.length && t - q[0] > span) q.shift(); if (q.length < 7) q.push(t); else return 7; return q.length - 1; };
@@ -873,7 +862,6 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const v = voice('fire' + k, 4, pan, GUNS[k][4], 0.22, 0.05, 2);
       if (!v) return;
       v.play(fx('fire_' + k), 1, { rate: 0.97 + rnd() * 0.06 });
-      if (k === 'y') v.sample(kit.bell(190 + rnd() * 12), 0.18, 0.7);
     },
     bounce(ev, pan) {                                    // off a wall: which one depends on where; in a hail of shells each says less, and none sings
       const n = crowd('bounce', 0.4); if (n > 6) return;
@@ -916,6 +904,11 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     clang(ev, pan) {                                     // turned away by a plate; plate 0: that was the last it could take
       const v = voice('clang', 5, pan, 1, 0.35, 0.04); if (v) v.play(ev.plate === 0 ? 'plate.off' : 'plate', 1, { rate: 0.95 + rnd() * 0.1 });
     },
+    /** How a shell met a plate (a ricochet is told by 'clang'): a dull blow when the armour held, a short tearing crack when it did not. */
+    strike(ev, pan) {
+      const out = ev.c & 3; if (out !== 1 && out !== 2) return; const v = voice('strike', 5, pan, 0.9, 0.3, 0.04, 2); if (!v) return;
+      if (out === 1) { v.play('clang', 0.5, { rate: 0.55, dur: 0.3 }); v.tone(105, 55, 0.12, 0.4); } else v.play('plate.off', 0.45, { rate: 1.35, dur: 0.22 });
+    },
     /** The Brander, by hull: hiss and creak while it winds up, a hard-driven engine in the run, a stutter where it lies stranded. A burst cuts it short. */
     fuse(ev, pan) {
       const T = clamp(num(ev.t, 0.8), 0.3, 2), v = burning(ev, voice('fuse', 8, pan, 1, 0.25, 0.05, 2)); if (!v) return;
@@ -939,7 +932,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const p = (heavy ? 0.82 : light ? 1.12 : 1) * (0.95 + rnd() * 0.1);
       if (mite) {                                                  // nobody in there
         v.play('hit.light', 0.4, { rate: 1.1 }); v.play('gear', 0.75, { at: 0.03, rate: p * 0.82 });
-        v.play('cry_mite', 0.3, { at: 0.07, rate: 0.9 + rnd() * 0.25 }); v.tone(210, 58, 0.22, 0.6, { at: 0.05 }); v.noise('lowpass', 1700, 200, 0.8, 0.25, 0.5, { at: 0.05 });
+        v.tone(210, 58, 0.22, 0.6, { at: 0.05 }); v.noise('lowpass', 1700, 200, 0.8, 0.25, 0.5, { at: 0.05 });
         return;
       }
       duck(heavy ? 0.4 : 0.3, 0.45);
@@ -951,8 +944,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const [air, close] = [rnd(), rnd()];                         // drawn either way, so gore on and off stay in step
       const take = ev.say === undefined ? fresh('cry', TAKES) : (parseInt(String(ev.id).slice(1)) || 0) % TAKES, wet = fresh('wet', VARIANTS.wet), top = at + BIGGEST[r[1]] / (p * r[8]);           // when the loudest blast lands
       while (cries.length && t - cries[0] > 0.9) cries.shift();
-      if (gore && k === 'h') v.play('cry_shade', 0.6, { at: at + 0.16, i: take, rate: 0.94 + close * 0.12 });
-      else if (gore) {
+      if (gore) {
         const when = top + 0.28 + 0.07 * air, spoken = mood = speak(k, pan, when, false, ev.say);        // a real line, or else the army's wordless cry
         let g = null; if (!spoken && cries.length < 2) { cries.push(t); g = v.play('cry_' + biome, 0.62 + air * 0.12, { at: at + r[5], i: (heavy ? 6 : light ? 0 : 3) + take, rate: 0.96 + close * 0.08 }); }
         lastWords = spoken || ev.say !== undefined ? null : { t, k, pan, when, g };
@@ -976,19 +968,17 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const v = voice('toll', 9, pan * 0.5, 0.9, 0.6, 0.2);
       if (!v) return;
       duck(0.35, 0.6);
-      const f = ev.k === 'z' ? 104 : 131;
-      v.sample(kit.bell(f), 0.85, 3.2);
-      v.sample(kit.bell(f * 1.007), 0.3, 2.6, 0.01);
-      v.tone(f / 2, f / 2.1, 1.2, 0.4, { attack: 0.01 });
-      v.noise('bandpass', 1200, 700, 1.5, 0.06, 0.3);
-      if (ev.k === 'v') v.metal(65.4, [1, 1.5, 2, 3, 4], 2, 0.3);          // a breech chord
+      // a boss calls its salvo: a warning on the radio, breeches slammed, and the first heavy charge
+      v.play('radio', 0.5); v.play('clang', 0.55, { at: 0.05, rate: ev.k === 'z' ? 0.5 : 0.6 }); v.play('hit.boss', 0.45, { at: 0.05, rate: 0.7 });
+      v.tone(ev.k === 'z' ? 62 : 74, 30, 0.9, 0.6, { at: 0.05, fall: 0.5 }); v.play('far', 0.5, { at: 0.12, rate: 1.2 });
+      if (ev.k === 'v') v.play('clang', 0.4, { at: 0.42, rate: 0.42 });
       if (ev.k === 'z') v.noise('lowpass', 500, 180, 0.7, 1.4, 0.6, { brown: true, attack: 0.25 });
     },
     phase(ev, pan) {
       const v = voice('phase', 9, pan * 0.5, 0.9, 0.6, 0.3);
       if (!v) return;
       duck(0.5, 1.0);
-      v.breath([196, 208, 294, 311], 1.5, 1.3, 0.75);
+      v.play('drive', 0.7, { i: 1, attack: 0.5, dur: 1.2, rate: 1.5 }); v.play('tear', 0.4, { at: 0.1, rate: 0.6 });      // the engine races, plates give
       v.noise('bandpass', 220, 1300, 1.2, 1.1, 0.4, { attack: 0.8 });
       v.tone(120, 30, 1.0, 0.75, { at: 1.05, fall: 0.4 });
       v.noise('lowpass', 1800, 120, 0.8, 0.8, 0.5, { at: 1.05 });
@@ -1049,10 +1039,10 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
       const own = { rime: 'ice', tide: 'splash', dune: 'sand' }[biome]; if (own && !(i & 1)) v.play(own, 0.16 + i * 0.09, { at: 0.12, rate: 0.8, dur: 0.9 });
       if (i === 2) SFX.secret(ev, pan, 0.55);
     },
-    /** Something was hidden here: stone grates aside, a chain runs out, and one low stroke in the key of the place. */
+    /** Something was hidden here: stone grates aside, a chain runs out. */
     secret(ev, pan = 0, at = 0.02) {
       const v = voice('secret', 9, pan * 0.3, 1, 0.5, 1); if (!v) return;
-      duck(0.45, at + 1.3); v.play('found', 1, { at }); v.sample(kit.bell(mtof(TONIC[biome] - 12)), 0.4, 2.2, at + 1.2);
+      duck(0.45, at + 1.3); v.play('found', 1, { at });
     },
     canary(ev, pan) { const own = slotOf(ev) < 0 || slotOf(ev) === me, v = voice('canary', 6, pan, own ? 1 : 0.6, 0.25, 1); if (v) { v.play('below_canary', 1); if (own) duck(0.25, 1.6); } },
     shaft(ev, pan) { const v = voice('shaft', 9, pan * 0.5, 1, 0.5, 0.5); if (v) { duck(0.3, 1.8); v.play('below_shaft', 1); } },
@@ -1102,37 +1092,31 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     hatch(ev, pan) { const v = voice('hatch', 4, pan, 1, 0.3, 0.08, 2); if (v) v.play('hatch', 1, { rate: 0.95 + rnd() * 0.1 }); },
     win() {
       const mood = lastWords && now() - lastWords.t < 0.12 && speak(lastWords.k, lastWords.pan, lastWords.when, true); if (mood && lastWords.g) lastWords.g.value = 0;     // the last foe never goes without words
-      if (walking()) {                                     // a room, not a war: two soft bells in the place's own key, and the music goes on
-        const v = voice('win', 8, 0, 0.6, 0.6, 1), k = TONIC[biome];
-        if (v) { v.sample(kit.bell(mtof(k)), 0.3, 2.2, 0.1); v.sample(kit.bell(mtof(k + 7)), 0.2, 1.9, 0.34); }
+      if (walking()) {                                     // one room of many: the radio reports it clear, and the music goes on
+        const v = voice('win', 8, 0, 0.8, 0.3, 1); if (v) { v.play('radio', 0.55, { at: 0.1 }); v.play('far', 0.35, { at: 0.5, i: 2 }); }
         return mood;
       }
       const v = voice('win', 10, 0, 0.85, 0.6, 1);
       if (!v) return mood;
       duck(0.6, 1.8);
-      v.play('ui.start', 0.9); [[50, 0.55, 0.1], [57, 0.4, 0.62], [50, 0.45, 1.14]].forEach(([m, g, t]) => v.sample(kit.bell(mtof(m)), g, 2.4, t));      // the gate falls, and the bell tolls for the others
-      v.breath([146.8, 220, 293.7], 1.001, 1.9, 0.5, 0.45);
-      v.tone(73.4, 73.4, 1.6, 0.4, { at: 0.5, attack: 0.05 });
+      v.play('ui.start', 0.9); v.play('radio', 0.6, { at: 0.3 }); v.play('phone', 0.3, { at: 0.95 }); v.play('far', 0.55, { at: 0.55, i: 0 });      // the last shot, a report on the radio, headquarters rings; the front goes on elsewhere
       return mood;
     },
     lose() {
       const v = voice('lose', 10, 0, 0.95, 0.65, 1);
       if (!v) return;
       duck(0.7, 2.2);
-      v.sample(kit.bell(146.8), 0.6, 2.8);
-      v.sample(kit.bell(110), 0.45, 2.4, 0.75);
-      v.breath([293.7, 349.2, 440], 0.5, 2.4, 0.8, 0.15);
-      v.tone(73.4, 36.7, 2.2, 0.5, { attack: 0.03 });
+      v.play('clang', 0.4, { rate: 0.55 }); v.play('radio', 0.5, { at: 0.35, i: 0 }); v.play('radio', 0.45, { at: 1.35, i: 1 });      // the radio calls twice, and nobody answers
+      v.play('far', 0.8, { at: 0.1, i: 0 }); v.tone(73.4, 36.7, 1.8, 0.5, { attack: 0.03 });
     },
   };
 
-  // The keys of the five scores, for cues that have to sit inside them; and whether we are in the Long Below.
-  const TONIC = { trench: 64, rime: 59, tide: 60, dune: 55, pyre: 57 };
+  // whether we are on a deep raid, between fights
   const walking = () => !!current && WALK.test(current.mode);
 
   const UI = {
     move(v) { v.play('ui.move', 1); }, ok(v) { v.play('ui.ok', 1); }, back(v) { v.play('ui.back', 1); }, join(v) { v.play('ui.join', 1); }, start(v) { v.play('ui.start', 1); },
-    common(v) { v.play('loot.0', 1); }, rare(v) { v.play('loot.1', 1); }, epic(v) { v.play('loot.2', 1); }, legendary(v) { v.play('loot.3', 1); v.sample(kit.bell(73.4), 0.3, 2, 0.41); },
+    common(v) { v.play('loot.0', 1); }, rare(v) { v.play('loot.1', 1); }, epic(v) { v.play('loot.2', 1); }, legendary(v) { v.play('loot.3', 1); },
     buy(v) { v.play('below_buy', 1.4); }, descend() { SFX.descend({}); }, secret() { SFX.secret({}); },
     countdown(v) { v.play('ui.countdown', 1); },
   };
@@ -1197,7 +1181,7 @@ export function buildEngine(ctx, { seed = 1 } = {}) {
     if (!Object.hasOwn(ARMY, key)) return;
     biome = key; bedOn = true; if (crew?.load) crew.load(key);
     const end = { trench: 'v', rime: 'w', tide: 'y', dune: 'u', pyre: 'z' }[key];
-    warm(['shot_' + key, 'air_' + key, 'end_' + end, 'cook', 'cry_' + key, 'cry', 'cry_mite', 'cry_shade', 'debris', 'tear', 'clang', 'burn', 'wet', 'gear', 'ice', 'splash', 'sand', ...Object.keys(ARMS).flatMap(soundsOf), 'grade_weight', 'grade_glimmer',
+    warm(['shot_' + key, 'air_' + key, 'end_' + end, 'cook', 'cry_' + key, 'cry', 'far', 'radio', 'phone', 'debris', 'tear', 'clang', 'burn', 'wet', 'gear', 'ice', 'splash', 'sand', ...Object.keys(ARMS).flatMap(soundsOf), 'grade_weight', 'grade_glimmer',
       ...steelOf(key), ...[...'abcdefghikl', end].map(id => fx('fire_' + id))]);
   }
 

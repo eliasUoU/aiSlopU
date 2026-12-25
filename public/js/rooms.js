@@ -1,4 +1,4 @@
-// Room pieces of The Long Below, by hand. js/delve.js turns, mixes, furnishes and mans them; dev/delve-test.mjs holds the rules they keep.
+// Room pieces of the Deep Raid, by hand. js/delve.js turns, mixes, furnishes and mans them; dev/delve-test.mjs holds the rules they keep.
 // A piece is 16 rows of up to 24 cells (missing cells are floor): # H wall, W wreck, x crate, o pit or deep water, ~ slow ground, i ice,
 // ? perhaps a crate, a wreck or nothing. No foes and no doors in here: those are placed later, and the ground before a door is always cleared.
 const P = (name, text) => ({ name, rows: text.split('\n').slice(1, 17) });
@@ -57,7 +57,7 @@ P('Crater Field', `
 ...............~~
 
 `),
-P('Buried Alive', `
+P('Collapsed Dugout', `
 
 ..HHHHHH......HHHHHH
 ..H....H......H....H
@@ -126,7 +126,7 @@ P('Gun Line', `
 
 
 `),
-P('No Lamp Allowed', `
+P('Blackout', `
 
 ....#..........#
 ....#.....?....#
@@ -144,7 +144,7 @@ P('No Lamp Allowed', `
 ........~~~~.....#
 
 `),
-P('Field Dressing', `
+P('Aid Post', `
 
 ..~~....xxxx....~~
 .~~~~...x..x...~~~~
@@ -197,7 +197,7 @@ P('Two Parapets', `
 ...#......######.######
 ...##
 `),
-P('Wire Garden', `
+P('Wire Belt', `
 
 ...x.x.x......x.x.x
 ....x.x........x.x
@@ -214,7 +214,7 @@ P('Wire Garden', `
 ....x.x........x.x
 ...x.x.x......x.x.x
 `),
-P('The Long Dig', `
+P('Long Sap', `
 
 ..####################
 
@@ -252,7 +252,7 @@ P('Listening Pit', `
 
 // ───── sheets of ice, few anchors, drifts, birches ─────
 rime: [
-P('Skater\'s Grave', `
+P('Skating Pond', `
 
 ....iiiiiiiiiiiiii
 ..iiiiiiiiiiiiiiiiii
@@ -409,7 +409,7 @@ P('Frozen Weir', `
 ....iiiiiiii....#
 .....iiiiii.....#
 ................#`),
-P('Four Cairns', `
+P('Four Stacks', `
 
 
 ....##............##
@@ -443,7 +443,7 @@ P('Lee Side', `
 .....#~~~~.......#~~~~
 .....#~~~~.......#~~~~
 `),
-P('The Mirror', `
+P('Clear Ice', `
 
 iiiiiiiiii....iiiiiiiiii
 iiiiiiiiii....iiiiiiiiii
@@ -478,7 +478,7 @@ P('Shelter Halves', `
 ...HHHH........HHHH
 
 `),
-P('Drowned Sledge', `
+P('Sunk Sledge', `
 
 .....iiiiiiiiiiiiii
 ....iiiiiiiiiiiiiiii
@@ -656,7 +656,7 @@ P('Undertow Channel', `
 .............#.....?
 
 `),
-P('Gutting Floor', `
+P('Fish Market', `
 
 ....~~~~~~~~~~~~~~~~
 ....................
@@ -674,7 +674,7 @@ P('Gutting Floor', `
 ....~~~~~~~~~~~~~~~~
 
 `),
-P('Island Chapel', `
+P('Island Store', `
 
 ....oooooo..oooooo
 ...oo............oo
@@ -710,7 +710,7 @@ P('Coal Barges', `
 .oWWWoooo....ooooWWWo
 .oooooooo....oooooooo
 `),
-P('Weeping Wall', `
+P('Sea Wall', `
 ..........
 ....#..........~~~~
 ....#.........~~~~~~
@@ -748,7 +748,7 @@ P('Keel Blocks', `
 
 // ───── open ground, tar, broken walls, wrecks ─────
 dune: [
-P('Table of Salt', `
+P('Salt Pan', `
 
 
 .....~~~~......#
@@ -782,7 +782,7 @@ P('Half a Village', `
 ...#...#........#..#
 ...##.##........####
 `),
-P('Bone Orchard', `
+P('Dead Palms', `
 
 ...#...#........#...#
 
@@ -800,7 +800,7 @@ P('Bone Orchard', `
 .....?...~~~~....?
 ..........~~
 ...#...#........#...#`),
-P('The Lost Riders', `
+P('Abandoned Column', `
 
 ....WW
 ..........~~~~.....WW
@@ -818,7 +818,7 @@ P('The Lost Riders', `
 .......~~~~..........
 ...................WW
 `),
-P('Tar Lace', `
+P('Tar Seep', `
 
 ..~~~~........~~~~~
 ...~~~~~....~~~~~
@@ -835,7 +835,7 @@ P('Tar Lace', `
 ...~~~~~....~~~~~
 ..~~~~........~~~~~
 `),
-P('Salt Toll', `
+P('Checkpoint', `
 
 .........H......H
 ...~~~...H......H..~~~
@@ -870,7 +870,7 @@ P('Sunk Rampart', `
 .............##..####
 
 `),
-P('Black Tents', `
+P('Tent Camp', `
 
 ...x..x......x..x
 ...x..x......x..x
@@ -888,7 +888,7 @@ P('Black Tents', `
 
 
 `),
-P('Well of Dust', `
+P('Dry Well', `
 
 .....................
 ...##............##
@@ -906,7 +906,7 @@ P('Well of Dust', `
 
 
 `),
-P('Broken Qanat', `
+P('Broken Aqueduct', `
 
 .....................
 .HH..HH..HH.....HH..HH
@@ -1033,7 +1033,7 @@ P('Crucible', `
 ....HH............HH
 
 `),
-P('Bellows Room', `
+P('Blower Room', `
 
 ..H..H..H......H..H..H
 ..H..H..H......H..H..H
@@ -1050,7 +1050,7 @@ P('Bellows Room', `
 ..H..H..H......H..H..H
 ..H..H..H......H..H..H
 `),
-P('Stair of Moulds', `
+P('Mould Store', `
 
 ..oo..H..........H..oo
 ..oo..H..........H..oo
@@ -1067,7 +1067,7 @@ P('Stair of Moulds', `
 ..oo..H..........H..oo
 ..oo..H..........H..oo
 `),
-P('Ash Nave', `
+P('Ash Hall', `
 
 ..HHHHH........HHHHH
 
@@ -1085,7 +1085,7 @@ P('Ash Nave', `
 ..HHHHH........HHHHH
 
 `),
-P('The Anvil Floor', `
+P('Forge Floor', `
 
 ....................
 ...oo...HH....HH...oo
@@ -1154,7 +1154,7 @@ P('Tongs', `
 ...H..............H
 ...HHHHHH....HHHHHH
 `),
-P('Chain Pulpit', `
+P('Crane Gantry', `
 
 ...x..x........x..x
 .......HHH..HHH
@@ -1188,7 +1188,7 @@ P('Quench Tanks', `
 ..ooooo..H....H..ooooo
 ..ooooo..H....H..ooooo
 `),
-P('Cinder Cross', `
+P('Cinder Yard', `
 
 ...HH....H....H....HH
 ...H.....H....H.....H
@@ -1245,7 +1245,7 @@ P('Cooling Racks', `
 
 // Boss floors: wide, with a little cover. Two for each biome's own boss.
 export const ARENAS = {
-trench: [P('The Breech Chapel', `
+trench: [P('Siege Battery', `
 
 ..#................#
 ..##..............##
@@ -1278,7 +1278,7 @@ trench: [P('The Breech Chapel', `
 ...WW..........WW
 .....................
 `)],
-rime: [P('The Swept Lake', `
+rime: [P('Swept Ice', `
 
 ..iiiiiiiiiiiiiiiiiiii
 ..iiiiiiiiiiiiiiiiiiii
@@ -1294,7 +1294,7 @@ rime: [P('The Swept Lake', `
 ..ii##iiiiiiiiiiii##ii
 ..iiiiiiiiiiiiiiiiiiii
 ..iiiiiiiiiiiiiiiiiiii
-`), P('Avalanche Run', `
+`), P('Long Slide', `
 
 .....................
 ...~~~..........~~~
@@ -1311,7 +1311,7 @@ rime: [P('The Swept Lake', `
 ...~~~..........~~~
 .....................
 `)],
-tide: [P('Under the Bell', `
+tide: [P('Harbour Mouth', `
 
 ..oo................oo
 ..o..................o
@@ -1327,7 +1327,7 @@ tide: [P('Under the Bell', `
 
 ..o..................o
 ..oo................oo
-`), P('The Drained Dock', `
+`), P('Drained Dock', `
 
 .....................
 ...ooo...........ooo
@@ -1344,7 +1344,7 @@ tide: [P('Under the Bell', `
 ...ooo...........ooo
 .....................
 `)],
-dune: [P('Bed of the Qasr', `
+dune: [P('Desert Fort', `
 
 ...................
 ...~~~.........WW
@@ -1377,7 +1377,7 @@ dune: [P('Bed of the Qasr', `
 ...##............##
 ....................
 `)],
-pyre: [P('The Regent\'s Hearth', `
+pyre: [P('Main Furnace', `
 
 ..HH..............HH
 ..H................H
@@ -1393,7 +1393,7 @@ pyre: [P('The Regent\'s Hearth', `
 
 ..H................H
 ..HH..............HH
-`), P('Court of Coals', `
+`), P('Coal Yard', `
 
 .....................
 ...HH............HH
@@ -1414,7 +1414,7 @@ pyre: [P('The Regent\'s Hearth', `
 
 // Small rooms without a fight. Anything of value is laid out around the middle, so that stays open.
 export const SPECIAL = {
-start: [P('The Landing', `
+start: [P('Assembly Area', `
 
 
 ...#................#
@@ -1430,7 +1430,7 @@ start: [P('The Landing', `
 ...#................#
 
 `)],
-cache: [P('The Lost Property', `
+cache: [P('Supply Dump', `
 
 ...HHHHHH....HHHHHH
 ...H..............H
@@ -1446,7 +1446,7 @@ cache: [P('The Lost Property', `
 ...H..x........x..H
 ...H..............H
 ...HHHHHH....HHHHHH
-`), P('Someone\'s Savings', `
+`), P('Fuel Store', `
 
 
 .....##........##
@@ -1462,7 +1462,7 @@ cache: [P('The Lost Property', `
 .....##........##
 
 `)],
-shop: [P('The Undertaker\'s Cart', `
+shop: [P('Supply Truck', `
 
 ..xx..............xx
 ..x................x
@@ -1478,7 +1478,7 @@ shop: [P('The Undertaker\'s Cart', `
 ..x................x
 ..xx..............xx
 `)],
-shrine: [P('The Bargain', `
+shrine: [P('Field Depot', `
 
 .....................
 ....H...H....H...H
@@ -1493,7 +1493,7 @@ shrine: [P('The Bargain', `
 .....................
 ....H...H....H...H
 `)],
-vault: [P('The Strongroom', `
+vault: [P('Ammunition Bunker', `
 
 ..HHHHHHHH....HHHHHHHH
 ..H..................H
@@ -1525,7 +1525,7 @@ H....................H
 HH..................HH
 HHH................HHH
 HHHHH............HHHHH
-HHHHHHHH......HHHHHHHH`), P('The Unmarked Cell', `
+HHHHHHHH......HHHHHHHH`), P('Unmarked Cellar', `
 ..HHHHHH......HHHHHH
 ..H................H
 ..H..xx........xx..H

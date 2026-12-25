@@ -1,11 +1,13 @@
 // Gravetread simulation. Pure JS: no DOM, no three. See dev/CONTRACT.md.
 import {
-  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE, RAM, LEVELS } from './const.js';
+  GRID_W, GRID_H, TICK, TANK_R, SHELL_R, MINE_R, BLAST_R, MINE_FUSE, MINE_ARM, FOES, WEAPONS, RELICS, TOP_ARMOR, MAX_SPARE, MAX_COPIES, SKILLS, FLAME_S, FLAME_BACK, HOUND, BEE, WIND_S, SPINDLE, RAM, LEVELS, CLASSES, BIOMES } from './const.js';
 import { PASSIVES } from './items.js';
 import { statsOf, statsFor, cleanLoadout, fanOf, mulberry, relic, take, copiesOf, ARMS_MOST, IDX, NO_RELICS } from './rogue.js';
 import { reveal } from './loot.js';
+import * as A from './armour.js';
 export { statsOf, fanOf };
 import { think } from './ai.js';
+import { muster } from './muster.js';
 
 export const MAX_SHELLS = 40, MAX_MINES = 20, MAX_FOES = 20;
 export const SNAP_LIMIT = 3400;
@@ -42,13 +44,15 @@ const WICK = WEAPONS.findIndex((w) => w.key === 'wicks'), REVENANT = WEAPONS.fin
 const HOUND_V = 5.2, HOUND_S = 7, HOUND_R = 0.9; // the Clockwork Hound: its pace, how long the spring lasts, its burst
 const STINGS = 3, STING_S = 6; // bee stings that make one hit, and how long a hull remembers them
 const WARD_ARC = 0.75, WARD_V = 3; // Warden: half the arc it covers, and its pace round the hull (rad/s) with one copy
+const SOUND = Object.freeze([0, 0, 0, 0, 0]); // nothing broken
+const HOLED_MERCY = 0.5;     // after a shell went in and the crew fights on
 const NONE = Object.freeze([]), IDLE = Object.freeze({ mx: 0, my: 0 });
 const E = 1e-7;
 const PI = Math.PI, TAU = PI * 2;
 
 // Hull turn and turret slew (rad/s) per foe kind.
-export const HULL_TURN = { m: 2.8, k: 2, l: 4.5, v: 1.4, w: 2.2, u: 2.4, a: 3, b: 4, c: 5, d: 6.5, e: 4, f: 2.3, g: 3, h: 5.5, i: 2.5, j: 8, y: 1.8, z: 3.5 };
-const SLEW = { m: 9, k: 1.2, l: 3.2, v: 1.1, w: 2, u: 2.2, a: 1.3, b: 1.9, c: 2.6, d: 2.6, e: 2.1, f: 2.2, g: 2.4, h: 3.2, i: 1.7, j: 8, y: 1.6, z: 3.4 };
+export const HULL_TURN = { m: 2.8, k: 2, l: 4.5, v: 1.4, w: 2.2, u: 2.4, a: 3, b: 4, c: 5, d: 6.5, e: 4, f: 2.3, g: 3, h: 5.5, i: 2.5, j: 8, y: 1.8, z: 3.5, n: 1, q: 1, r: 1, s: 1, t: 4.5 };
+const SLEW = { m: 9, k: 1.2, l: 3.2, v: 1.1, w: 2, u: 2.2, a: 1.3, b: 1.9, c: 2.6, d: 2.6, e: 2.1, f: 2.2, g: 2.4, h: 3.2, i: 1.7, j: 8, y: 1.6, z: 3.4, n: 2, q: 2.2, r: 1, s: 2, t: 3 };
 
 // ---------- small helpers ----------
 export function wrapAngle(a) {
@@ -90,6 +94,7 @@ function makeTank(g, id, k, slot, name, x, y, a) {
     stun: 0, slow: 0, slowT: 0, jam: 0, under: 0, heat: 0,
     cls: 0, w: 0, wg: 1, p: NONE, pg: NONE, relics: NO_RELICS, pairs: NONE, armor: 0, spare: 0, kills: 0,
     skill: 0, skillN: 0, act: 0, dir: 1, pas: NONE, wound: 0, ward: 0,
+    brk: [0, 0, 0, 0, 0], lost: 0, holed: 0, // js/armour.js: seconds until each module works again, bits of the crew that is out, shells that went in
   };
 }
 
@@ -107,7 +112,7 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
     t: 0, mission, w: GRID_W, h: GRID_H, tiles: new Array(GRID_W * GRID_H).fill('.'), tileRev: 0,
     tanks: [], shells: [], mines: [], lobs: [], marks: [], powder: [], embers: [], kindling: {}, burning: [], events: [], over: null, overT: 0, rng: mulberry(seed),
     nextId: 1, nextHatch: 0, crew: Math.max(1, Math.min(4, players.length)), haste: 1, push: 1, shroud: 0, hush: 0, hushCd: 0,
-    grace: mission.grace ?? OPEN_GRACE, ff, wits: hard.wits, loot: new Map(), spent: [], things: null, taken: [], got: {},
+    grace: mission.grace ?? OPEN_GRACE, ff, wits: hard.wits, army: BIOMES[mission.chapter]?.key ?? 'trench', loot: new Map(), spent: [], things: null, taken: [], got: {},
   };
   if (loot) { g.things = things; for (const l of loot) if (!spent.includes(l.i)) g.loot.set(l.i, l); }
   if (delve) Object.assign(g, { bank: delve.bank, doors: { ...delve.doors }, things: delve.things ?? [], got: delve.got ?? {}, shaft: delve.shaft ?? null, peace: !!delve.peace, visit: delve.visit ?? 1, exit: null, doorT: 0 });
@@ -154,6 +159,7 @@ export function createGame({ mission, players = [], skipFoes = [], seed = 1, del
     t.cd = g.grace + g.shroud + g.rng() * 0.8 - (f.k === 'm' ? RAM.early : 0);
     g.tanks.push(t);
   });
+  for (const t of [...g.tanks]) if (FOES[t.k]?.boss) muster(g, t);
   separate(g); // players that had to share a spawn, big hulls next to small ones
   if (g.doors) { for (const side in g.doors) paintDoor(g, side); if (g.peace) g.over = 'win'; }
   return g;
@@ -296,12 +302,22 @@ const doing = (t, cls) => t.act > 0 && t.k === 'p' && t.cls === cls;
 const dashOf = (t) => (t.act > 0 && t.k === 'p' ? SKILLS[t.cls]?.dash ?? 0 : 0);
 /** Out of reach of shells, fire and blasts: under the ground, or a Courier on the way. */
 const gone = (t) => t.under > 0.5 || doing(t, 2);
+/** Share of its pace that a hull has left: tracks, engine, driver. */
+const limp = (t) => { const b = t.brk ?? SOUND; return b[A.TRACK] > 0 ? 0 : (b[A.ENGINE] > 0 ? 0.45 : 1) * (t.lost >> A.DRIVER & 1 ? 0.8 : 1); };
+export const turnOf = (t) => ((t.brk ?? SOUND)[A.TRACK] > 0 ? 0 : statsOf(t).turn);
+/** The turret's share: its drive, the gunner. */
+const crank = (t) => ((t.brk ?? SOUND)[A.DRIVE] > 0 ? 0.4 : 1) * (t.lost >> A.GUNNER & 1 ? 0.75 : 1);
+/** rad/s of a player's turret. The Chained Reliquary weighs it down. */
+export const traverseOf = (t) => { const q = statsOf(t).slew; return (CLASSES[t.cls] ?? CLASSES[0]).traverse * (q ? Math.min(0.9, 0.4 + q * 0.05) : 1) * crank(t); };
+const gunOut = (t) => (t.brk ?? SOUND)[A.GUN] > 0;
+/** mm that a player's gun pierces; wound = how far a Slow Winch is wound. */
+export const penOf = (t, army, wound = 0) => { const d = statsOf(t), w = WEAPONS[t.w] ?? WEAPONS[0]; return (CLASSES[t.cls] ?? CLASSES[0]).pen * (w.pen ?? 1) * A.ageOf(army) * (1 + 0.12 * (d.heavy || 0)) * (d.wind ? 1 + 1.4 * wound : 1); };
 /** What moveTank should be given for a player right now. */
-export const speedOf = (t) => statsOf(t).speed * (1 - (t.slow || 0)) * (t.act > 0 ? SKILLS[t.cls]?.speed ?? 1 : 1);
+export const speedOf = (t) => statsOf(t).speed * limp(t) * (1 - (t.slow || 0)) * (t.act > 0 ? SKILLS[t.cls]?.speed ?? 1 : 1);
 /** Starts the tank's ability if a charge is ready. c = the step's input. Touches only the tank, so a guest may call it to predict. */
 export function useSkill(t, c = IDLE) {
   const st = statsOf(t), sk = SKILLS[t.cls];
-  if (!sk || !t.alive || t.act > 0 || t.under > 0 || t.stun > 0 || !(t.skillN > 0)) return false;
+  if (!sk || !t.alive || (sk.dash && t.brk?.[A.TRACK] > 0) || t.act > 0 || t.under > 0 || t.stun > 0 || !(t.skillN > 0)) return false;
   t.skillN--;
   if (!(t.skill > 0)) t.skill = st.skillCool;
   t.act = sk.time; t.dir = 1;
@@ -370,6 +386,7 @@ function separate(g) {
 // A shell is swept as a small axis-aligned box over the grid. The leading edges cross grid lines one at a time and only
 // newly entered cells are tested, so nothing tunnels and faces shared by two wall cells are never seen.
 let hitT = 0, hitX = false;
+const plate = { i: 0, nx: 0, ny: 0, in: false }; // the face of the tank that flyShell found first
 function nextHit(g, x, y, vx, vy, T) {
   const R = SHELL_R;
   const sx = vx > 1e-9 ? 1 : vx < -1e-9 ? -1 : 0, sy = vy > 1e-9 ? 1 : vy < -1e-9 ? -1 : 0;
@@ -469,7 +486,7 @@ export function canSee(g, x1, y1, x2, y2) {
  */
 export function addShell(g, tank, angle) {
   const p = tank.k === 'p', d = statsOf(tank);
-  if (!tank.alive || !d.shells || d.flame || d.lob || tank.stun > 0 || tank.jam > 0 || tank.under > 0.5) return null;
+  if (!tank.alive || !d.shells || d.flame || d.lob || tank.stun > 0 || tank.jam > 0 || gunOut(tank) || tank.under > 0.5) return null;
   if (g.shells.length >= (p ? MAX_SHELLS : MAX_SHELLS - 4)) return null;
   if (!p && g.t - tank.born < (tank.born ? FOE_GRACE : g.grace + g.shroud)) return null;
   const wound = d.wind ? clamp(tank.wound || 0, 0, 1) : 0, dud = p && d.dud > 0 && g.rng() < d.dud;
@@ -489,6 +506,7 @@ export function addShell(g, tank, angle) {
     if (nextHit(g, x, y, ca, sa, reach)) reach = hitT;
     const s = newShell(g, tank, x + ca * reach, y + sa * reach, a, v, d.bounces);
     s.free = spare || !!first;   // pellets after the first, and spare shells, do not count against the limit
+    s.pen = p ? penOf(tank, g.army, wound) : foePen(g, tank.k);
     if (p) {
       Object.assign(s, { w: tank.w, vol, life: d.life, burst: d.burst, pierce: d.pierce, casing: d.casing, dmg: d.dmg, heavy: d.heavy, through: d.through, hook: d.hook,
         split: d.split, seek: d.seek, cleft: d.seek > 0 && !!d.pair.vesper, home: d.home, toll: !!d.pair.tollhouse,
@@ -526,8 +544,10 @@ function spend(t, st) {
   if (t.spare > 0) { t.spare--; return true; }
   return null;
 }
+const foePen = (g, k) => A.plateOf({ k }, g.army).pen || 100;
 function newShell(g, tank, x, y, a, v, b) {
   const s = {
+    pen: tank.k === 'p' ? penOf(tank, g.army) : foePen(g, tank.k),
     id: g.nextId++, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, owner: tank.id, b, k: tank.k, w: 0, dmg: 1,
     age: 0, left: false, turned: false, dead: false, free: true, px: x, py: y,
   };
@@ -618,11 +638,11 @@ function flyShell(g, s, dt) {
     for (const t of g.tanks) {
       if (!t.alive || gone(t) || s.past?.includes(t.id) || spared(g, t.id, s.owner)) continue;
       if (t.id === s.owner && (!s.left || s.seek || s.slide || s.ret || s.panes)) continue; // candles never harm whoever lit them
-      const rad = t.r + SHELL_R;
-      const at = sweep(s.x, s.y, s.vx, s.vy, wallT, t.x, t.y, rad);
+      if (sweep(s.x, s.y, s.vx, s.vy, wallT, t.x, t.y, t.r * 1.5) < 0) continue; // nowhere near
+      const at = A.boxHit(t, s.x, s.y, s.vx, s.vy, wallT);
       if (at < 0 || at > first || (at === first && tank)) continue;
-      if (t.id === s.off && (s.x + s.vx * at - t.x) * s.vx + (s.y + s.vy * at - t.y) * s.vy >= 0) continue; // leaving the plate it has just struck
-      first = at; tank = t;
+      if (t.id === s.off && A.face.in) continue; // leaving the plate it has just struck
+      first = at; tank = t; Object.assign(plate, A.face);
     }
     for (const m of g.mines) {
       if (m.dead || (m.owner === s.owner && !s.left)) continue;
@@ -640,13 +660,12 @@ function flyShell(g, s, dt) {
       if (s.burst) return endShell(g, s, false);
       const sh = tank.plate > 0 && !s.through && FOES[tank.k].shield;
       if (sh) {
-        let nx = s.x - tank.x, ny = s.y - tank.y;
-        const d = Math.hypot(nx, ny) || 1; nx /= d; ny /= d;
-        const vn = s.vx * nx + s.vy * ny;
-        if (vn < 0 && Math.abs(wrapAngle(Math.atan2(ny, nx) - tank.a)) < sh) {
-          s.vx -= 2 * vn * nx; s.vy -= 2 * vn * ny; s.left = s.turned = true; s.off = tank.id;
+        const { nx, ny } = plate, vn = s.vx * nx + s.vy * ny;
+        if (vn < 0 && Math.abs(wrapAngle(Math.atan2(s.y - tank.y, s.x - tank.x) - tank.a)) < sh) {
+          const from = Math.atan2(s.vy, s.vx); s.vx -= 2 * vn * nx; s.vy -= 2 * vn * ny; s.left = s.turned = true; s.off = tank.id;
           if (isP(s.owner)) { tank.plate = Math.max(0, tank.plate - 1 - (s.heavy || 0)); tank.stag = STAGGER; }
           g.events.push({ e: 'clang', x: s.x, y: s.y, a: Math.atan2(s.vy, s.vx), plate: tank.plate });
+          tell(g, tank, s, { out: A.OUT.ricochet, turret: false, face: 0, mm: 999, mods: 0 }, from);
           continue;
         }
       }
@@ -655,7 +674,9 @@ function flyShell(g, s, dt) {
       if (foe && s.vol) s.vol.hit = true;
       if (foe && s.hook) { catchFoe(g, tank, s); return endShell(g, s, false); }
       if (harms && !own && s.sting) { sting(g, tank, s); return endShell(g, s, true); }
-      const did = harms && hurt(g, tank, (s.dmg || 1) + (tank.maxHp > 1 ? s.heavy || 0 : 0), s.owner, s.turned);
+      const did = harms && hits(g, tank, s, plate);
+      if (did === 'glance') continue;
+      if (did === 'stopped') return endShell(g, s, true);
       if (harms && !own && s.through) { (s.past ??= []).push(tank.id); continue; }
       endShell(g, s, !did);
       return;
@@ -680,7 +701,7 @@ function flyShell(g, s, dt) {
   if (!s.left) {
     let o = null;
     for (const t of g.tanks) if (t.id === s.owner) { o = t; break; }
-    if (!o || Math.hypot(s.x - o.x, s.y - o.y) > o.r + SHELL_R + 0.02) s.left = true;
+    if (!o || Math.hypot(s.x - o.x, s.y - o.y) > o.r * 1.5) s.left = true;
   }
 }
 
@@ -788,7 +809,7 @@ function turnedAway(g, t, s) {
 /** Gaff: light foes are reeled in and break at the end of the chain, heavy ones are wounded and stunned. */
 function catchFoe(g, t, s) {
   const o = g.tanks.find((q) => q.id === s.owner), light = t.maxHp === 1 && FOES[t.k].speed > 0.6;
-  if (!light || !o?.alive) { if (hurt(g, t, s.dmg + (t.maxHp > 1 ? s.heavy : 0), s.owner, s.turned)) stun(g, t, 1.2); return; }
+  if (!light || !o?.alive) { if (hits(g, t, s, plate) === true) stun(g, t, 1.2); return; }
   t.hook = { by: o.id, t: HOOK_S }; t.stun = Math.max(t.stun, HOOK_S + 0.1);
   g.events.push({ e: 'pull', x: t.x, y: t.y, x2: o.x, y2: o.y, id: t.id });
 }
@@ -832,6 +853,62 @@ function clashShells(g, dt) {
   }
 }
 
+// ---------- armour ----------
+const CLEAR = [0, 1, 2, 3, 4];
+/** Tells everybody how a shell met a plate (js/hitcam.js draws it). a = its way in, a2 and a3 = hull and turret at that moment, c = outcome, face, turret, kill; i = what it broke. */
+function tell(g, t, s, r, a = Math.atan2(s.vy, s.vx)) {
+  g.events.push({ e: 'strike', x: s.x, y: s.y, a, a2: t.a, a3: t.ta, id: t.id, k: t.k, by: s.owner, c: r.out + r.face * 4 + (r.turret ? 16 : 0) + (r.kill ? 32 : 0), i: r.mods, mm: r.mm, pen: Math.round(Math.min(999, s.pen)) });
+}
+/**
+ * A shell strikes a hull that it may harm. True: it went in (or a loose plate took it), false: nothing can happen to that tank now,
+ * 'glance': it flies on another way, 'stopped': the plate held.
+ */
+function hits(g, t, s, f) {
+  if (!vulnerable(g, t)) return false;
+  s.pen ??= s.k === 'p' ? CLASSES[0].pen * A.ageOf(g.army) : foePen(g, s.k);
+  const v = Math.hypot(s.vx, s.vy) || 1, dx = s.vx / v, dy = s.vy / v, boss = !!FOES[t.k]?.boss, [high, luck] = A.rolls(s.id, A.idNo(t.id));
+  const r = A.strike(A.plateOf(t, g.army), t, { x: s.x - t.x, y: s.y - t.y }, dx, dy, f, s.pen, high, luck);
+  if (r.out === A.OUT.ricochet) {
+    const a = Math.atan2(s.vy, s.vx), vn = s.vx * f.nx + s.vy * f.ny; s.vx -= 2 * vn * f.nx; s.vy -= 2 * vn * f.ny; s.left = s.turned = true; s.off = t.id; s.nx = s.ny = 0;
+    g.events.push({ e: 'clang', x: s.x, y: s.y, a: Math.atan2(s.vy, s.vx), plate: 3 }); tell(g, t, s, r, a);
+    return 'glance';
+  }
+  if (r.out === A.OUT.stop) { if (!boss) maim(g, t, r.mods, s.owner); tell(g, t, s, r); return 'stopped'; }
+  if (t.k === 'p') {
+    const lost = A.crewLost(t.lost | r.mods);
+    r.kill = !!(r.mods & 1 << A.AMMO) || lost > 2;
+    if (t.armor > 0) { r.out = A.OUT.plate; r.mods = 0; r.kill = false; }
+  } else {
+    r.kill = r.soft || s.dmg > 1 || t.holed > 0 || !!(r.mods & 1 << A.AMMO) || A.crewLost(t.lost | r.mods) > 1;
+    if (t.maxHp > 1) { const dmg = (s.dmg || 1) + (s.heavy || 0); r.kill = t.hp <= dmg; tell(g, t, s, r); if (boss && r.mods & 1 << A.ENGINE) slow(t, 0.3, 1.5); return hurt(g, t, dmg, s.owner, s.turned); }
+  }
+  tell(g, t, s, r);
+  if (r.kill || r.out === A.OUT.plate) return hurt(g, t, s.dmg || 1, s.owner, s.turned);
+  t.holed++;
+  if (t.k === 'p') { t.mercy = HOLED_MERCY; t.calm = 0; t.hits++; }
+  maim(g, t, r.mods, s.owner);
+  g.events.push({ e: 'hit', x: t.x, y: t.y, id: t.id, k: t.k, hp: t.hp });
+  return true;
+}
+/** Breaks what `mods` names. An engine that is hit burns in a foe, a player's crew is quicker with the extinguisher. */
+function maim(g, t, mods, by) {
+  const p = t.k === 'p', secs = p ? A.REPAIR : A.FOE_REPAIR;
+  t.lost |= mods & A.CREW_BITS; t.ail = true;
+  for (const b of CLEAR) if (mods & 1 << b || (b === A.FIRE && !p && mods & 1)) { if (b !== A.FIRE || !(t.brk[b] > 0)) t.brk[b] = secs[b]; if (b === A.FIRE) t.litBy = by; }
+}
+/** The crew at work: everything that is broken comes back in its time. A fire ends a foe; in a crew's tank it costs one more of them at the most, and never the last two. */
+function mend(g, t, dt) {
+  t.ail = false; for (const v of t.brk) if (v > 0) t.ail = true;
+  for (const b of CLEAR) {
+    if (!(t.brk[b] > 0)) continue;
+    if ((t.brk[b] -= dt) > 0) continue;
+    t.brk[b] = 0;
+    if (b !== A.FIRE) continue;
+    if (t.k !== 'p') { t.mercy = 0; hurt(g, t, 99, t.litBy); return; }
+    if (A.crewLost(t.lost) < 2) for (const c of [A.LOADER, A.DRIVER, A.GUNNER]) if (!(t.lost & 1 << c)) { t.lost |= 1 << c; break; }
+  }
+}
+
 // ---------- damage ----------
 let caught = 0; // > 0 while a blast deals its damage
 /** The Brander's powder goes off where it dies: at once when shot or on impact, a moment later when another blast lit it. */
@@ -849,8 +926,9 @@ function tickPowder(g, dt) {
 const spared = (g, a, b) => g.ff === false && a !== b && isP(a) && isP(b);
 /** May what `by` fired harm `id`? The other side always; with full friendly fire anyone but the one who fired. */
 const against = (g, by, id) => isP(by) !== isP(id) || (g.ff === 'full' && by !== id);
+const vulnerable = (g, t) => t.alive && !(t.mercy > 0) && !gone(t) && !(t.k === 'p' && g.over === 'win');
 function hurt(g, t, dmg, by, banked = false) {
-  if (!t.alive || t.mercy > 0 || gone(t) || (t.k === 'p' && g.over === 'win')) return false;
+  if (!vulnerable(g, t)) return false;
   if (t.k === 'p') { t.calm = 0; t.hits++; }
   if (t.armor > 0 || cheatDeath(g, t)) {
     if (t.armor > 0) t.armor--;
@@ -981,7 +1059,7 @@ export function mark(g, x, y, r, t) {
   g.marks.push({ x, y, r, t });
   g.events.push({ e: 'mark', x, y, r, t });
 }
-const silenced = (g, id) => { const o = g.tanks.find((t) => t.id === id); return !!o && (!o.alive || o.stun > 0 || o.jam > 0); };
+const silenced = (g, id) => { const o = g.tanks.find((t) => t.id === id); return !!o && (!o.alive || o.stun > 0 || o.jam > 0 || gunOut(o)); };
 /**
  * An arcing bomb: flies over walls from (x,y) and blows at (x2,y2) after t seconds. dmg 1 spares the owner's side, 2 nobody.
  * A foe's bomb marks its target by itself. Returns null when the owner cannot shoot.
@@ -1141,7 +1219,7 @@ function tickMines(g, dt) {
 // ---------- a player's step ----------
 /** How fast a player's gun cools, 1 = as statsOf says. */
 function pace(g, t, st) {
-  let q = (t.armor > 0 ? 1 : st.bare) * (t.rest > 1 ? 1 + st.rest : 1) * (g.bank && st.ledger ? 1 + Math.min(st.ledger, g.bank.scrap / 200) : 1);
+  let q = (t.lost >> A.LOADER & 1 ? 0.7 : 1) * (t.armor > 0 ? 1 : st.bare) * (t.rest > 1 ? 1 + st.rest : 1) * (g.bank && st.ledger ? 1 + Math.min(st.ledger, g.bank.scrap / 200) : 1);
   if (t.cls === 2 && Math.hypot(t.vx, t.vy) > st.speed * 0.85) q *= 1.3;
   let twice = false, lit = false, beat = 0;
   for (const o of g.tanks) {
@@ -1162,18 +1240,18 @@ function stepPlayer(g, t, c, dt) {
     if (t.cls === 3) { addMine(g, t, { free: true }); g.events.push({ e: 'burrow', x: t.x, y: t.y, k: 'p', id: t.id }); }
   }
   if (doing(t, 1)) plough(g, t);
-  moveTank(g, t, c.mx, c.my, speedOf(t), st.turn, dt);
+  moveTank(g, t, c.mx, c.my, speedOf(t), turnOf(t), dt);
   if (doing(t, 1)) plough(g, t);
   const deep = t.under > 0.5;
   tickSkill(t, dt);
   t.rest = Math.hypot(t.vx, t.vy) < 0.3 ? t.rest + dt : 0;
   if (st.trail && t.act > 0 && !(g.t < t.emberAt)) { t.emberAt = g.t + (t.cls === 0 || t.cls === 3 ? 0.18 : 0.05); ember(g, t, t.x, t.y, st.trail, st.hot); }
   if (deep && t.under <= 0.5) g.events.push({ e: 'surface', x: t.x, y: t.y, k: 'p', id: t.id });
-  if (Number.isFinite(c.aim)) t.ta = st.slew ? turnToward(t.ta, c.aim, st.slew * dt) : wrapAngle(c.aim);
+  if (Number.isFinite(c.aim)) t.ta = turnToward(t.ta, c.aim, traverseOf(t) * dt);
   const free = !gone(t);
-  if (st.flame) hose(g, t, st, free && !!c.fire, dt, q);
-  else if (st.wind) winding(g, t, st, free && !!c.fire, dt * q);
-  else if (c.fire && t.cd <= 0 && free) { if (st.lob) throwBomb(g, t, st, c.aimDist); else addShell(g, t, t.ta); }
+  if (st.flame) hose(g, t, st, free && !gunOut(t) && !!c.fire, dt, q);
+  else if (st.wind) winding(g, t, st, free && !gunOut(t) && !!c.fire, dt * q);
+  else if (c.fire && t.cd <= 0 && free && !gunOut(t)) { if (st.lob) throwBomb(g, t, st, c.aimDist); else addShell(g, t, t.ta); }
   if (c.mine && free) { if (st.remote && t.minesOut >= st.mines) setOff(g, t); else addMine(g, t); }
   if (free) { tickArms(g, t, st, dt); nervous(g, t, st); }
   if (st.poachR) for (const m of g.mines) { // Poacher's Spade
@@ -1399,6 +1477,7 @@ export function step(g, inputs = {}, dt = TICK) {
     if (t.mineCd > 0) t.mineCd -= dt;
     if (t.slowT > 0) t.slowT -= dt; else t.slow = 0;
     if (t.heat > 0 && g.t - t.hotAt > 0.2) t.heat = Math.max(0, t.heat - dt * 0.5);
+    if (t.ail) { mend(g, t, t.k === 'p' ? dt : late); if (!t.alive) continue; }
     if (t.k === 'p') { stepPlayer(g, t, inputs[t.slot] ?? IDLE, dt); continue; }
     const d = FOES[t.k];
     if (d.cloak) {
@@ -1412,9 +1491,9 @@ export function step(g, inputs = {}, dt = TICK) {
     const c = think(g, t, late);
     if (!c || !t.alive) continue;
     // A mind may ask for more than its hull's own pace: c.speed and c.turn multiply (a charge, for one).
-    moveTank(g, t, c.mx, c.my, d.speed * (c.speed ?? 1) * (1 - t.slow), (c.turn ?? 1) * (t.plate > 0 && t.ai.facing ? PLATE_TURN : HULL_TURN[t.k]), late);
+    moveTank(g, t, c.mx, c.my, d.speed * limp(t) * (c.speed ?? 1) * (1 - t.slow), (t.brk[A.TRACK] > 0 ? 0 : c.turn ?? 1) * (t.plate > 0 && t.ai.facing ? PLATE_TURN : HULL_TURN[t.k]), late);
     if (Number.isFinite(c.aim)) {
-      t.ta = turnToward(t.ta, c.aim, SLEW[t.k] * late);
+      t.ta = turnToward(t.ta, c.aim, SLEW[t.k] * crank(t) * late);
       // The barrel has to arrive first: what the player sees is where the shell goes.
       if (c.fire && t.cd <= 0 && Math.abs(wrapAngle(c.aim - t.ta)) < 0.12) addShell(g, t, t.ta);
     } else if (c.fire && t.cd <= 0) addShell(g, t, t.ta);
@@ -1684,10 +1763,10 @@ const EV = [ // order is the wire format; 'k:n' = field k written with codec n
   ['flame', 'x', 'y', 'a', 'r', 'k', 'id'], ['lob', 'x', 'y', 'x2:x', 'y2:y', 't', 'k'], ['pull', 'x', 'y', 'x2:x', 'y2:y', 'id'],
   ['crack', 'x', 'y', 'k', 'id'], ['charge', 'x', 'y', 'k', 'id'], ['burrow', 'x', 'y', 'k', 'id'], ['surface', 'x', 'y', 'k', 'id'],
   ['pick', 'x', 'y', 'kind', 'i', 'slot'], ['spent', 'id', 'slot', 'i'], ['door', 'x', 'y', 'i'], ['canary', 'x', 'y', 'slot'], ['kindle', 'x', 'y', 'i'], ['lift', 'x', 'y', 'slot', 'i'],
-  ['fuse', 'x', 'y', 't', 'k', 'id'],
+  ['fuse', 'x', 'y', 't', 'k', 'id'], ['strike', 'x', 'y', 'a', 'a2:a', 'a3:a', 'id', 'k', 'by', 'c:n', 'i', 'mm:i', 'pen:i'],
 ].map(([e, ...fields]) => [e, ...fields.map((f) => { const [name, codec = name] = f.split(':'); return [name, ...F[codec]]; })]);
 const EVI = new Map(EV.map((f, i) => [f[0], i]));
-const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'flame', 'pull', 'crack', 'kindle']);
+const COSMETIC = new Set(['beep', 'fizzle', 'bounce', 'fire', 'clang', 'hatch', 'mine', 'toll', 'pas', 'flame', 'pull', 'crack', 'kindle', 'strike']);
 
 /** At most 16 code points, no control characters or broken surrogates. */
 function cleanName(s) {
@@ -1751,6 +1830,8 @@ export function packSnap(g, evs = [], seq = 0) {
     put(t.cloak * W1, 1); put(t.cd * 15, 1); put(t.shellsOut, 1); put(t.minesOut, 1);
     put(clamp(t.armor | 0, 0, 7) * 8 + (t.k === 'p' ? (t.silent ? 1 : 0) + Math.floor(clamp(t.wound || 0, 0, 1) * 3 + 0.01) * 2 : clamp(t.plate | 0, 0, 7)), 1);
     put(t.stun * 20, 1); put(Math.round(clamp(t.under, 0, 1) * 7) * 8 + Math.ceil(clamp(t.slow, 0, 0.8) * 8), 1);
+    put(t.brk.reduce((n, v, b) => n + (v > 0 ? 1 << b : 0), 0), 1);
+    if (t.k === 'p') { put(t.lost >> A.DRIVER, 1); for (const v of t.brk) if (v > 0) put(v * 9, 1); }
     if (t.k === 'p') { // the whole loadout: guests work out the same numbers with statsOf
       put((t.cls | 0) * 16 + (t.wg || 1), 1); put(t.w | 0, 1); put(t.spare, 1); put(((t.ward % TAU + TAU) % TAU) / TAU * 63, 1);
       for (let i = 0; i < ARMS_MOST; i++) { put(t.p[i] === undefined ? 0 : (t.p[i] + 1) * 4 + t.pg[i], 1); put(t.pas[i] * W1, 1); }
@@ -1828,6 +1909,8 @@ export function unpackSnap(v, prev = null) {
       t.cloak = get(1) / W1; t.cd = get(1) / 15; t.shellsOut = get(1); t.minesOut = get(1); t.ai = {};
       const guard = get(1); t.armor = Math.min(TOP_ARMOR, guard >> 3); t.plate = k === 'p' ? 0 : Math.min(3, guard & 7); t.silent = k === 'p' && !!(guard & 1); t.wound = k === 'p' ? ((guard >> 1) & 3) / 3 : 0;
       t.stun = get(1) / 20; const low = get(1); t.under = (low >> 3) / 7; t.slow = Math.min(0.8, (low & 7) / 8);
+      const hurtBits = get(1); t.brk = [0, 0, 0, 0, 0]; t.lost = 0;
+      if (k === 'p') t.lost = (get(1) & 15) << A.DRIVER; for (const b of CLEAR) if (hurtBits & 1 << b) t.brk[b] = k === 'p' ? get(1) / 9 : 1;
       t.cls = t.w = t.spare = t.skill = t.skillN = t.act = t.ward = 0; t.wg = 1; t.relics = NO_RELICS; t.p = t.pg = t.pairs = t.pas = NONE;
       if (k === 'p') {
         const hull = get(1), w = get(1), p = [], pg = [], pas = [], r = [];

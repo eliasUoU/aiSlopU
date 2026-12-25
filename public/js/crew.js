@@ -1,46 +1,58 @@
 // The people in the tanks: a pool of at most eight small figures who climb out of a killed hull and get as far as they get: always away from the crew's nearest hull.
 // A man is .45 cells tall beside a hull of .9: half as large again as true scale, so that he can be seen. Lengths inside a figure are written for one 1.5 times that size and scaled by K; places on the floor are in cells.
-// Purely for the eye: no rule, no shell and no network message knows about them. Three instanced meshes (coats, limbs, headgear) and no allocation while they move.
+// Purely for the eye: no rule, no shell and no network message knows about them. Instanced meshes (tunics, limbs, one for each kind of headgear) and no allocation while they move.
 import * as THREE from 'three';
 import { PI, TAU, sin, cos, abs, min, max, hypot, lerp, clamp, mixHex, box, prism, ball, dome, cyl, Kit, wornIron } from './kit.js';
 import { GRID_W, GRID_H, LIVERY } from './const.js';
 
 const MAX = 8, LIMBS = 5, K = .675, SIZE = 1.36 * K, FAT = 1.5, BODY = .1, HEDGE = '#HxWDC', ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-/** coat and headgear per army (third entry 1: a spiked helmet with a neck cloth): cloth, leather and lamp-black in the army's own mix. Nobody's real uniform. */
-export const WEAR = { trench: [0xb4bc94, 0x4a4e42], rime: [0x9c7f5c, 0x54402e], tide: [0x86b4c6, 0xd8cca4], dune: [0xe6dcc4, 0x2c6446, 1], pyre: [0xc47a4c, 0x3a3432] };
-export const wearOf = (faction, slot = -1) => slot >= 0 ? [mixHex(LIVERY[slot & 3].main, 0x8a8070, .42), 0x3a342c] : WEAR[faction] || WEAR.trench;
+/** Field dress per army: tunic, trousers, headgear and its shape (an index into CAPS). No badges, no marks of rank. */
+export const WEAR = {
+  trench: [0x6d7466, 0x5a6058, 0x464b43, 1], // field grey, steel helmet
+  rime: [0x7d7048, 0x59502f, 0x24221e, 2],   // khaki tunic, padded black tank helmet
+  tide: [0x86774a, 0x756840, 0x5d5332, 0],   // khaki drill, round helmet
+  dune: [0xb9a578, 0x9c8a62, 0xd8cdb0, 3],   // sand cloth, headcloth
+  pyre: [0x74785c, 0x5f644c, 0x54583f, 4],   // grey-green, domed helmet with a leather neck flap
+};
+export const wearOf = (faction, slot = -1) => slot >= 0 ? [mixHex(LIVERY[slot & 3].main, 0x6f6a4c, .72), 0x55503a, 0x4d4d38, 0] : WEAR[faction] || WEAR.trench; // the crew itself: olive drab with a touch of its own colour
+/** Headgear, origin at the brim, in one colour: round helmet; steel helmet with its deep neck guard; padded tank helmet; headcloth; helmet with neck flap. js/deaths.js uses them too. */
+export const CAPS = [
+  (k, c, F) => { k.add(dome(.066, 9, 4), c, { ...F, s: [1.06, .95, 1] }); k.add(cyl(.078, .066, .012, 10), c, { ...F, p: [0, -.004, 0] }); },
+  (k, c, F) => { k.add(dome(.066, 10, 4), c, { ...F, s: [1.1, .98, 1.02] }); k.add(prism([[.088, -.034], [.088, .034], [.03, .07], [-.05, .08], [-.092, .05], [-.092, -.05], [-.05, -.08], [.03, -.07]], .034, { c: .004, tx: .8, tz: .84 }), c, { ...F, p: [-.004, -.03, 0] }); },
+  (k, c, F) => { k.add(dome(.064, 9, 4), c, { ...F, s: [1.05, 1.02, 1] }); for (const z of [-.036, 0, .036]) k.add(box(.12, .02, .016, { c: .006 }), c, { ...F, p: [-.004, .056 - abs(z) * .35, z] }); for (const s of [-1, 1]) k.add(box(.055, .062, .02, { c: .007 }), c, { ...F, p: [-.004, -.026, s * .06] }); },
+  (k, c, F) => { k.add(dome(.068, 8, 3), c, { ...F, s: [1.06, .92, 1.04] }); k.add(prism([[-.09, -.062], [-.02, -.078], [-.02, .078], [-.09, .062]], .11, { c: .006, tx: .8, tz: .8 }), c, { ...F, p: [0, -.115, 0] }); k.add(cyl(.073, .073, .014, 9), 0x2c2620, { ...F, p: [0, .012, 0] }); },
+  (k, c, F) => { k.add(dome(.066, 9, 4), c, { ...F, s: [1.08, 1.02, 1] }); k.add(cyl(.074, .068, .01, 10), c, { ...F, p: [0, -.003, 0] }); k.add(prism([[-.084, -.05], [-.05, -.07], [-.05, .07], [-.084, .05]], .07, { c: .005 }), 0x5a4632, { ...F, p: [0, -.075, 0] }); },
+];
 let blood = true;
 /** Off: nobody bleeds, and nobody is run over or shot; they jump aside. */
 export const setBlood = b => { blood = !!b; };
 const SKIN = 0xb08a6c, HOT = new THREE.Color(1, .42, .12), CHAR = new THREE.Color(.05, .042, .036);
 
 function geos() {
-  const F = { ao: false }, W = 0xe4e0d8, t = new Kit(0), l = new Kit(0), h = new Kit(0); // white: the colour comes with the instance
+  const F = { ao: false }, W = 0xe4e0d8, t = new Kit(0), l = new Kit(0); // white: the colour comes with the instance
   t.add(prism([[-.052, -.07], [.052, -.07], [.058, .07], [-.052, .07]], .18, { c: .016, tx: .9, tz: 1.2 }), W, F); // origin at the belt, up +Y, front +X
   t.add(box(.118, .022, .15, { c: .006 }), 0x3a322a, { ...F, p: [0, .004, 0] }); t.add(prism([[-.06, -.08], [.06, -.08], [.06, .08], [-.06, .08]], .1, { c: .008, tx: .86, tz: .86 }), 0xc4bfb4, { ...F, p: [0, -.095, 0] });
   t.add(box(.02, .15, .024, { c: .004 }), 0x4a4036, { ...F, p: [.056, .02, .03], r: [.35, 0, 0] });
   l.add(cyl(.034, .024, .8, 5), W, F); l.add(ball(.034, 5, 4), W, F); l.add(ball(.036, 5, 4), 0x6a5a4a, { ...F, p: [0, .88, 0], s: [1, 3.4, 1] }); // one unit long from the joint; stretched to the limb
-  h.add(dome(.066, 8, 3), W, { ...F, s: [1.05, .95, 1] }); h.add(cyl(.082, .064, .014, 8), 0xa8a298, { ...F, p: [0, -.004, 0] });
-  const v = new Kit(0); v.add(dome(.066, 8, 3), 0xaeb4ac, { ...F, s: [1.05, 1.15, 1] }); v.add(cyl(.012, .003, .07, 5), 0xc9a45a, { ...F, p: [0, .07, 0] }); v.add(cyl(.074, .07, .016, 8), 0xc9a45a, { ...F, p: [0, -.004, 0] }); v.add(prism([[-.085, -.06], [-.03, -.074], [-.03, .074], [-.085, .06]], .11, { c: .006, tx: .8, tz: .8 }), W, { ...F, p: [0, -.115, 0] }); // spiked cap, cloth down the neck in the army's colour
-  return [t, l, h, v].map(k => { const g = k.build(); g.deleteAttribute('glow'); return g; });
+  return [t, l, ...CAPS.map(f => { const k = new Kit(0); f(k, W, F); return k; })].map(k => { const g = k.build(); g.deleteAttribute('glow'); return g; });
 }
 function cloth() { // `fade` per figure: he goes grain by grain into the dark
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: wornIron(), roughness: .95, metalness: 0 }); m.defines = { ...m.defines, GT_HULL: '' };
   m.onBeforeCompile = s => { s.vertexShader = 'attribute float fade; varying float vFade;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFade = fade;');
     s.fragmentShader = 'varying float vFade;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) < vFade) discard;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n float rim = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 2.5); totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.05, .042, .032)) * rim * 2.4 + diffuseColor.rgb * .95;'); };
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n float rim = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 2.5); totalEmissiveRadiance += (diffuseColor.rgb * .5 + vec3(.05, .042, .032)) * rim * 2.4 + diffuseColor.rgb * .4;'); };
   m.customProgramCacheKey = () => 'gravetread-crew'; return m;
 }
 
 /* roles: run, torch (on fire), choke (out of the smoke on hands and knees), drag (a wounded man pulls himself along), blind, back (gets away, turns round for his mate), mate (lies where he fell until he is fetched), hands (only his hands get out).
    fate of a runner: 0 gets away, 1 stumbles and gets up, 2 falls and stays. */
 export function createCrew(scene) {
-  const [gT, gL, gH, gV] = geos(), mat = cloth(), mk = (g, n) => { const m = new THREE.InstancedMesh(g, mat, n); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const [gT, gL, ...gH] = geos(), mat = cloth(), mk = (g, n) => { const m = new THREE.InstancedMesh(g, mat, n); m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); g.setAttribute('fade', m.fade); m.instanceColor.setUsage(THREE.DynamicDrawUsage); m.fade.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; };
-  const coats = mk(gT, MAX), limbs = mk(gL, MAX * LIMBS), hats = mk(gH, MAX), helms = mk(gV, MAX);
-  const men = Array.from({ length: MAX }, (_, id) => ({ id, on: false, coat: new THREE.Color(), hat: new THREE.Color(), skin: new THREE.Color(), mate: null }));
+  const coats = mk(gT, MAX), limbs = mk(gL, MAX * LIMBS), hats = gH.map(g => mk(g, MAX)), worn = hats.map(() => 0);
+  const men = Array.from({ length: MAX }, (_, id) => ({ id, on: false, coat: new THREE.Color(), hat: new THREE.Color(), skin: new THREE.Color(), legs: new THREE.Color(), cap: 0, mate: null }));
   const F = new THREE.Vector3(), U = new THREE.Vector3(), S = new THREE.Vector3(), P = new THREE.Vector3(), D = new THREE.Vector3(), X = new THREE.Vector3(), Z = new THREE.Vector3(), c = new THREE.Color();
-  let nT = 0, nL = 0, nH = 0, nV = 0, limit = MAX, alive = 0, open = () => true, tile = () => '.', hulls = [], wrecks = [];
+  let nT = 0, nL = 0, limit = MAX, alive = 0, open = () => true, tile = () => '.', hulls = [], wrecks = [];
 
   const at = (x, y) => x > .2 && y > .2 && x < GRID_W - .2 && y < GRID_H - .2 && open(x, y), clear = (x, y) => at(x - BODY, y - BODY) && at(x + BODY, y - BODY) && at(x - BODY, y + BODY) && at(x + BODY, y + BODY);
   const hedge = (x, y) => x < .3 || y < .3 || x > GRID_W - .3 || y > GRID_H - .3 || HEDGE.includes(tile(x, y)); // high enough to hide a man
@@ -61,7 +73,7 @@ export function createCrew(scene) {
   function spawn(x, y, h, o) {
     if (alive >= limit) return null; let m = null; for (const q of men) if (!q.on) { m = q; break; } if (!m) return null;
     Object.assign(m, { on: true, role: o.role, t: 0, wait: o.wait || 0, st: 'wait', s: 0, x, y, h: h - .4 * K, top: h, topOf: o.top || null, friend: !!o.friend, ox: x, oy: y, dir: o.dir || 0, fate: o.fate || 0, r: Math.random(), ax: o.away ? o.away.x : NaN, ay: o.away ? o.away.y : NaN, reach: o.reach || .62, calm: !!o.calm, mate: o.mate || null, owner: o.owner || null,
-      gait: Math.random() * 6, burn: 0, char: 0, fade: 0, tick: 0, blocked: 0, pull: 0, running: false, kneel: 0, lx: NaN, ly: 0, think: 0, fetched: false, want: 0, cower: false, peep: 0, kx: 0, ky: 0, hop: 0, squash: 1, flat: false, side: Math.random() < .5 ? 1 : -1 }); rest(m); m.coat.setHex(o.wear[0]); m.hat.setHex(o.wear[1]); m.helm = !!o.wear[2]; m.skin.setHex(SKIN); alive++; return m;
+      gait: Math.random() * 6, burn: 0, char: 0, fade: 0, tick: 0, blocked: 0, pull: 0, running: false, kneel: 0, lx: NaN, ly: 0, think: 0, fetched: false, want: 0, cower: false, peep: 0, kx: 0, ky: 0, hop: 0, squash: 1, flat: false, side: Math.random() < .5 ? 1 : -1 }); rest(m); m.coat.setHex(o.wear[0]); m.legs.setHex(o.wear[1]); m.hat.setHex(o.wear[2] ?? o.wear[1]); m.cap = o.wear[3] | 0; m.skin.setHex(SKIN); alive++; return m;
   }
 
   function live(m, dt, fx) {
@@ -144,7 +156,7 @@ export function createCrew(scene) {
   function off(m) { if (!m.on) return; m.on = false; alive--; part(m); m.owner = m.topOf = null; m.running = false; }
 
   /* ---- drawing: every part is one matrix, written straight into the buffers ---- */
-  let SQ = 1; const setCol = (mesh, i, col, k) => { c.copy(col).lerp(CHAR, k.char); if (k.fade) c.multiplyScalar(1 - .75 * min(1, k.fade)); if (k.burn > 0 && mesh !== hats && mesh !== helms) c.lerp(HOT, .28 * k.burn * (.6 + .4 * sin(k.t * 23 + i))); const a = mesh.instanceColor.array; a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; mesh.fade.array[i] = k.fade; };
+  let SQ = 1; const setCol = (mesh, i, col, k) => { c.copy(col).lerp(CHAR, k.char); if (k.fade) c.multiplyScalar(1 - .75 * min(1, k.fade)); if (k.burn > 0 && !hats.includes(mesh)) c.lerp(HOT, .28 * k.burn * (.6 + .4 * sin(k.t * 23 + i))); const a = mesh.instanceColor.array; a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; mesh.fade.array[i] = k.fade; };
   const write = (mesh, i, x, y, z, p, sx, sy, sz) => { x.y *= SQ; y.y *= SQ; z.y *= SQ; const e = mesh.instanceMatrix.array, o = i * 16; e[o] = x.x * sx; e[o + 1] = x.y * sx; e[o + 2] = x.z * sx; e[o + 3] = 0; e[o + 4] = y.x * sy; e[o + 5] = y.y * sy; e[o + 6] = y.z * sy; e[o + 7] = 0; e[o + 8] = z.x * sz; e[o + 9] = z.y * sz; e[o + 10] = z.z * sz; e[o + 11] = 0; e[o + 12] = p.x; e[o + 13] = p.y; e[o + 14] = p.z; e[o + 15] = 1; if (SQ !== 1) { x.y /= SQ; y.y /= SQ; z.y /= SQ; } };
   function limb(m, u, s, a, spread, len, thick, col) { // from a joint u up the body and s to its side; a swings from "down along the body" to the front
     P.set(m.x, m.h, m.y).addScaledVector(U, u * SIZE).addScaledVector(S, s * SIZE); D.copy(U).multiplyScalar(-cos(a)).addScaledVector(F, sin(a)).addScaledVector(S, spread * Math.sign(s)).normalize(); if (P.y < .014) P.y = .014; const tip = P.y + D.y * len * SIZE; if (tip < .008) { D.y = max(-1, (.008 - P.y) / (len * SIZE)); const f = Math.sqrt(max(1e-4, 1 - D.y * D.y)) / (hypot(D.x, D.z) || 1); D.x *= f; D.z *= f; }
@@ -152,9 +164,9 @@ export function createCrew(scene) {
   function draw(m) { SQ = m.squash;
     const cy = cos(m.dir), sy = sin(m.dir), cp = cos(m.pitch), sp = sin(m.pitch), cr = cos(m.roll), sr = sin(m.roll); U.set(cy * sp, cp, sy * sp); F.set(cy * cp, -sp, sy * cp); S.set(-sy, 0, cy); if (sr) { D.copy(U); U.multiplyScalar(cr).addScaledVector(S, sr); S.multiplyScalar(cr).addScaledVector(D, -sr); }
     limb(m, .155, .078, m.aL, m.spread, .2, .92, m.coat); limb(m, .155, -.078, m.aR, m.spread, .2, .92, m.coat);
-    if (m.st !== 'hands') { limb(m, -.03, .036, m.lL, .08, .24, 1.12, m.hat); limb(m, -.03, -.036, m.lR, .08, .24, 1.12, m.hat);
+    if (m.st !== 'hands') { limb(m, -.03, .036, m.lL, .08, .24, 1.12, m.legs); limb(m, -.03, -.036, m.lR, .08, .24, 1.12, m.legs);
       P.set(m.x, m.h, m.y); setCol(coats, nT, m.coat, m); write(coats, nT++, F, U, S, P, SIZE * FAT, SIZE, SIZE * FAT);
-      P.addScaledVector(U, .19 * SIZE); setCol(limbs, nL, m.skin, m); write(limbs, nL++, F, U, S, P, 1.35 * SIZE, .075 * SIZE, 1.35 * SIZE); P.addScaledVector(U, .052 * SIZE); const cap = m.helm ? helms : hats, n = m.helm ? nV++ : nH++; setCol(cap, n, m.hat, m); write(cap, n, F, U, S, P, SIZE * FAT, SIZE * 1.1, SIZE * FAT); }
+      P.addScaledVector(U, .19 * SIZE); setCol(limbs, nL, m.skin, m); write(limbs, nL++, F, U, S, P, 1.35 * SIZE, .075 * SIZE, 1.35 * SIZE); P.addScaledVector(U, .052 * SIZE); const cap = hats[m.cap], n = worn[m.cap]++; setCol(cap, n, m.hat, m); write(cap, n, F, U, S, P, SIZE * FAT, SIZE * 1.1, SIZE * FAT); }
   }
   const flush = (mesh, n) => { mesh.count = n; mesh.visible = n > 0; if (!n) return; for (const a of [mesh.instanceMatrix, mesh.instanceColor, mesh.fade]) a.needsUpdate = true; };
   const NONE = [], DARK = new THREE.Color(0), speeds = new Map(); let clock = 0, FX = null;
@@ -164,7 +176,7 @@ export function createCrew(scene) {
     /** isOpen(x, y): ground a man can stand on; tileAt(x, y): its letter, for cover and walls */
     setup(isOpen, low, tileAt) { if (isOpen) open = isOpen; if (tileAt) tile = tileAt; limit = low ? 4 : MAX; },
     /** hulks: what lies about, { x, y, r } */
-    update(dt, tanks, fx, hulks) { if (!alive && !coats.visible && !limbs.visible) return; FX = fx; hulls = tanks || NONE; wrecks = hulks || NONE; pace(dt); nT = nL = nH = nV = 0; for (const m of men) { if (!m.on) continue; if (fx) live(m, dt, fx); if (m.on && m.t >= m.wait && m.st !== 'wait') draw(m); } flush(coats, nT); flush(limbs, nL); flush(hats, nH); flush(helms, nV); },
+    update(dt, tanks, fx, hulks) { if (!alive && !coats.visible && !limbs.visible) return; FX = fx; hulls = tanks || NONE; wrecks = hulks || NONE; pace(dt); nT = nL = 0; worn.fill(0); for (const m of men) { if (!m.on) continue; if (fx) live(m, dt, fx); if (m.on && m.t >= m.wait && m.st !== 'wait') draw(m); } flush(coats, nT); flush(limbs, nL); hats.forEach((h, i) => flush(h, worn[i])); },
     /** Something has flown from (x0, y0) to (x1, y1) since the last frame, r wide: everybody on that line is met, however fast it was. dir: for a saw, which way its teeth throw. */
     sweep(x0, y0, x1, y1, r, dir) { if (!alive) return; const dx = x1 - x0, dy = y1 - y0, l = dx * dx + dy * dy, a = dir ?? Math.atan2(dy, dx); for (const m of men) { if (!exposed(m)) continue; const mx = m.x - x0, my = m.y - y0, k = l > 1e-9 ? clamp((mx * dx + my * dy) / l, 0, 1) : 0; if (hypot(mx - dx * k, my - dy * k) < r + BODY) struck(m, a, my * cos(a) - mx * sin(a)); } },
     /** A breath of fire from (x, y): len holds how far it reaches in seven directions, .4 to either side of a. */
@@ -172,7 +184,7 @@ export function createCrew(scene) {
     /** A shell bursts at (x, y): whoever stands within r is thrown down. */
     burst(x, y, r) { if (alive) for (const m of men) { if (!exposed(m)) continue; const dx = m.x - x, dy = m.y - y, d = hypot(dx, dy); if (d >= r) continue; const k = 1 - d / r, a = d > .01 ? Math.atan2(dy, dx) : m.dir; if (k > .6 && blood && !m.calm) { struck(m, a, 0); continue; } if (m.st !== 'act' && m.st !== 'scale') continue; m.kx = cos(a) * (1.2 + 2.6 * k); m.ky = sin(a) * (1.2 + 2.6 * k); m.hop = .3; m.dir = a; part(m); if (m.role === 'mate') continue; if (k > .5 && blood && !m.calm) drop(m, .06); else { m.running = false; to(m, 'trip'); } } },
     leave(owner) { for (const m of men) if (m.on && m.owner === owner) off(m); },
-    clear() { for (const m of men) off(m); speeds.clear(); for (const m of [coats, limbs, hats, helms]) { m.count = 0; m.visible = false; } },
+    clear() { for (const m of men) off(m); speeds.clear(); for (const m of [coats, limbs, ...hats]) { m.count = 0; m.visible = false; } },
   };
   return api;
 }
